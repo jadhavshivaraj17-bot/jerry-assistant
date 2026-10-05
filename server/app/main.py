@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.identity import router as identity_router
 from app.api.onboarding import router as onboarding_router
+from app.api.voice import router as voice_router
 from app.db import make_engine, upgrade_database
 from app.errors import IdentityError
 from app.settings import Settings
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(identity_router)
     app.include_router(onboarding_router)
+    app.include_router(voice_router)
     return app
 
 

@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phases 1, 2, and 3 are implemented. Phase 4 has not been started.
+Phases 1 through 4 are implemented. The client still does not call the API. A real sign-in slice has to land before the client goes live. Phase 5 has not been started.
 
 ## Architecture
 
@@ -41,8 +41,11 @@ Section 76 splits the work into Naming Engine, Safety Filter, Identity Service, 
 - **Audit Service** appends rows. It has no update or delete method. The database triggers reject UPDATE and DELETE on `audit_log` and `name_history`.
 - **Naming Engine** draws weighted suggestions from `config/names/`. Pool names start at weight 1. Personality affinity and a locale overlay add to that. Calm and any personality without an affinity row use the whole pool at equal weight. There is no single default name. Onboarding stores the names turned down in this session, and the previous suggestion, on the onboarding row.
 - **Safety Filter** runs on suggest, validate, create, and rename. It normalizes to NFC, then rejects length outside 2–20, URLs, emoji, and other symbols. Blocklist matching is exact after compacting to letters and marks, so Alex is distinct from Alexa, and `chat gpt` matches ChatGPT. A blocked or invalid name comes back with a short explanation and up to three alternatives. Accepting a name is a separate apply. Undo and revert restore the stored previous name and do not consult the blocklist again. A rejected attempt does not use a daily rename slot.
-- **Onboarding** is the Phase 3 state machine in `config/onboarding.json`. The full path is welcome, personality, name proposal, name confirm, what to call the person, voice label, devices, permissions, summary, ready. The commercial path is the same seven steps before ready, without the voice and device screens. Quick setup writes valid defaults and stops on the summary card. Each step is saved, and the next visit resumes there. The voice screen stores a label only.
-- **Wake Phrase Service** is Phase 4. Setup still derives `Hey <Name>` and does not play audio.
+- **Onboarding** is the state machine in `config/onboarding.json`. The full path is welcome, personality, name proposal, name confirm, what to call the person, voice, devices, permissions, summary, ready. The commercial path is the same seven steps before ready, without the voice and device screens. Quick setup writes valid defaults, then asks “What would you like me to call you?” That question can be skipped. The summary card is next. Each step is saved, and the next visit resumes there.
+- **Wake Phrase Service** derives `Hey <Name>` by default and also offers the name alone. A custom phrase is stored when it passes the checks in `config/wake.json`, or when the person accepts a warning that is not a hard block. Another assistant’s wake word, and a phrase that is only an everyday word, are blocked and cannot be overridden. A very short name is a high false-trigger risk and can be kept on purpose. Similarity to a common word is a high risk. A three-letter token one letter short of another assistant’s name (Sir / Siri) is a medium warning. A custom phrase survives a later rename. `Hey <Name>` and the name-only style are regenerated from the new display name.
+- **Voice Profile Service** stores voice, speed, pitch, tone, formality, humor, and response length. Those fields choose the wording of the preview. Speed and pitch stay between 0.8 and 1.2. The sample sentences are ordinary speech. Lines such as “Affirmative” or “Processing” are rejected if they appear. A pronunciation override is what gets spoken. The stored display name does not change. “Say it again” replays the current sentence. “That’s wrong” asks how to say it, and the next pronunciation replaces the override.
+- **Sign-in** is its own slice, before the Flutter client calls the API in a live build. The setup screens stay on the device until that exists. Dev bearer tokens remain a service-test tool.
+- **Permissions** chosen during setup stay on `assistant_profiles.modes`. They become real grants when the skills and permissions layer is built. Setup does not write the security `permissions` table.
 - **Command relay, skills, and the LLM** are later. The Flutter shell does not call a model and does not ship an API key.
 
 ### Data model
@@ -80,7 +83,7 @@ flowchart LR
   summary --> ready[Ready]
 ```
 
-The commercial path skips the voice and device screens. Quick setup fills defaults and opens the summary. The client's setup screens follow the same lines and work with text only.
+The commercial path skips the voice and device screens. Quick setup fills defaults, asks what to call the person, and then opens the summary. The client's setup screens follow the same lines. The voice step can speak a preview when the device has a speech engine.
 
 ## Assumptions
 
@@ -93,7 +96,9 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 - Suggestion memory for a setup session is stored on `onboarding_sessions` (`rejected_names`, `previous_name`). A rejected or invalid name still does not consume a daily rename.
 - Jarvis, Friday, and Alex stay in the seed pool. A typed assistant name may be any string that passes the structural rules and the safety filter.
 - “Choose another” and apply stay two steps. The stored name changes when the person accepts it.
-- The commercial setup is seven steps before ready. Quick setup leaves “what I’ll call you” empty until the person types it, and it does not write the security `permissions` table. Those choices sit on the profile.
+- The commercial setup is seven steps before ready. Quick setup asks what to call the person and allows a skip. A skipped name stays empty. Setup does not write the security `permissions` table. Those choices sit on the profile until the skills layer turns them into grants.
+- A person’s own name may be 2–60 characters. Assistant display names stay 2–20. A person’s name does not use the assistant blocklist.
+- The client does not call the API until the sign-in slice exists. That slice is required before a live client build.
 - “Bulk change” means two or more personalization fields. A sensitive device is a flag on the device row. The seeded laptop is sensitive; the phone is not.
 - The public HTTP API is the first-party app’s API. Channel labels are honored by the service, so an email ingest must send `channel=email`. A client cannot supply `assistant_id` (`extra=forbid` on write bodies).
 - iOS is generated by Flutter and is not a CI target yet.
@@ -107,7 +112,8 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 | 1 | Data model, migrations, Identity Service, Audit Service, immutable `assistant_id`, name history, security invariants (spec tests 2, 3, 5, 10 at the service layer) | Done |
 | 2 | Naming engine and validation: weighted suggestions, no shared default, session rejection memory, never the same suggestion twice in a row, blocklist with an explanation and alternatives (spec tests 1 and 4, and the non-Latin storage part of test 11) | Done |
 | 3 | Onboarding state machine, quick setup, summary card, client flow (spec test 8 and the 76.13 dialogue) | Done |
-| 4 | Wake phrase quality checks, custom wake phrase, voice profile, TTS pronunciation | Not started |
+| 4 | Wake phrase quality checks, custom wake phrase, voice profile, TTS pronunciation, and the “say it again / that’s wrong” correction (spec tests 9 and the pronunciation part of test 11) | Done |
+| Sign-in | Real sign-in (question 2), required before the Flutter client calls the API in a live build. Not a token field on the current setup screens | Not started |
 | 5 | Multi-device sync, offline reconcile, and the authenticated relay so the phone can run a laptop command away from home | Not started |
 | 6 | Household separation, speaker or explicit profile switch, tenant naming policy | Not started |
 | 7 | Remaining spec tests, privacy export/delete, retention, child profiles, docs hardening | Not started |
@@ -121,6 +127,8 @@ client/                 Flutter app (Windows, macOS, Android, iOS, Linux, web)
 server/                 FastAPI identity service and Alembic migrations
 config/names/           Pool, blocklist, personality map, locale overlays, structural rules
 config/onboarding.json  Step lists, prompts, quick-setup defaults
+config/wake.json        Wake-phrase length, common words, and other assistants' wake words
+config/voice.json       Voice labels, speed and pitch bounds, and the preview sentences
 config/features.json    Feature flags, all off
 docs/PLAN.md            This plan
 docs/OPEN_QUESTIONS.md  Product-owner decisions

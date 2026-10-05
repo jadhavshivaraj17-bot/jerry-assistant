@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "description": "Wake phrase quality. Hey Name is the default. A custom phrase is allowed when it passes these checks.",
+  "max_length": 40,
+  "min_length": 2,
+  "short_letters": 3,
+  "similarity": 0.8,
+  "block_similarity": 0.86,
+  "common_words": [
+    "a", "the", "hey", "hi", "hello", "ok", "okay", "yes", "no", "stop", "help",
+    "what", "play", "call", "please", "thanks", "thank", "you", "now", "go", "up",
+    "down", "on", "off", "cancel", "wait", "sorry", "computer", "phone"
+  ],
+  "other_assistant_wakes": [
+    "Alexa",
+    "Hey Siri",
+    "Siri",
+    "OK Google",
+    "Okay Google",
+    "Hey Google",
+    "Google",
+    "Cortana",
+    "Hey Cortana",
+    "Bixby",
+    "Hey Bixby",
+    "Copilot",
+    "Hey Copilot",
+    "ChatGPT",
+    "Hey ChatGPT"
+  ]
+}

@@ -4,6 +4,7 @@ import 'onboarding/controller.dart';
 import 'onboarding/flow.dart';
 import 'onboarding/summary_card.dart';
 import 'product.dart';
+import 'speech/speech_preview.dart';
 import 'theme.dart';
 
 void main() {
@@ -11,7 +12,9 @@ void main() {
 }
 
 class JerryApp extends StatefulWidget {
-  const JerryApp({super.key});
+  const JerryApp({super.key, this.speech});
+
+  final SpeechPreview? speech;
 
   @override
   State<JerryApp> createState() => _JerryAppState();
@@ -38,6 +41,7 @@ class _JerryAppState extends State<JerryApp> {
             )
           : OnboardingFlow(
               controller: _onboarding,
+              speech: widget.speech,
               onHome: () => setState(() => _atHome = true),
             ),
     );
@@ -118,7 +122,7 @@ class HomePage extends StatelessWidget {
         const _InfoCard(
           title: 'This build',
           body:
-              'Setup is text-only. The service remembers the step you reached, including names you turned down. Voice playback, chat, device skills, and phone-to-laptop remote control come later.',
+              'Setup can play a short preview on this device. The service remembers the step you reached, including names you turned down. Chat, device skills, and phone-to-laptop remote control come later.',
         ),
       ],
     );
@@ -166,7 +170,7 @@ class SettingsPage extends StatelessWidget {
         _InfoCard(
           title: 'Identity',
           body:
-              '$name is the display name from setup. Wake phrase checks and a spoken preview are a later update. This screen does not rename the assistant.',
+              '$name is the display name from setup. The wake phrase and pronunciation are on the summary. This screen does not rename the assistant.',
         ),
         const _InfoCard(
           title: 'Laptop and phone',

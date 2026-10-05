@@ -2,6 +2,7 @@
   "version": 1,
   "min_length": 2,
   "max_length": 20,
+  "person_max_length": 60,
   "reject_urls": true,
   "allowed_extra_chars": "-'’"
 }

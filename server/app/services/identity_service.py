@@ -63,6 +63,8 @@ def profile_view(profile: AssistantProfile) -> dict:
         "proactivity": profile.proactivity,
         "wake_phrase": profile.wake_phrase,
         "wake_phrase_custom": profile.wake_phrase_custom,
+        "wake_style": profile.wake_style,
+        "pronunciation": profile.pronunciation,
         "wake_word_enabled": profile.wake_word_enabled,
         "user_display_name": profile.user_display_name,
         "user_name_variants": profile.user_name_variants,
@@ -139,6 +141,8 @@ class IdentityService:
             proactivity="medium",
             wake_phrase=derive_wake_phrase(normalized) if normalized else None,
             wake_phrase_custom=False,
+            wake_style="hey_name",
+            pronunciation=None,
             wake_word_enabled=True,
             user_display_name=None,
             user_name_variants={"full": None, "first": None, "nickname": None, "professional": None},
@@ -492,7 +496,8 @@ class IdentityService:
         if profile.wake_phrase_custom:
             new_wake = profile.wake_phrase
         elif new_name:
-            new_wake = derive_wake_phrase(new_name)
+            style = profile.wake_style if profile.wake_style in {"hey_name", "name_only"} else "hey_name"
+            new_wake = derive_wake_phrase(new_name, style)
         else:
             new_wake = None
         profile.display_name = new_name

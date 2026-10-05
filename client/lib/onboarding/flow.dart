@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../speech/speech_preview.dart';
 import 'controller.dart';
 import 'onboarding_copy.dart';
 import 'summary_card.dart';
@@ -9,10 +10,12 @@ class OnboardingFlow extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onHome,
+    this.speech,
   });
 
   final DemoOnboarding controller;
   final VoidCallback onHome;
+  final SpeechPreview? speech;
 
   @override
   State<OnboardingFlow> createState() => _OnboardingFlowState();
@@ -21,6 +24,9 @@ class OnboardingFlow extends StatefulWidget {
 class _OnboardingFlowState extends State<OnboardingFlow> {
   final _utterance = TextEditingController();
   final _userName = TextEditingController();
+  SpeechPreview? _fallback;
+
+  SpeechPreview get _speech => widget.speech ?? (_fallback ??= PlatformSpeech());
 
   @override
   void dispose() {
@@ -82,6 +88,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   controller: widget.controller,
                   utterance: _utterance,
                   userName: _userName,
+                  speech: _speech,
                   onChanged: _refresh,
                   onHome: widget.onHome,
                 ),
@@ -100,6 +107,7 @@ class _StepBody extends StatelessWidget {
     required this.controller,
     required this.utterance,
     required this.userName,
+    required this.speech,
     required this.onChanged,
     required this.onHome,
   });
@@ -108,6 +116,7 @@ class _StepBody extends StatelessWidget {
   final DemoOnboarding controller;
   final TextEditingController utterance;
   final TextEditingController userName;
+  final SpeechPreview speech;
   final VoidCallback onChanged;
   final VoidCallback onHome;
 
@@ -129,7 +138,12 @@ class _StepBody extends StatelessWidget {
       case 'user_name':
         return _UserName(controller: controller, field: userName, onChanged: onChanged);
       case 'voice':
-        return _Voice(controller: controller, onChanged: onChanged);
+        return _Voice(
+          controller: controller,
+          snapshot: snapshot,
+          speech: speech,
+          onChanged: onChanged,
+        );
       case 'devices':
         return _Devices(controller: controller, snapshot: snapshot, onChanged: onChanged);
       case 'permissions':
@@ -156,7 +170,7 @@ class _Welcome extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Text is enough for this setup. Voice comes in a later update.',
+          'You can answer in text. On the voice step, this device can say a short preview out loud.',
           style: Theme.of(context).textTheme.bodyLarge,
         ),
         const SizedBox(height: 16),
@@ -190,7 +204,7 @@ class _Welcome extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          'Friendly style, a suggested name, and quiet permissions. You still see the summary before anything is finished.',
+          'Friendly style and a suggested name. I still ask what to call you, and you can skip that. The summary comes before anything is finished.',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
       ],
@@ -338,6 +352,14 @@ class _UserName extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         _Primary(label: 'Continue', onPressed: _save),
+        const SizedBox(height: 8),
+        _Secondary(
+          label: 'Skip for now',
+          onPressed: () {
+            controller.skipUserName();
+            onChanged();
+          },
+        ),
         _Back(controller: controller, onChanged: onChanged),
       ],
     );
@@ -349,35 +371,302 @@ class _UserName extends StatelessWidget {
   }
 }
 
-class _Voice extends StatelessWidget {
-  const _Voice({required this.controller, required this.onChanged});
+class _Voice extends StatefulWidget {
+  const _Voice({
+    required this.controller,
+    required this.snapshot,
+    required this.speech,
+    required this.onChanged,
+  });
 
   final DemoOnboarding controller;
+  final OnboardingSnapshot snapshot;
+  final SpeechPreview speech;
   final VoidCallback onChanged;
 
   @override
+  State<_Voice> createState() => _VoiceState();
+}
+
+class _VoiceState extends State<_Voice> {
+  final _pronunciation = TextEditingController();
+  final _customWake = TextEditingController();
+
+  @override
+  void dispose() {
+    _pronunciation.dispose();
+    _customWake.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final snapshot = widget.snapshot;
+    final onChanged = widget.onChanged;
+    final text = Theme.of(context).textTheme;
+    final wake = controller.currentWake();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Nothing is played out loud in this build.',
-          style: Theme.of(context).textTheme.bodyLarge,
+        Text('Voice', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final entry in OnboardingCopy.voiceLabels.entries)
+              ChoiceChip(
+                label: Text(entry.value),
+                selected: snapshot.voiceId == entry.key,
+                onSelected: (_) {
+                  controller.selectVoice(entry.key);
+                  onChanged();
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text('Speed ${snapshot.speed.toStringAsFixed(1)}', style: text.labelLarge),
+        Slider(
+          value: snapshot.speed,
+          min: 0.8,
+          max: 1.2,
+          divisions: 4,
+          label: snapshot.speed.toStringAsFixed(1),
+          onChanged: (value) {
+            controller.setSpeed(value);
+            onChanged();
+          },
+        ),
+        Text('Pitch ${snapshot.pitch.toStringAsFixed(1)}', style: text.labelLarge),
+        Slider(
+          value: snapshot.pitch,
+          min: 0.8,
+          max: 1.2,
+          divisions: 4,
+          label: snapshot.pitch.toStringAsFixed(1),
+          onChanged: (value) {
+            controller.setPitch(value);
+            onChanged();
+          },
+        ),
+        _ChoiceRow(
+          label: 'Tone',
+          values: const ['warm', 'neutral', 'direct'],
+          selected: snapshot.tone,
+          onSelected: (value) {
+            controller.setTone(value);
+            onChanged();
+          },
+        ),
+        _ChoiceRow(
+          label: 'Formality',
+          values: const ['low', 'medium', 'high'],
+          selected: snapshot.formality,
+          onSelected: (value) {
+            controller.setFormality(value);
+            onChanged();
+          },
+        ),
+        _ChoiceRow(
+          label: 'Humor',
+          values: const ['low', 'medium', 'high'],
+          selected: snapshot.humor,
+          onSelected: (value) {
+            controller.setHumor(value);
+            onChanged();
+          },
+        ),
+        _ChoiceRow(
+          label: 'Reply length',
+          values: const ['short', 'medium', 'long'],
+          selected: snapshot.responseLength,
+          onSelected: (value) {
+            controller.setResponseLength(value);
+            onChanged();
+          },
         ),
         const SizedBox(height: 8),
-        for (final entry in OnboardingCopy.voiceLabels.entries)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _Secondary(
-              label: 'Use ${entry.value}',
-              onPressed: () {
-                controller.setVoice(entry.key);
+        Text('Wake phrase', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              label: Text('Hey ${snapshot.assistantName ?? 'Name'}'),
+              selected: snapshot.wakeStyle == 'hey_name',
+              onSelected: (_) {
+                controller.setWakeStyle('hey_name');
                 onChanged();
               },
             ),
+            ChoiceChip(
+              label: Text(snapshot.assistantName ?? 'Name'),
+              selected: snapshot.wakeStyle == 'name_only',
+              onSelected: (_) {
+                controller.setWakeStyle('name_only');
+                onChanged();
+              },
+            ),
+            ChoiceChip(
+              label: const Text('Custom'),
+              selected: snapshot.wakeStyle == 'custom',
+              onSelected: (_) {
+                controller.setWakeStyle('custom');
+                onChanged();
+              },
+            ),
+          ],
+        ),
+        if (snapshot.wakeStyle == 'custom') ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('custom-wake'),
+            controller: _customWake,
+            decoration: const InputDecoration(
+              labelText: 'Custom wake phrase',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (value) {
+              controller.setCustomWake(value);
+              widget.onChanged();
+            },
           ),
-        _Back(controller: controller, onChanged: onChanged),
+        ],
+        if (wake.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('I will listen for “$wake”.', style: text.bodyLarge),
+        ],
+        if (snapshot.wakeWarning != null) ...[
+          const SizedBox(height: 8),
+          Text(snapshot.wakeWarning!, style: text.bodyMedium),
+          if (!snapshot.acceptRisk)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () {
+                  controller.acceptWakeRisk();
+                  widget.onChanged();
+                },
+                child: const Text('Keep it anyway'),
+              ),
+            ),
+        ],
+        const SizedBox(height: 16),
+        Text('If I say the name wrong', style: text.titleMedium),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('pronunciation-field'),
+          controller: _pronunciation,
+          decoration: const InputDecoration(
+            labelText: 'Say it like this',
+            helperText: 'Leave this blank to use the spelling.',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (_) => _savePronunciation(),
+        ),
+        const SizedBox(height: 8),
+        _Secondary(label: 'Use this pronunciation', onPressed: _savePronunciation),
+        if (snapshot.pronunciationPrompt != null) ...[
+          const SizedBox(height: 8),
+          Text(snapshot.pronunciationPrompt!, key: const Key('pronunciation-prompt'), style: text.titleMedium),
+        ],
+        if (snapshot.spokenLine != null) ...[
+          const SizedBox(height: 8),
+          Text(snapshot.spokenLine!, key: const Key('spoken-line'), style: text.bodyLarge),
+        ],
+        const SizedBox(height: 12),
+        _Primary(
+          label: 'Play preview',
+          onPressed: () => _speak(controller.playPreview()),
+        ),
+        const SizedBox(height: 8),
+        _Secondary(
+          label: 'Say it again',
+          onPressed: () => _speak(controller.sayItAgain()),
+        ),
+        const SizedBox(height: 8),
+        _Secondary(
+          label: "That's wrong",
+          onPressed: () {
+            controller.thatsWrong();
+            widget.onChanged();
+          },
+        ),
+        const SizedBox(height: 12),
+        _Primary(
+          label: 'Continue',
+          onPressed: () {
+            controller.continueVoice();
+            widget.onChanged();
+          },
+        ),
+        _Back(controller: controller, onChanged: widget.onChanged),
       ],
+    );
+  }
+
+  void _savePronunciation() {
+    if (_pronunciation.text.trim().isEmpty) {
+      return;
+    }
+    widget.controller.savePronunciation(_pronunciation.text);
+    final line = widget.controller.snapshot.spokenLine;
+    if (widget.controller.snapshot.error != null || line == null) {
+      widget.onChanged();
+      return;
+    }
+    _speak(line);
+  }
+
+  Future<void> _speak(String line) async {
+    widget.onChanged();
+    try {
+      await widget.speech.speak(line, speed: widget.snapshot.speed, pitch: widget.snapshot.pitch);
+    } catch (_) {
+      // The written line stays on screen when this device has no speech engine.
+    }
+  }
+}
+
+class _ChoiceRow extends StatelessWidget {
+  const _ChoiceRow({
+    required this.label,
+    required this.values,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final List<String> values;
+  final String selected;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final value in values)
+                ChoiceChip(
+                  label: Text(value),
+                  selected: selected == value,
+                  onSelected: (_) => onSelected(value),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

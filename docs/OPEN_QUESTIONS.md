@@ -1,6 +1,6 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 12, 18, 22, and 23 are decided for now.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 12, 17, 18, and 22 through 27 are decided for now.
 
 1. **Who runs the relay?** The plan is one service the user can self-host or that we host, with device tokens and an audit row for every laptop command. Do you want a JERRY-operated cloud only, self-host only, or both?
 
@@ -34,7 +34,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 16. **Billing.** Is a subscription charged in the first public version, or is the `subscriptions` table only there so a rename can be proven not to touch it?
 
-17. **Custom wake phrase vs `Hey <Name>`.** Phase 1 always regenerates `Hey <Name>` unless `wake_phrase_custom` is already set. There is no UI to set that flag yet. Should a custom phrase survive a rename forever, or be cleared when the name changes?
+17. **Custom wake phrase vs `Hey <Name>`.** Decided: a custom phrase survives a rename. `Hey <Name>` and the name alone are regenerated from the new display name. A blocked phrase (another assistant, or an everyday word by itself) cannot be kept. A short name can be kept after the warning.
 
 18. **Names outside the seed pool.** Decided: the list stays open. Any typed assistant name that passes the structural rules and the safety filter is allowed.
 
@@ -48,10 +48,16 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 23. **When does “choose another” stick?** Decided: suggesting another name and applying a name stay two steps. The stored name changes only on accept.
 
-24. **The person’s own name.** Setup uses the same 2–20 character structural rules and does not run the assistant blocklist, so a person named Siri can use that as what the assistant calls them. Should a person’s name allow more than 20 characters?
+24. **The person’s own name.** Decided: up to 60 characters. The other structural rules stay (NFC, letters, marks, spaces, apostrophes, hyphens, no emoji or URLs). Assistant display names stay 2–20. A person’s name does not run the assistant blocklist, so a person named Siri can use that.
 
-25. **Quick setup and an empty “what I’ll call you”.** Quick setup leaves that blank, writes a suggested assistant name, and stops on the summary card. Say if quick setup should ask for the person’s name anyway.
+25. **Quick setup and “what I’ll call you”.** Decided: quick setup still asks “What would you like me to call you?” before the summary. The question can be skipped, and then that field stays empty on the summary.
 
-26. **Where permission choices live.** Setup stores them on the profile, not in the security `permissions` table. When should those choices become real grants?
+26. **Where permission choices live.** Decided: they stay on the profile (`modes.permissions`) until the skills and permissions layer is built. That layer is what turns the choices into real grants. They are not written to the security `permissions` table in the meantime.
 
-27. **The setup screens and the API.** The Flutter flow follows the same steps on the device. It does not call `/v1/onboarding` yet, because the shell has no sign-in. The service is what resumes a session across devices. Should the next client slice be a token field, or wait for the real sign-in from question 2?
+27. **The setup screens and the API.** Decided: wait for a real sign-in. That sign-in is its own slice, and it has to land before the client goes live. The setup screens stay on the device until then. Do not add a token field as a stand-in.
+
+28. **Pronunciation length.** A pronunciation uses the assistant-name rules, so it is 2–20 characters. A longer phonetic hint is rejected. Should a pronunciation be allowed to run longer than the display name?
+
+29. **Voice labels and the system voice.** Clear, Warm, and Bright choose the wording’s tone settings and a label. The preview uses the device’s current speech voice, with speed and pitch applied. Which installed voice each label should select is still open.
+
+30. **A device with no speech engine.** The preview sentence is still shown. Speaking is best-effort. Should setup refuse to finish on a device that cannot speak, or is the written sentence enough?

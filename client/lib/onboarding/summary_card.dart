@@ -26,11 +26,18 @@ class SummaryCard extends StatelessWidget {
               const SizedBox(height: 12),
               _Row(label: 'Assistant', value: name),
               _Row(label: "What I'll call you", value: user == null || user.isEmpty ? 'You can add this later' : user),
+              _Row(label: 'Wake phrase', value: snapshot.wakePhrase ?? 'Hey $name'),
+              if (snapshot.pronunciation != null && snapshot.pronunciation!.isNotEmpty)
+                _Row(label: 'Pronounced', value: snapshot.pronunciation!),
               _Row(
                 label: 'Style',
                 value: snapshot.personality.isEmpty ? 'Not chosen yet' : snapshot.personality.join(', '),
               ),
-              _Row(label: 'Voice', value: '${snapshot.voiceLabel}. Playback comes in a later update.'),
+              _Row(
+                label: 'Voice',
+                value:
+                    '${snapshot.voiceLabel}, ${snapshot.tone}, ${snapshot.responseLength} replies. Speed ${snapshot.speed.toStringAsFixed(1)}.',
+              ),
               _Row(
                 label: 'Devices',
                 value: snapshot.devices.isEmpty ? 'None selected' : snapshot.devices.join(', '),

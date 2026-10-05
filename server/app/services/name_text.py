@@ -28,8 +28,23 @@ def load_name_rules() -> NameRules:
     )
 
 
-def derive_wake_phrase(display_name: str) -> str:
+def derive_wake_phrase(display_name: str, style: str = "hey_name") -> str:
+    if style == "name_only":
+        return display_name
     return f"Hey {display_name}"
+
+
+def normalize_person_name(raw: str, rules: NameRules | None = None) -> str:
+    """The person's own name. Same letters, spaces, and marks, with a longer limit."""
+    rules = rules or load_name_rules()
+    data = load_json("config/names/validation.json")
+    person_rules = NameRules(
+        min_length=rules.min_length,
+        max_length=int(data.get("person_max_length") or 60),
+        reject_urls=rules.reject_urls,
+        extra_chars=rules.extra_chars,
+    )
+    return normalize_display_name(raw, person_rules)
 
 
 def normalize_display_name(raw: str, rules: NameRules | None = None) -> str:

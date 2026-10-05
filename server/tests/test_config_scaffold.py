@@ -29,5 +29,6 @@ def test_name_config_is_present_and_has_no_universal_default():
     assert affinity["combinations_allowed"] is True
     assert validation["min_length"] == 2
     assert validation["max_length"] == 20
+    assert validation["person_max_length"] == 60
     assert flags["household_multi_user"] is False
     assert flags["tenant_naming_policy"] is False

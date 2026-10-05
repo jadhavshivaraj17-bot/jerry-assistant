@@ -121,9 +121,17 @@ def test_spec6_8_quick_setup_uses_valid_defaults_and_a_summary_card(db):
         device_id=seeded.phone_device_id,
     )
     assert view.variant == "quick"
-    assert view.step == "summary"
-    assert view.summary is not None
-    card = view.summary
+    assert view.step == "user_name"
+    assert view.prompt == "What would you like me to call you?"
+    assert view.summary is None
+    profile = identity.get_profile(db, user_id=seeded.user_id)
+    assert profile.display_name
+    assert profile.wake_phrase == f"Hey {profile.display_name}"
+
+    skipped = _go(onboard, db, seeded.user_id, "skip_user_name", minutes=1, device_id=seeded.phone_device_id)
+    assert skipped.step == "summary"
+    assert skipped.summary is not None
+    card = skipped.summary
     assert ASSISTANT_ID_RE.fullmatch(card["assistant_id"])
     assert card["display_name"]
     assert card["wake_phrase"] == f"Hey {card['display_name']}"
@@ -335,3 +343,103 @@ def test_api_onboarding_resume_and_dialogue(tmp_path):
         )
         assert introduced.status_code == 200
         assert introduced.json()["reply"] == GREETING
+
+
+def test_quick_setup_can_record_the_persons_name_before_the_summary(db):
+    seeded, onboard, identity = _fresh(db)
+    onboard.quick(
+        db,
+        user_id=seeded.user_id,
+        actor=seeded.user_id,
+        now=NOW,
+        device_id=seeded.phone_device_id,
+    )
+    named = onboard.utter(
+        db,
+        user_id=seeded.user_id,
+        actor=seeded.user_id,
+        now=NOW + timedelta(minutes=1),
+        text="Alex",
+        device_id=seeded.phone_device_id,
+    )
+    profile = identity.get_profile(db, user_id=seeded.user_id)
+    assert named.step == "summary"
+    assert named.reply == f"Nice to meet you, Alex. I'm {profile.display_name}. Let's get things done."
+    assert named.summary["user_display_name"] == "Alex"
+
+
+def test_person_name_allows_sixty_characters_and_skips_the_assistant_blocklist(db):
+    seeded, onboard, identity = _fresh(db)
+    _reach_user_name(onboard, db, seeded)
+    long_name = "A" * 60
+    accepted = _go(
+        onboard,
+        db,
+        seeded.user_id,
+        "set_user_name",
+        long_name,
+        minutes=4,
+        device_id=seeded.phone_device_id,
+    )
+    assert accepted.reason is None
+    assert identity.get_profile(db, user_id=seeded.user_id).user_display_name == long_name
+
+    seeded_long, onboard_long, identity_long = _fresh(db)
+    _reach_user_name(onboard_long, db, seeded_long)
+    rejected = _go(
+        onboard_long,
+        db,
+        seeded_long.user_id,
+        "set_user_name",
+        "A" * 61,
+        minutes=4,
+        device_id=seeded_long.phone_device_id,
+    )
+    assert rejected.reason == "invalid_name"
+    assert rejected.step == "user_name"
+    assert identity_long.get_profile(db, user_id=seeded_long.user_id).user_display_name is None
+
+    seeded_siri, onboard_siri, identity_siri = _fresh(db)
+    _reach_user_name(onboard_siri, db, seeded_siri)
+    person = _go(
+        onboard_siri,
+        db,
+        seeded_siri.user_id,
+        "set_user_name",
+        "Siri",
+        minutes=4,
+        device_id=seeded_siri.phone_device_id,
+    )
+    assert person.reason is None
+    assert identity_siri.get_profile(db, user_id=seeded_siri.user_id).user_display_name == "Siri"
+    assert identity_siri.get_profile(db, user_id=seeded_siri.user_id).display_name != "Siri"
+
+
+def _reach_user_name(onboard, db, seeded):
+    onboard.start(
+        db,
+        user_id=seeded.user_id,
+        actor=seeded.user_id,
+        now=NOW,
+        variant="full",
+        device_id=seeded.phone_device_id,
+    )
+    _go(onboard, db, seeded.user_id, "continue", minutes=1, device_id=seeded.phone_device_id)
+    _go(
+        onboard,
+        db,
+        seeded.user_id,
+        "set_personality",
+        ["Futuristic"],
+        minutes=2,
+        device_id=seeded.phone_device_id,
+    )
+    accepted = onboard.utter(
+        db,
+        user_id=seeded.user_id,
+        actor=seeded.user_id,
+        now=NOW + timedelta(minutes=3),
+        text="Nova it is.",
+        device_id=seeded.phone_device_id,
+    )
+    assert accepted.step == "user_name"

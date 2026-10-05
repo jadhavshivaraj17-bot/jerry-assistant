@@ -3,7 +3,8 @@ class OnboardingCopy {
       "Welcome to JERRY. The assistant's name is one you choose together — it is not preset.";
   static const personality = 'Which style should I use? You can pick more than one.';
   static const userName = 'What would you like me to call you?';
-  static const voice = 'Pick a voice label. Playback arrives in a later update.';
+  static const voice =
+      'Choose how I sound and how you wake me. Play a preview, and tell me if I say the name wrong.';
   static const devices = 'Which of your devices should use this assistant?';
   static const permissions = 'Choose what I may do. You can change these later.';
   static const summary = "Here's the setup we'll keep.";
@@ -86,7 +87,7 @@ class OnboardingCopy {
       return commercial;
     }
     if (variant == 'quick') {
-      return const ['summary', 'ready'];
+      return const ['user_name', 'summary', 'ready'];
     }
     return full;
   }
@@ -125,11 +126,11 @@ class OnboardingCopy {
     return blocked.contains(compact);
   }
 
-  static String? normalizeAssistant(String raw) => _normalize(raw);
+  static String? normalizeAssistant(String raw) => _normalize(raw, 20);
 
-  static String? normalizePerson(String raw) => _normalize(raw);
+  static String? normalizePerson(String raw) => _normalize(raw, 60);
 
-  static String? _normalize(String raw) {
+  static String? _normalize(String raw, int maxLength) {
     var name = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (name.length >= 2 && "\"'“”‘".contains(name[0]) && "\"'“”’".contains(name[name.length - 1])) {
       name = name.substring(1, name.length - 1).trim();
@@ -137,12 +138,48 @@ class OnboardingCopy {
     if (RegExp(r'https?://|www\.', caseSensitive: false).hasMatch(name)) {
       return null;
     }
-    if (name.length < 2 || name.length > 20) {
+    if (name.length < 2 || name.length > maxLength) {
       return null;
     }
     if (!RegExp(r"^[\p{L}\p{M} \-'’]+$", unicode: true).hasMatch(name)) {
       return null;
     }
     return name;
+  }
+
+  static String previewSentence({
+    required String spokenName,
+    String? userName,
+    String tone = 'warm',
+    String formality = 'medium',
+    String humor = 'medium',
+    String length = 'medium',
+  }) {
+    final user = (userName == null || userName.isEmpty) ? null : userName;
+    String text;
+    if (length == 'short') {
+      text = user == null ? "I'm $spokenName." : 'Hi $user. I\'m $spokenName.';
+    } else if (length == 'long') {
+      text = user == null
+          ? "Hello. I'm $spokenName. Tell me what you need, and I'll keep it straightforward."
+          : "Hello $user. I'm $spokenName. Tell me what you need, and I'll keep it straightforward.";
+    } else {
+      text = user == null
+          ? "I'm $spokenName. What should we take care of?"
+          : 'Hi $user. I\'m $spokenName. What should we take care of?';
+    }
+    if (formality == 'high') {
+      text = text.replaceAll('Hi ', 'Hello ');
+    }
+    if (humor == 'high' && length != 'short') {
+      if (text.endsWith('.')) {
+        text = text.substring(0, text.length - 1);
+      }
+      text = "$text. I don't take myself too seriously.";
+    }
+    if (tone == 'direct' && text.startsWith('Hi ')) {
+      text = 'Hey ${text.substring(3)}';
+    }
+    return text;
   }
 }

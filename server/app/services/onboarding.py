@@ -1,6 +1,7 @@
 """Onboarding state machine. Each step is saved. A later visit resumes there.
 
-Voice playback is not part of this phase. The voice step only stores a label.
+The voice step stores the voice profile, wake phrase, and pronunciation.
+Playback itself runs in the client.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from app.domain import InputChannel, NameSource
 from app.errors import IdentityError
 from app.models import AssistantProfile, Device, OnboardingSession
 from app.services.identity_service import IdentityService
-from app.services.name_text import normalize_display_name
+from app.services.name_text import normalize_person_name
 
 _ANOTHER = re.compile(
     r"^(choose another|another name|another|try again|something else)\.?$",
@@ -225,11 +226,17 @@ class OnboardingService:
                     category=result.category,
                 )
         row.assistant_name = profile.display_name
-        row.step = "summary"
         row.status = "in_progress"
+        if profile.user_display_name:
+            row.user_display_name = profile.user_display_name
+            row.step = "summary"
+            reply = self.prompts["summary"]
+        else:
+            row.step = "user_name"
+            reply = self.prompts["user_name"]
         self._audit(session, row, actor, device_id, now, "onboarding_step", "quick_setup")
         session.flush()
-        return self._view(session, row, reply=self.prompts["summary"])
+        return self._view(session, row, reply=reply)
 
     def submit(
         self,
@@ -263,8 +270,11 @@ class OnboardingService:
             return self._confirm(session, row, actor, device_id, now, channel)
         if action == "set_user_name":
             return self._set_user_name(session, row, str(value or ""), actor, device_id, now)
+        if action == "skip_user_name":
+            self._expect(row, "user_name")
+            return self._move(session, row, self._next(row, "user_name"), actor, device_id, now)
         if action == "set_voice":
-            return self._set_voice(session, row, str(value or ""), actor, device_id, now)
+            return self._set_voice(session, row, value, actor, device_id, now)
         if action == "set_devices":
             return self._set_devices(session, row, value, actor, device_id, now)
         if action == "set_permissions":
@@ -459,7 +469,7 @@ class OnboardingService:
     def _set_user_name(self, session, row, raw, actor, device_id, now) -> OnboardingView:
         self._expect(row, "user_name")
         try:
-            name = normalize_display_name(raw, self.namer.rules)
+            name = normalize_person_name(raw, self.namer.rules)
         except IdentityError as exc:
             return self._view(
                 session,
@@ -480,12 +490,59 @@ class OnboardingService:
         reply = self._line("introduced", user=name, name=assistant)
         return self._move(session, row, self._next(row, "user_name"), actor, device_id, now, reply=reply)
 
-    def _set_voice(self, session, row, voice_id, actor, device_id, now) -> OnboardingView:
+    def _set_voice(self, session, row, value, actor, device_id, now) -> OnboardingView:
         self._expect(row, "voice")
+        payload = value if isinstance(value, dict) else {"voice_id": value}
+        voice_id = str(payload.get("voice_id") or row.voice_id or "default")
         if voice_id not in self.voices:
             raise IdentityError("invalid_action", "Pick one of the voice labels.")
         row.voice_id = voice_id
         profile = self.identity.get_profile(session, user_id=row.user_id)
+        from app.services.voice_profile import VoiceProfileService
+
+        voices = VoiceProfileService(self.identity)
+        voices.set_voice(
+            session,
+            user_id=row.user_id,
+            actor=actor,
+            now=now,
+            device_id=device_id,
+            voice_id=voice_id,
+            speed=payload.get("speed"),
+            pitch=payload.get("pitch"),
+            tone=payload.get("tone"),
+            formality=payload.get("formality"),
+            humor_level=payload.get("humor_level"),
+            response_length=payload.get("response_length"),
+        )
+        if payload.get("wake_style"):
+            wake = voices.set_wake(
+                session,
+                user_id=row.user_id,
+                actor=actor,
+                now=now,
+                device_id=device_id,
+                style=str(payload.get("wake_style")),
+                phrase=payload.get("wake_phrase"),
+                accept_risk=bool(payload.get("accept_risk")),
+            )
+            if wake.get("status") == "rejected":
+                return self._view(
+                    session,
+                    row,
+                    reason="invalid_name",
+                    message=wake.get("message") or "That wake phrase won't work.",
+                )
+        if payload.get("pronunciation"):
+            voices.pronunciation(
+                session,
+                user_id=row.user_id,
+                actor=actor,
+                now=now,
+                device_id=device_id,
+                utterance="",
+                pronunciation=str(payload.get("pronunciation")),
+            )
         self._write_setup_fields(session, profile, row, actor, device_id, now)
         return self._move(session, row, "devices", actor, device_id, now)
 
@@ -571,13 +628,18 @@ class OnboardingService:
     def _write_setup_fields(self, session, profile, row, actor, device_id, now) -> None:
         language = (row.locale or "en").split("-")[0][:16] or "en"
         voice_id = row.voice_id or self.defaults["voice_id"]
+        existing_voice = dict(profile.voice or {})
         modes = dict(profile.modes or {})
         if row.permissions:
             modes["permissions"] = dict(row.permissions)
         changes = {
             "personality": list(row.personality or []),
             "language": language,
-            "voice": {"voice_id": voice_id, "speed": 1.0, "pitch": 1.0},
+            "voice": {
+                "voice_id": voice_id,
+                "speed": existing_voice.get("speed", 1.0),
+                "pitch": existing_voice.get("pitch", 1.0),
+            },
             "modes": modes,
             "device_overrides": [{"device_id": item} for item in (row.device_ids or [])],
         }
@@ -698,6 +760,8 @@ class OnboardingService:
             "assistant_id": profile.assistant_id,
             "display_name": profile.display_name,
             "wake_phrase": profile.wake_phrase,
+            "wake_style": profile.wake_style,
+            "pronunciation": profile.pronunciation,
             "name_source": profile.name_source,
             "user_display_name": user_name,
             "personality": list(profile.personality or []),
@@ -731,7 +795,7 @@ class OnboardingService:
 
     def _steps(self, variant: str) -> list[str]:
         if variant == "quick":
-            return ["summary", "ready"]
+            return ["user_name", "summary", "ready"]
         return list(self.config["variants"][variant])
 
     def _next(self, row, step: str) -> str:
@@ -777,5 +841,5 @@ def _person_message(exc: IdentityError) -> str:
     if exc.detail == "url":
         return "Names can't be links."
     if exc.detail == "length":
-        return "Names need to be 2–20 characters."
+        return "Names need to be 2–60 characters."
     return "Names can use letters, spaces, apostrophes, and hyphens. No emoji or symbols."

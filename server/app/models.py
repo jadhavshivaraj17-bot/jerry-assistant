@@ -113,6 +113,8 @@ class AssistantProfile(Base):
     proactivity: Mapped[str] = mapped_column(String(32))
     wake_phrase: Mapped[str | None] = mapped_column(String(80), nullable=True)
     wake_phrase_custom: Mapped[bool] = mapped_column(Boolean)
+    wake_style: Mapped[str] = mapped_column(String(16), default="hey_name")
+    pronunciation: Mapped[str | None] = mapped_column(String(80), nullable=True)
     wake_word_enabled: Mapped[bool] = mapped_column(Boolean)
     user_display_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     user_name_variants: Mapped[Any] = mapped_column(JSON)

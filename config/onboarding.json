@@ -56,7 +56,7 @@
     "name_accepted": "{name} it is.",
     "user_name": "What would you like me to call you?",
     "introduced": "Nice to meet you, {user}. I'm {name}. Let's get things done.",
-    "voice": "Pick a voice label. Playback arrives in a later update.",
+    "voice": "Choose how I sound and how you wake me. Play a preview, and tell me if I say the name wrong.",
     "devices": "Which of your devices should use this assistant?",
     "permissions": "Choose what I may do. You can change these later.",
     "summary": "Here's the setup we'll keep.",

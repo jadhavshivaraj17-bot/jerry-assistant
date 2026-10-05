@@ -1,4 +1,5 @@
 import 'onboarding_copy.dart';
+import 'wake_check.dart';
 
 class OnboardingSnapshot {
   const OnboardingSnapshot({
@@ -16,6 +17,20 @@ class OnboardingSnapshot {
     this.userName,
     this.personality = const [],
     this.voiceId = 'default',
+    this.speed = 1.0,
+    this.pitch = 1.0,
+    this.tone = 'warm',
+    this.formality = 'medium',
+    this.humor = 'medium',
+    this.responseLength = 'medium',
+    this.wakeStyle = 'hey_name',
+    this.wakePhrase,
+    this.customWake = '',
+    this.acceptRisk = false,
+    this.pronunciation,
+    this.wakeWarning,
+    this.spokenLine,
+    this.pronunciationPrompt,
     this.devices = const ['Phone'],
     this.permissions = OnboardingCopy.defaultPermissions,
     this.ready = false,
@@ -35,11 +50,33 @@ class OnboardingSnapshot {
   final String? userName;
   final List<String> personality;
   final String voiceId;
+  final double speed;
+  final double pitch;
+  final String tone;
+  final String formality;
+  final String humor;
+  final String responseLength;
+  final String wakeStyle;
+  final String? wakePhrase;
+  final String customWake;
+  final bool acceptRisk;
+  final String? pronunciation;
+  final String? wakeWarning;
+  final String? spokenLine;
+  final String? pronunciationPrompt;
   final List<String> devices;
   final Map<String, String> permissions;
   final bool ready;
 
   String get voiceLabel => OnboardingCopy.voiceLabels[voiceId] ?? 'Clear';
+
+  String get spokenName {
+    final override = pronunciation;
+    if (override != null && override.isNotEmpty) {
+      return override;
+    }
+    return assistantName ?? 'your assistant';
+  }
 
   OnboardingSnapshot copy({
     String? step,
@@ -56,12 +93,29 @@ class OnboardingSnapshot {
     String? userName,
     List<String>? personality,
     String? voiceId,
+    double? speed,
+    double? pitch,
+    String? tone,
+    String? formality,
+    String? humor,
+    String? responseLength,
+    String? wakeStyle,
+    String? wakePhrase,
+    String? customWake,
+    bool? acceptRisk,
+    String? pronunciation,
+    String? wakeWarning,
+    String? spokenLine,
+    String? pronunciationPrompt,
     List<String>? devices,
     Map<String, String>? permissions,
     bool? ready,
     bool clearError = false,
     bool clearReply = false,
     bool clearUserName = false,
+    bool clearSpoken = false,
+    bool clearPronunciationPrompt = false,
+    bool clearWakeWarning = false,
   }) {
     return OnboardingSnapshot(
       step: step ?? this.step,
@@ -78,6 +132,20 @@ class OnboardingSnapshot {
       userName: clearUserName ? null : (userName ?? this.userName),
       personality: personality ?? this.personality,
       voiceId: voiceId ?? this.voiceId,
+      speed: speed ?? this.speed,
+      pitch: pitch ?? this.pitch,
+      tone: tone ?? this.tone,
+      formality: formality ?? this.formality,
+      humor: humor ?? this.humor,
+      responseLength: responseLength ?? this.responseLength,
+      wakeStyle: wakeStyle ?? this.wakeStyle,
+      wakePhrase: wakePhrase ?? this.wakePhrase,
+      customWake: customWake ?? this.customWake,
+      acceptRisk: acceptRisk ?? this.acceptRisk,
+      pronunciation: pronunciation ?? this.pronunciation,
+      wakeWarning: clearWakeWarning ? null : (wakeWarning ?? this.wakeWarning),
+      spokenLine: clearSpoken ? null : (spokenLine ?? this.spokenLine),
+      pronunciationPrompt: clearPronunciationPrompt ? null : (pronunciationPrompt ?? this.pronunciationPrompt),
       devices: devices ?? this.devices,
       permissions: permissions ?? this.permissions,
       ready: ready ?? this.ready,
@@ -111,20 +179,23 @@ class DemoOnboarding {
   void quickSetup() {
     const personality = ['Friendly'];
     final name = _offer(personality);
+    final steps = OnboardingCopy.stepsFor('quick');
     snapshot = OnboardingSnapshot(
-      step: 'summary',
+      step: 'user_name',
       variant: 'quick',
-      prompt: OnboardingCopy.summary,
-      reply: OnboardingCopy.summary,
-      steps: OnboardingCopy.stepsFor('quick'),
+      prompt: OnboardingCopy.userName,
+      reply: OnboardingCopy.userName,
+      steps: steps,
       stepIndex: 0,
-      stepCount: 1,
+      stepCount: OnboardingCopy.stepCount('quick'),
       proposal: name,
       assistantName: name,
       personality: personality,
       voiceId: 'default',
       devices: const ['Phone'],
       permissions: OnboardingCopy.defaultPermissions,
+      wakeStyle: 'hey_name',
+      wakePhrase: 'Hey $name',
     );
   }
 
@@ -222,7 +293,7 @@ class DemoOnboarding {
     final name = OnboardingCopy.normalizePerson(raw);
     if (name == null) {
       snapshot = snapshot.copy(
-        error: 'Use 2–20 letters. No emoji or links.',
+        error: 'Names need to be 2–60 characters. No emoji or links.',
         clearReply: true,
       );
       return;
@@ -234,12 +305,135 @@ class DemoOnboarding {
     _go(next, reply: OnboardingCopy.introduced(name, assistant));
   }
 
-  void setVoice(String id) {
+  void skipUserName() {
+    if (snapshot.step != 'user_name') {
+      return;
+    }
+    final steps = snapshot.steps;
+    final next = steps[steps.indexOf('user_name') + 1];
+    _go(next);
+  }
+
+  void selectVoice(String id) {
     if (!OnboardingCopy.voiceLabels.containsKey(id)) {
       return;
     }
     snapshot = snapshot.copy(voiceId: id, clearError: true);
+  }
+
+  void setSpeed(double value) {
+    snapshot = snapshot.copy(speed: value.clamp(0.8, 1.2), clearError: true);
+  }
+
+  void setPitch(double value) {
+    snapshot = snapshot.copy(pitch: value.clamp(0.8, 1.2), clearError: true);
+  }
+
+  void setTone(String value) {
+    snapshot = snapshot.copy(tone: value, clearError: true);
+  }
+
+  void setFormality(String value) {
+    snapshot = snapshot.copy(formality: value, clearError: true);
+  }
+
+  void setHumor(String value) {
+    snapshot = snapshot.copy(humor: value, clearError: true);
+  }
+
+  void setResponseLength(String value) {
+    snapshot = snapshot.copy(responseLength: value, clearError: true);
+  }
+
+  void setWakeStyle(String style) {
+    if (style != 'hey_name' && style != 'name_only' && style != 'custom') {
+      return;
+    }
+    snapshot = snapshot.copy(wakeStyle: style, acceptRisk: false, clearError: true, clearWakeWarning: true);
+  }
+
+  void setCustomWake(String phrase) {
+    snapshot = snapshot.copy(
+      wakeStyle: 'custom',
+      customWake: phrase,
+      acceptRisk: false,
+      clearError: true,
+      clearWakeWarning: true,
+    );
+  }
+
+  void acceptWakeRisk() {
+    final verdict = WakeCheck.assess(currentWake());
+    if (verdict.blocked) {
+      snapshot = snapshot.copy(error: verdict.message, wakeWarning: verdict.message);
+      return;
+    }
+    snapshot = snapshot.copy(acceptRisk: true, wakeWarning: verdict.message, clearError: true);
+  }
+
+  String currentWake() {
+    final name = snapshot.assistantName ?? '';
+    if (snapshot.wakeStyle == 'name_only') {
+      return name;
+    }
+    if (snapshot.wakeStyle == 'custom') {
+      return snapshot.customWake.trim();
+    }
+    return name.isEmpty ? '' : 'Hey $name';
+  }
+
+  void continueVoice() {
+    if (snapshot.step != 'voice') {
+      return;
+    }
+    final phrase = currentWake();
+    final verdict = WakeCheck.assess(phrase);
+    if (verdict.blocked || (!verdict.ok && !snapshot.acceptRisk)) {
+      snapshot = snapshot.copy(error: verdict.message, wakeWarning: verdict.message);
+      return;
+    }
+    snapshot = snapshot.copy(wakePhrase: verdict.phrase, clearError: true, clearWakeWarning: true);
     _go('devices');
+  }
+
+  String previewLine() {
+    return OnboardingCopy.previewSentence(
+      spokenName: snapshot.spokenName,
+      userName: snapshot.userName,
+      tone: snapshot.tone,
+      formality: snapshot.formality,
+      humor: snapshot.humor,
+      length: snapshot.responseLength,
+    );
+  }
+
+  String playPreview() {
+    final line = previewLine();
+    snapshot = snapshot.copy(spokenLine: line, clearPronunciationPrompt: true, clearError: true);
+    return line;
+  }
+
+  String sayItAgain() {
+    final line = playPreview();
+    return line;
+  }
+
+  void thatsWrong() {
+    snapshot = snapshot.copy(
+      pronunciationPrompt: 'How should I say it?',
+      clearSpoken: true,
+      clearError: true,
+    );
+  }
+
+  void savePronunciation(String raw) {
+    final name = OnboardingCopy.normalizeAssistant(raw);
+    if (name == null) {
+      snapshot = snapshot.copy(error: 'Pronunciations need 2–20 letters. No emoji or links.');
+      return;
+    }
+    snapshot = snapshot.copy(pronunciation: name, clearError: true);
+    playPreview();
   }
 
   void toggleDevice(String name) {
@@ -302,7 +496,13 @@ class DemoOnboarding {
     }
     final steps = snapshot.steps;
     final next = steps[steps.indexOf('user_name')];
-    snapshot = snapshot.copy(proposal: name, assistantName: name);
+    snapshot = snapshot.copy(
+      proposal: name,
+      assistantName: name,
+      wakeStyle: 'hey_name',
+      wakePhrase: 'Hey $name',
+      acceptRisk: false,
+    );
     _go(next, reply: OnboardingCopy.nameAccepted(name));
   }
 
