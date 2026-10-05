@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phases 1 through 14 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, the larger laptop command set, and per-person learning are in this build. There is no further skill phase in this plan.
+Phases 1 through 15 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, the larger laptop command set, per-person learning, and the multi-provider studio are in this build. There is no further skill phase in this plan.
 
 ## Architecture
 
@@ -141,6 +141,7 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 | 12 | Device control: apps, volume, media, lock, screenshot, settings, and radio toggles where the OS allows them, on the phone and from the phone to a laptop | Done |
 | 13 | File search in chosen folders, a larger laptop command set, on-device Gmail and Outlook send after confirmation, and downloadable release builds | Done |
 | 14 | Per-person learning: memories with confidence and decay, retrieval into chat, opt-in data sources, and a screen to view, edit, pause, or forget | Done |
+| 15 | Multi-provider studio: routing and fallback, web research with citations, writing, images, video, offline queue, and laptop jobs | Done |
 
 A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. There is no remaining skill phase in this plan.
 
@@ -155,6 +156,14 @@ JERRY learns from the person’s own chat and from a command that already finish
 A suggestion is an offer (“I can do that if you want. Nothing runs until you ask.”). Proactivity off or low offers nothing. Medium offers a routine at 0.75 or above. High offers at 0.55 or above. The offer also appears when the clock matches the learned hour, or when the person asks what to do.
 
 Chosen folders, email, calendar, and reminders start off. A folder index stores file names, not excerpts. Email stores the sender and a subject that does not look like an instruction. The body is not stored. Calendar and reminders store the title and the time text. The account screen has **What do you know about me?**, where any note can be edited or deleted. Pause learning stops new notes. Forget everything requires the word `FORGET` and deletes only that person’s memories.
+
+### Studio
+
+Setup and the Studio screen list OpenAI, Google Gemini, Anthropic Claude, Moonshot Kimi, any OpenAI-compatible endpoint, and the video plugins Runway, Google Veo, and OpenAI Sora. Every field starts empty and every switch starts off. The relay never stores an API key. A task uses the first configured provider in `config/providers.json` for that task. If that provider is out of quota or fails, the next configured one is used. The reply names the provider.
+
+Web search and page fetch treat the page as data. A line that looks like an instruction is replaced, and a recipient that the person did not say is refused. Deep research and a short video show a cost and wait for a yes. Drafts for a letter, email, report, or proposal use the voice profile and can be exported as DOCX or PDF. Editing a document, photo, or video writes a new copy. Crop, resize, background removal, and enhance run locally. Trim, merge, and captions are an ffmpeg command for the laptop. The original file stays.
+
+With no internet, a draft or a local edit still runs. A search, a research note, or a provider call is queued. From the phone, a heavy job can be sent to the chosen laptop and the result comes back. Another household member cannot see that job.
 
 ## Repo
 
@@ -175,6 +184,7 @@ config/privacy.json     Retention windows and the confirmation words
 config/failures.json    Titles and the next step when something fails
 config/schedule.json    Reminder and alarm kinds, title length, and the default timezone
 config/memory.json      Memory kinds, decay, proactivity thresholds, and the local hash
+config/providers.json   Provider catalog, task order, video plugins, and cost estimates. No API keys.
 Dockerfile              Hosted or self-hosted API image
 docs/PLAN.md            This plan
 docs/OPEN_QUESTIONS.md  Product-owner decisions

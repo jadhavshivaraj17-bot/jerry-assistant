@@ -2,6 +2,7 @@ import '../api/jerry_api.dart';
 import '../device/control.dart';
 import '../files/catalog.dart';
 import '../schedule/engines.dart';
+import '../studio/router.dart';
 import 'device_llm.dart';
 import 'token_store.dart';
 
@@ -47,7 +48,23 @@ class ChatCoordinator {
     required String text,
     ModelChoice? model,
     String? targetDeviceId,
+    bool online = true,
+    List<Map<String, dynamic>> providers = const [],
   }) async {
+    if (studioUtterance(text)) {
+      final result = await api.studioAsk(
+        session,
+        text: text,
+        online: online,
+        targetDeviceId: targetDeviceId,
+        providers: providers,
+      );
+      return result['reply']?.toString() ?? '';
+    }
+    if (!online) {
+      final result = await api.studioAsk(session, text: text, online: false, targetDeviceId: targetDeviceId);
+      return result['reply']?.toString() ?? '';
+    }
     if (model == null || !model.connected) {
       final reply = await api.sendChat(session, text: text, targetDeviceId: targetDeviceId, timezone: timezone);
       await _apply(reply.tools);

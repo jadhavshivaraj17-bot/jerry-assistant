@@ -547,3 +547,35 @@ class AnalyticsDaily(Base):
     day: Mapped[str] = mapped_column(String(10))
     event: Mapped[str] = mapped_column(String(40))
     count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class OnlineRequest(Base):
+    """An online ask saved while the network is down. No API key is stored."""
+
+    __tablename__ = "online_requests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    assistant_id: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(32))
+    summary: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class StudioJob(Base):
+    """Work for one person, often finished on a laptop. No API key is stored."""
+
+    __tablename__ = "studio_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    assistant_id: Mapped[str] = mapped_column(String(16))
+    source_device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    target_device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    summary: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(24))
+    estimate_usd: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)

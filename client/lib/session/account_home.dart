@@ -10,6 +10,7 @@ import '../device/runner.dart';
 import '../schedule/engines.dart';
 import '../schedule/prompts.dart';
 import '../memory/memory_screen.dart';
+import '../studio/studio_screen.dart';
 import '../files/actions.dart';
 import '../files/catalog.dart';
 import '../files/disk.dart';
@@ -279,6 +280,18 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                     );
                   },
                   child: const Text('What do you know about me?'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('open-studio'),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => StudioScreen(api: widget.api, session: widget.session),
+                      ),
+                    );
+                  },
+                  child: const Text('Studio'),
                 ),
                 if (_waiting.isNotEmpty) ...[
                   const SizedBox(height: 16),

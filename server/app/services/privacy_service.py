@@ -37,12 +37,14 @@ from app.models import (
     HouseholdNote,
     Memory,
     NameHistory,
+    OnlineRequest,
     OnboardingSession,
     PairingCode,
     PrivacyPermit,
     RelayCommand,
     ScheduleItem,
     SpeakerEnrollment,
+    StudioJob,
     Subscription,
     User,
 )
@@ -209,6 +211,8 @@ class PrivacyService:
                 now=now,
             )
         removed = session.query(Memory).filter(Memory.user_id == user_id).delete(synchronize_session=False)
+        session.query(OnlineRequest).filter(OnlineRequest.user_id == user_id).delete(synchronize_session=False)
+        session.query(StudioJob).filter(StudioJob.user_id == user_id).delete(synchronize_session=False)
         session.query(ChatMessage).filter(ChatMessage.user_id == user_id).delete(synchronize_session=False)
         session.query(ScheduleItem).filter(ScheduleItem.user_id == user_id).delete(synchronize_session=False)
         session.query(CalendarEvent).filter(CalendarEvent.user_id == user_id).delete(synchronize_session=False)
@@ -334,6 +338,8 @@ class PrivacyService:
         user_id = user.id
         device_ids = [row.id for row in session.query(Device.id).filter(Device.user_id == user_id).all()]
         session.query(Memory).filter(Memory.user_id == user_id).delete(synchronize_session=False)
+        session.query(OnlineRequest).filter(OnlineRequest.user_id == user_id).delete(synchronize_session=False)
+        session.query(StudioJob).filter(StudioJob.user_id == user_id).delete(synchronize_session=False)
         session.query(ChatMessage).filter(ChatMessage.user_id == user_id).delete(synchronize_session=False)
         session.query(ScheduleItem).filter(ScheduleItem.user_id == user_id).delete(synchronize_session=False)
         session.query(CalendarEvent).filter(CalendarEvent.user_id == user_id).delete(synchronize_session=False)

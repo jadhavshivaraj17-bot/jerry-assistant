@@ -65,6 +65,8 @@ Self-hosted files use the shared disk (`JERRY_RELAY_DIR`, the Docker volume). Ho
 | `mail_accounts` | A connected mailbox: provider, address, optional IMAP host, and status. Status `device` means Gmail or Outlook tokens stay in the device keystore. No password and no OAuth token column. |
 | `inbox_items` | Untrusted copies of email, SMS, and messaging notifications. Storing one never creates a draft. |
 | `outbound_drafts` | A message waiting for confirmation, a mailto handoff, a `device_send` row for Gmail or Outlook, a cancelled draft, or a send that already matched the exact recipient and text. `device_send` becomes `sent` only after the device reports the same recipient and body. The token never reaches this table. |
+| `online_requests` | An ask saved while offline. Kind and a short summary. No API key. |
+| `studio_jobs` | Work for one user, often finished on a chosen laptop. Status, a cost estimate, and a result. No API key. Another person cannot read or finish it. |
 
 Shut down and restart are not a table. They are `assistant_profiles.modes["device"]["power"]`, and that flag is false until Settings turns it on. The relay still asks on the laptop after the flag is on.
 

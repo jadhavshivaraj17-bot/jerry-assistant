@@ -294,6 +294,14 @@ abstract class JerryApi {
 
   Future<Map<String, dynamic>> setMemorySource(AccountSession session, {required String source, required bool enabled});
 
+  Future<Map<String, dynamic>> studioAsk(
+    AccountSession session, {
+    required String text,
+    bool online = true,
+    String? targetDeviceId,
+    List<Map<String, dynamic>> providers = const [],
+  });
+
   Future<Map<String, dynamic>> ingestInbox(
     AccountSession session, {
     required String kind,
@@ -864,6 +872,22 @@ class HttpJerryApi implements JerryApi {
   }
 
   @override
+  Future<Map<String, dynamic>> studioAsk(
+    AccountSession session, {
+    required String text,
+    bool online = true,
+    String? targetDeviceId,
+    List<Map<String, dynamic>> providers = const [],
+  }) {
+    return _json('POST', '/v1/studio/ask', token: session.token, body: {
+      'text': text,
+      'online': online,
+      'target_device_id': ?targetDeviceId,
+      'providers': providers,
+    });
+  }
+
+  @override
   Future<Map<String, dynamic>> ingestInbox(
     AccountSession session, {
     required String kind,
@@ -1402,6 +1426,36 @@ class MemoryJerryApi implements JerryApi {
   Future<Map<String, dynamic>> setMemorySource(AccountSession session, {required String source, required bool enabled}) async {
     memorySources[source] = enabled;
     return memorySettings(session);
+  }
+
+  final studioLog = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>> studioAsk(
+    AccountSession session, {
+    required String text,
+    bool online = true,
+    String? targetDeviceId,
+    List<Map<String, dynamic>> providers = const [],
+  }) async {
+    studioLog.add({'text': text, 'online': online, 'providers': providers});
+    final lowered = text.toLowerCase();
+    if (lowered.startsWith('make a short video') && online) {
+      return {
+        'reply': 'Short video is about \$2.00. Nothing runs until you confirm.',
+        'provider': null,
+        'tools': [
+          {'status': 'needs_confirmation', 'estimate_usd': '2.00'},
+        ],
+      };
+    }
+    if (lowered.startsWith('yes, make the video')) {
+      return {'reply': 'Answered by OpenAI. The new video is video-copy.mp4.', 'provider': 'OpenAI', 'tools': []};
+    }
+    if (!online && lowered.startsWith('search the web')) {
+      return {'reply': "You're offline. I saved this search for when the internet is back.", 'provider': null, 'tools': []};
+    }
+    return {'reply': 'Answered on this device.', 'provider': 'local', 'tools': []};
   }
 
   @override

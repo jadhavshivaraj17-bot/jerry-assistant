@@ -125,7 +125,19 @@ Each note can be edited or deleted. **Forget everything** does nothing until the
 
 A habit can be offered, for example opening an app around the time you usually do. The offer does not run the command. Proactivity off or low makes no offer.
 
-## 9. Export, reset, and delete
+## 9. Studio
+
+On the signed-in account screen, tap **Studio**.
+
+OpenAI, Google Gemini, Anthropic Claude, Moonshot Kimi, an OpenAI-compatible endpoint, Runway, Google Veo, and OpenAI Sora are listed. Every switch starts off. The base URL, model, and API key start empty. Turn one on only after you type your own key. The key stays on the device. The relay does not store it.
+
+**Search** looks up a public page and cites it. **Deep research** and **Video** show a cost first. Nothing runs until you confirm. **Draft a letter** uses your voice profile and can be exported as DOCX or PDF. A document or photo edit is saved as a new copy.
+
+Turn on **Offline** when there is no internet. Drafts and local edits still work. A search or a provider call waits until you are back online.
+
+A heavy job can name the laptop, for example “Deep research on Northwind on my laptop.” The laptop does the work and the result comes back to the phone.
+
+## 10. Export, reset, and delete
 
 On the signed-in account screen:
 
@@ -150,7 +162,7 @@ export JERRY_S3_SECRET_KEY="..."
 
 Without those four S3 variables, a hosted relay refuses to store a file. With them, this build still writes the file on the relay disk after the check. It does not upload to the bucket yet. The owner’s laptop does not need any of those variables.
 
-## 10. Files, laptop commands, and mail
+## 11. Files, laptop commands, and mail
 
 On each laptop, open **Files**. Type a folder name and, if you want JERRY to index that directory, its location. Content search starts off. Turn it on only for a folder whose PDF, Word, Excel, and text files you want searched. Android also shows **Allow storage access**. That switch starts off. Nothing in a folder is read until you add the folder and, on Android, allow storage.
 

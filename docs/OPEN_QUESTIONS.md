@@ -2,7 +2,7 @@
 
 These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise.
 
-Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region), 13 (`assistant_id` in the UI), 15 (iOS release), 19 (offline first run), 20 (LAN when the relay is down), 21 (locale name review), 35 (speaker engine), 37 (fees and provider), 38 (grace period for a lost device), 44 (a later embedding model), 45 (whether forget also clears chat). Item 8 is decided for retention periods. Everything else through 43 is decided.
+Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region), 13 (`assistant_id` in the UI), 15 (iOS release), 19 (offline first run), 20 (LAN when the relay is down), 21 (locale name review), 35 (speaker engine), 37 (fees and provider), 38 (grace period for a lost device), 44 (a later embedding model), 45 (whether forget also clears chat), 46 (search API), 47 (video plugin order), 48 (live image and video calls). Item 8 is decided for retention periods. Everything else through 43 is decided.
 
 1. **Who runs the relay?** Decided: the installer and the first screen always ask. The person chooses the JERRY cloud or a relay on their own machine. The app does not assume either one. Your own account uses the relay on your laptop. The hosted option stays available for everyone else. The hosted address in `config/relay.json` is `https://relay.jerry.app`. The same Docker image is what a hosted deploy and a laptop deploy run.
 
@@ -93,3 +93,9 @@ Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region)
 44. **Embeddings.** This build ranks memories with a local hash on the device or the self-hosted relay. No text is sent to an embedding vendor. Should a later self-hosted model replace that hash?
 
 45. **Forget everything and the chat.** Decided for now: `FORGET` deletes that person’s memories and leaves the assistant id and the chat transcript. Should the transcript be removed as well?
+
+46. **Web search.** This build searches with DuckDuckGo’s public instant-answer API and can fetch one public http or https page. Should a paid search API replace that?
+
+47. **Video plugin order.** When more than one video key is saved, the order is Runway, then Google Veo, then OpenAI Sora. Should the person choose that order?
+
+48. **Live image and video calls.** The relay selects the provider and builds the request. It does not send the key to OpenAI, Gemini, Runway, Veo, or Sora, and it does not download the generated media. The device chat path still calls an OpenAI-compatible chat endpoint with the key saved in Settings. Should the device place the image and video calls itself next?

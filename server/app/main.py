@@ -19,6 +19,7 @@ from app.api.messages import router as messages_router
 from app.api.onboarding import router as onboarding_router
 from app.api.relay import router as relay_router
 from app.api.schedule import router as schedule_router
+from app.api.studio import router as studio_router
 from app.api.sync import router as sync_router
 from app.api.voice import router as voice_router
 from app.db import make_engine, upgrade_database
@@ -106,6 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(device_router)
     app.include_router(files_router)
     app.include_router(memory_router)
+    app.include_router(studio_router)
     return app
 
 

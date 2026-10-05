@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "description": "Provider catalog. No API key lives here. Setup and Settings start with every field empty and nothing selected.",
+  "providers": [
+    {"id": "openai", "label": "OpenAI", "wire": "openai", "tasks": ["chat", "reasoning", "documents", "vision", "image", "video"], "hint_base_url": "https://api.openai.com/v1"},
+    {"id": "gemini", "label": "Google Gemini", "wire": "gemini", "tasks": ["chat", "reasoning", "documents", "vision", "image"], "hint_base_url": "https://generativelanguage.googleapis.com"},
+    {"id": "anthropic", "label": "Anthropic Claude", "wire": "anthropic", "tasks": ["chat", "reasoning", "documents", "vision"], "hint_base_url": "https://api.anthropic.com"},
+    {"id": "kimi", "label": "Moonshot Kimi", "wire": "openai", "tasks": ["chat", "reasoning", "documents"], "hint_base_url": "https://api.moonshot.ai/v1"},
+    {"id": "compatible", "label": "OpenAI-compatible", "wire": "openai", "tasks": ["chat", "reasoning", "documents", "vision", "image", "video"], "hint_base_url": ""}
+  ],
+  "preference": {
+    "chat": ["openai", "gemini", "anthropic", "kimi", "compatible"],
+    "reasoning": ["anthropic", "openai", "gemini", "kimi", "compatible"],
+    "documents": ["anthropic", "gemini", "openai", "kimi", "compatible"],
+    "vision": ["gemini", "openai", "anthropic", "compatible"],
+    "image": ["openai", "gemini", "compatible"],
+    "video": ["openai", "compatible"]
+  },
+  "video_plugins": [
+    {"id": "runway", "label": "Runway"},
+    {"id": "veo", "label": "Google Veo"},
+    {"id": "sora", "label": "OpenAI Sora"}
+  ],
+  "video_preference": ["runway", "veo", "sora"],
+  "estimates": {
+    "deep_research": {"usd": "0.50", "label": "Deep research"},
+    "video": {"usd": "2.00", "label": "Short video"}
+  }
+}
