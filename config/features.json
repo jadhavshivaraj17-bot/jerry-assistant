@@ -1,7 +1,11 @@
 {
   "version": 1,
-  "household_multi_user": false,
+  "description": "Section 5 flags. Household, shared space, child profiles, and tenant naming policy ship on. Speaker recognition stays off until a person consents. Device-specific personalities and advanced self-identity stay off.",
+  "household_multi_user": true,
   "device_specific_personalities": false,
   "ai_self_identity_advanced": false,
-  "tenant_naming_policy": false
+  "tenant_naming_policy": true,
+  "speaker_recognition": false,
+  "shared_household_space": true,
+  "child_profiles": true
 }

@@ -1,0 +1,8 @@
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/*.pyc
+client/build
+server/data
+.git
+server/*.egg-info

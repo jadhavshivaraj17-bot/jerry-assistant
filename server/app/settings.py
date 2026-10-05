@@ -9,3 +9,4 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/jerry.db"
     rename_rate_limit_per_day: int = 10
     undo_window_minutes: int = 10
+    relay_dir: str = ""

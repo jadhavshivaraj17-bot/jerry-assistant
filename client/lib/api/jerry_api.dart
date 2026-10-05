@@ -36,6 +36,27 @@ class AccountSession {
       deviceName: json['device_name'] as String?,
     );
   }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'token': token,
+      'user_id': userId,
+      'email': email,
+      'device_id': deviceId,
+      'assistant_id': assistantId,
+      'role': role,
+      'platform': platform,
+      'device_name': deviceName,
+    };
+  }
+}
+
+class HouseholdView {
+  const HouseholdView({required this.id, required this.name, required this.memberCount});
+
+  final String id;
+  final String name;
+  final int memberCount;
 }
 
 class PairingTicket {
@@ -92,6 +113,8 @@ abstract class JerryApi {
   });
 
   Future<RelayView> fetchCommand(AccountSession session, String commandId);
+
+  Future<HouseholdView> createHousehold(AccountSession session, String name);
 }
 
 class ApiException implements Exception {
@@ -196,6 +219,17 @@ class HttpJerryApi implements JerryApi {
   Future<RelayView> fetchCommand(AccountSession session, String commandId) async {
     final json = await _json('GET', '/v1/relay/commands/$commandId', token: session.token);
     return _relay(json);
+  }
+
+  @override
+  Future<HouseholdView> createHousehold(AccountSession session, String name) async {
+    final json = await _json('POST', '/v1/household', token: session.token, body: {'name': name});
+    final members = json['members'];
+    return HouseholdView(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      memberCount: members is List ? members.length : 1,
+    );
   }
 
   Future<AccountSession> _session(String method, String path, {required String email, Map<String, dynamic>? body}) async {
@@ -345,5 +379,10 @@ class MemoryJerryApi implements JerryApi {
   @override
   Future<RelayView> fetchCommand(AccountSession session, String commandId) async {
     return RelayView(commandId: commandId, status: 'completed', result: 'Found budget.pdf on the laptop.', name: 'find_file');
+  }
+
+  @override
+  Future<HouseholdView> createHousehold(AccountSession session, String name) async {
+    return HouseholdView(id: 'house-1', name: name, memberCount: 1);
   }
 }

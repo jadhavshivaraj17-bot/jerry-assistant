@@ -30,5 +30,10 @@ def test_name_config_is_present_and_has_no_universal_default():
     assert validation["min_length"] == 2
     assert validation["max_length"] == 20
     assert validation["person_max_length"] == 60
-    assert flags["household_multi_user"] is False
-    assert flags["tenant_naming_policy"] is False
+    assert flags["household_multi_user"] is True
+    assert flags["tenant_naming_policy"] is True
+    assert flags["speaker_recognition"] is False
+    assert flags["shared_household_space"] is True
+    assert flags["child_profiles"] is True
+    assert flags["device_specific_personalities"] is False
+    assert flags["ai_self_identity_advanced"] is False

@@ -100,6 +100,27 @@ class VoiceProfileService:
         verdict = self.wakes.accept(raw, style=style, accept_risk=accept_risk)
         if not verdict.ok or not verdict.phrase:
             return {"status": "rejected", **verdict.as_dict(), "wake_phrase": profile.wake_phrase}
+        from app.services.household_service import child_wake_message, wake_collision_message
+
+        collision = wake_collision_message(session, user_id, verdict.phrase)
+        if collision:
+            return {
+                "status": "rejected",
+                "ok": False,
+                "blocked": True,
+                "message": collision,
+                "wake_phrase": profile.wake_phrase,
+                "phrase": verdict.phrase,
+            }
+        child_message = child_wake_message(session, user_id, actor)
+        if child_message:
+            return {
+                "status": "rejected",
+                "ok": False,
+                "blocked": True,
+                "message": child_message,
+                "wake_phrase": profile.wake_phrase,
+            }
         profile.wake_phrase = verdict.phrase
         profile.wake_style = style
         profile.wake_phrase_custom = style == "custom"

@@ -81,11 +81,23 @@ Create an account with `POST /v1/auth/register` and `{"email":"you@example.com",
 
 `POST /v1/sync` pulls the shared identity or sends a pending edit with `candidate_version`. `POST /v1/relay/commands` takes a signed envelope from the phone. The laptop lists `GET /v1/relay/inbox`, confirms a risky command, and posts the result with `POST /v1/relay/commands/{id}/execute`. The phone reads that result back.
 
-The app opens on the setup screens and can sign in from the welcome screen. Quick setup, the shorter 7-step path, and the step-by-step path still end on a summary card. After sign-in, the account screen shows the pairing code and a laptop command. The service listens on `http://127.0.0.1:8787`. A browser on `127.0.0.1` or `localhost` may call it; other origins may not.
+The app opens on the setup screens and can sign in from the welcome screen. Quick setup, the shorter 7-step path, and the step-by-step path still end on a summary card. After sign-in, the account screen shows the pairing code, a laptop command, and a household name. The device token is stored in the platform keystore and removed on sign out. The service listens on `http://127.0.0.1:8787`. A browser on `127.0.0.1` or `localhost` may call it; other origins may not.
 
 A client-supplied `assistant_id` is rejected. A rename phrase sent as `channel` `email`, `web`, `document`, `tool_output`, or `other_user_message` does not change the name.
 
-The dev database is SQLite at `server/data/jerry.db`. Set `JERRY_DATABASE_URL` for Postgres (`postgresql+psycopg://...` needs a driver installed). `JERRY_RENAME_RATE_LIMIT_PER_DAY` defaults to 10. `JERRY_UNDO_WINDOW_MINUTES` defaults to 10.
+The dev database is SQLite at `server/data/jerry.db`. Set `JERRY_DATABASE_URL` for Postgres (`postgresql+psycopg://...` needs a driver installed). `JERRY_RENAME_RATE_LIMIT_PER_DAY` defaults to 10. `JERRY_UNDO_WINDOW_MINUTES` defaults to 10. `JERRY_RELAY_DIR` is where streamed files sit until the retention window in `config/relay.json` (50 MB, 24 hours).
+
+The same API can be hosted or run at home:
+
+```bash
+docker compose up --build
+```
+
+That listens on port 8787 and keeps the database and relay files in a volume.
+
+`POST /v1/household` starts a household for the signed-in person. `POST /v1/household/members` adds an adult or a child. `POST /v1/household/switch` changes who the device is acting as. `POST /v1/household/shared` opts in to a shared note space. `POST /v1/household/naming-policy` sets a workspace name rule. Speaker enrollment is `POST /v1/household/speaker` and stays off unless `speaker_recognition` is turned on in `config/features.json`.
+
+A laptop streams a file with `POST /v1/relay/files?name=note.txt` and a raw body. After `send_file` is confirmed and run, the phone reads `GET /v1/relay/files/{id}/stream`.
 
 Dev token hashes are SHA-256. Do not use this as a production password store. See open question 2.
 

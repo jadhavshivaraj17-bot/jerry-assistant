@@ -1,8 +1,8 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 2, 6, 12, 17, 18, and 22 through 30 are decided for now.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 2, 6, 9 through 12, 17, 18, and 22 through 33 are decided for now. Item 1 is still yours; the service can be hosted or self-hosted.
 
-1. **Who runs the relay?** The plan is one service the user can self-host or that we host, with device tokens and an audit row for every laptop command. Do you want a JERRY-operated cloud only, self-host only, or both?
+1. **Who runs the relay?** Still with you: a JERRY-operated cloud, self-host only, or both. This build can do either. `Dockerfile` and `docker-compose.yml` run the same API a hosted deploy would run.
 
 2. **How does a person sign in?** Decided: email and password. Passwords are stored with scrypt. The seeded dev bearer token is still a random token hash, not a password. Magic link and SSO are later. A second device joins with a one-time pairing code, not with the password alone.
 
@@ -18,11 +18,11 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 8. **Data residency.** One region, or separate EU and UAE clusters for GDPR and UAE PDPL? Name history and the audit log need a retention period you choose.
 
-9. **Household identification.** Explicit profile switch only for the first multi-user version, or speaker recognition? A voiceprint needs its own consent and its own delete path.
+9. **Household identification.** Decided: a shared device switches profiles explicitly. Speaker recognition is scaffolded and off. Turning it on requires an explicit yes, and deleting the enrollment does not delete the profile or its memories.
 
-10. **Tenant naming policy.** Can a workspace admin force one assistant name? The product principle is that the name is personal. The spec also allows a lock. What is the default: unrestricted, a blocklist only, or a required name?
+10. **Tenant naming policy.** Decided: the owner can set unrestricted, an extra blocklist, an allow list, or one required name. The safety filter still runs, so a workspace cannot require a blocked name. Tone and the other personalization fields stay personal inside any bounds the owner sets. With no policy row, names stay unrestricted apart from the safety filter.
 
-11. **Child profiles.** What age cutoff, and which personalities are not allowed? A persona must not override the safety policy.
+11. **Child profiles.** Decided for now: under 13 is a child. Calm, Friendly, Minimal, and Professional are allowed. Humorous, Highly proactive, and Energetic are not, even if a parent asks. A child cannot rename, change the wake phrase, open an app, open a URL, or send a file unless a parent turns that control on. The safety filter still applies.
 
 12. **Seed-pool names that are trademark-adjacent.** Decided: Jarvis, Friday, and Alex stay in the seed pool because you listed them there. Alexa, Siri, Cortana, Bixby, Google, ChatGPT, Claude, Gemini, and Copilot stay blocked.
 
@@ -62,8 +62,14 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 30. **A device with no speech engine.** Decided: the written sentence is enough. Setup can finish without audio.
 
-31. **Where does the device token live?** This build keeps it in memory for the signed-in session. Should the next client slice put it in the platform keystore before a public install?
+31. **Where does the device token live?** Decided: the signed-in session, including the device token, is stored with `flutter_secure_storage` (the platform keystore, or the browser’s secure storage on web). Signing out deletes it.
 
-32. **How large a file can the laptop send?** The starter relay indexes a named file up to 64 KB and returns that text to the phone. A real document send needs a size and a retention rule.
+32. **How large a file can the laptop send?** Decided: 50 MB, streamed through the relay, and deleted at 24 hours. Both numbers live in `config/relay.json`.
 
-33. **Two devices edit the same fields offline.** The higher version wins. If both claim the same version, the edit that syncs last wins and the version moves one step ahead. Is that the tie-break you want to keep?
+33. **Two devices edit the same fields offline.** Decided: the higher version wins. If both claim the same version, the edit that syncs last wins and the version moves one step ahead.
+
+34. **Leaving a child profile.** This build asks the signed-in parent to confirm. Do you want a separate parent PIN before the device can switch back?
+
+35. **Speaker recognition engine.** The flag stores a placeholder reference, not audio and not a model. Which on-device engine should run when you turn the flag on?
+
+36. **Relay file disk.** A single container keeps streamed files on its volume until the 24-hour purge. A hosted fleet with more than one machine needs a shared volume or object store. Which do you want when you pick who runs the relay?

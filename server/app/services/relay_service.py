@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime
+from collections.abc import AsyncIterator, Iterable
+from datetime import datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.config_loader import load_json
+from app.config_loader import load_json, repo_root
 from app.errors import IdentityError
 from app.models import AssistantProfile, Device, DeviceFile, Permission, RelayCommand, RelayNonce
 from app.services.command_envelope import (
@@ -28,9 +30,20 @@ _URL = re.compile(r"^https?://[^\s]+$")
 
 
 class RelayService:
-    def __init__(self, identity: IdentityService) -> None:
+    def __init__(
+        self,
+        identity: IdentityService,
+        *,
+        relay_dir: str | None = None,
+        max_file_bytes: int | None = None,
+        retention_hours: int | None = None,
+    ) -> None:
         self.identity = identity
         self.config = load_json("config/commands.json")
+        limits = load_json("config/relay.json")
+        self.max_file_bytes = limits["max_file_bytes"] if max_file_bytes is None else max_file_bytes
+        self.retention_hours = limits["retention_hours"] if retention_hours is None else retention_hours
+        self.relay_dir = Path(relay_dir) if relay_dir else repo_root() / "server" / "data" / "relay"
         self.registry = {
             "open_app": self._open_app,
             "open_url": self._open_url,
@@ -84,6 +97,12 @@ class RelayService:
         self._require_live(target, role="laptop")
         profile = self.identity.get_profile(session, user_id=user_id)
         self._permission(session, user_id, profile, spec)
+        from app.services.household_service import HouseholdService, child_command_message
+
+        active = HouseholdService(self.identity).active_user_id(session, device_id=source.id, fallback_user_id=user_id)
+        blocked = child_command_message(session, active, name)
+        if blocked:
+            raise IdentityError("child_restricted", blocked)
         command_id = str(body.get("command_id") or uuid.uuid4())
         if session.get(RelayCommand, command_id) is not None:
             raise IdentityError("invalid_action", "That command id was already used.")
@@ -160,21 +179,107 @@ class RelayService:
 
     def index_file(self, session: Session, *, device: Device, name: str, content: str, now: datetime) -> dict:
         self._require_live(device, role="laptop")
+        self.purge_expired(session, now)
         safe = _file_name(name)
-        if content is None or len(content) > 65536:
-            raise IdentityError("invalid_action", "Index a file of 64 KB or less.")
+        raw = (content or "").encode()
+        self._reject_over_limit(len(raw))
         row = DeviceFile(
             id=str(uuid.uuid4()),
             device_id=device.id,
             name=safe,
-            content=content,
+            content=content or "",
+            size_bytes=len(raw),
+            expires_at=now + timedelta(hours=self.retention_hours),
+            blob_path=None,
             created_at=now,
         )
         session.add(row)
         session.flush()
-        return {"file_id": row.id, "name": row.name}
+        return {"file_id": row.id, "name": row.name, "size_bytes": row.size_bytes, "expires_at": row.expires_at.isoformat()}
+
+    def store_bytes(self, session: Session, *, device: Device, name: str, chunks: Iterable[bytes], now: datetime) -> dict:
+        self._require_live(device, role="laptop")
+        self.purge_expired(session, now)
+        safe = _file_name(name)
+        self.relay_dir.mkdir(parents=True, exist_ok=True)
+        path = self.relay_dir / str(uuid.uuid4())
+        total = 0
+        try:
+            with path.open("wb") as handle:
+                for chunk in chunks:
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    self._reject_over_limit(total)
+                    handle.write(chunk)
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
+        row = DeviceFile(
+            id=str(uuid.uuid4()),
+            device_id=device.id,
+            name=safe,
+            content="",
+            size_bytes=total,
+            expires_at=now + timedelta(hours=self.retention_hours),
+            blob_path=str(path),
+            created_at=now,
+        )
+        session.add(row)
+        session.flush()
+        return {"file_id": row.id, "name": row.name, "size_bytes": total, "expires_at": row.expires_at.isoformat()}
+
+    def register_blob(self, session: Session, *, device: Device, name: str, path: Path, size: int, now: datetime) -> dict:
+        self._require_live(device, role="laptop")
+        self.purge_expired(session, now)
+        safe = _file_name(name)
+        self._reject_over_limit(size)
+        row = DeviceFile(
+            id=str(uuid.uuid4()),
+            device_id=device.id,
+            name=safe,
+            content="",
+            size_bytes=size,
+            expires_at=now + timedelta(hours=self.retention_hours),
+            blob_path=str(path),
+            created_at=now,
+        )
+        session.add(row)
+        session.flush()
+        return {"file_id": row.id, "name": row.name, "size_bytes": size, "expires_at": row.expires_at.isoformat()}
+
+    def purge_expired(self, session: Session, now: datetime) -> int:
+        rows = (
+            session.query(DeviceFile)
+            .filter(DeviceFile.expires_at.is_not(None), DeviceFile.expires_at <= now)
+            .all()
+        )
+        for row in rows:
+            if row.blob_path:
+                Path(row.blob_path).unlink(missing_ok=True)
+            session.delete(row)
+        if rows:
+            session.flush()
+        return len(rows)
+
+    def open_download(self, session: Session, *, user_id: str, device: Device, file_id: str, now: datetime) -> dict:
+        self.purge_expired(session, now)
+        row = self._readable_file(session, user_id, device, file_id)
+        if row.blob_path:
+            return {"kind": "path", "path": row.blob_path, "name": row.name, "size_bytes": row.size_bytes}
+        return {"kind": "bytes", "content": (row.content or "").encode(), "name": row.name, "size_bytes": row.size_bytes}
 
     def read_file(self, session: Session, *, user_id: str, device: Device, file_id: str) -> dict:
+        row = self._readable_file(session, user_id, device, file_id)
+        return {
+            "file_id": row.id,
+            "name": row.name,
+            "content": row.content if not row.blob_path else None,
+            "size_bytes": row.size_bytes,
+            "stream": bool(row.blob_path),
+        }
+
+    def _readable_file(self, session: Session, user_id: str, device: Device, file_id: str) -> DeviceFile:
         row = session.get(DeviceFile, file_id)
         if row is None:
             raise IdentityError("profile_missing", "That file is not available.")
@@ -188,7 +293,11 @@ class RelayService:
         )
         if not any(device.id in {item.source_device_id, item.target_device_id} for item in allowed):
             raise IdentityError("invariant", "The laptop has not sent that file to this phone.")
-        return {"file_id": row.id, "name": row.name, "content": row.content}
+        return row
+
+    def _reject_over_limit(self, size: int) -> None:
+        if size > self.max_file_bytes:
+            raise IdentityError("invalid_action", f"That file is over the relay limit of {self.max_file_bytes} bytes.")
 
     def _open_app(self, session, command: RelayCommand, now: datetime) -> dict:
         del session, now
@@ -285,6 +394,25 @@ def _command_view(command: RelayCommand) -> dict:
         "result": command.result_text,
         "file_id": command.file_id,
     }
+
+
+async def write_upload(stream: AsyncIterator[bytes], *, directory: Path, limit: int) -> tuple[Path, int]:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / str(uuid.uuid4())
+    total = 0
+    try:
+        with path.open("wb") as handle:
+            async for chunk in stream:
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > limit:
+                    raise IdentityError("invalid_action", f"That file is over the relay limit of {limit} bytes.")
+                handle.write(chunk)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    return path, total
 
 
 def _file_name(raw: str) -> str:

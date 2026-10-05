@@ -70,6 +70,8 @@ def respond(result: MutationResult) -> JSONResponse:
             "rate_limited": 429,
             "invalid_name": 422,
             "blocked_name": 422,
+            "naming_policy": 422,
+            "child_restricted": 403,
             "not_authenticated": 401,
             "untrusted_channel": 403,
             "profile_exists": 409,

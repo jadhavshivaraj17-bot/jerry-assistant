@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from app.clock import utcnow
 from app.errors import IdentityError
-from app.services.relay_service import RelayService
+from app.services.relay_service import RelayService, write_upload
 
 from .deps import Access, get_access, get_identity, get_session
 
@@ -35,8 +36,9 @@ class IndexIn(BaseModel):
     content: str
 
 
-def get_relay(identity=Depends(get_identity)) -> RelayService:
-    return RelayService(identity)
+def get_relay(request: Request, identity=Depends(get_identity)) -> RelayService:
+    directory = request.app.state.settings.relay_dir or None
+    return RelayService(identity, relay_dir=directory)
 
 
 def _device(access: Access):
@@ -109,6 +111,35 @@ def index_file(
     relay: RelayService = Depends(get_relay),
 ) -> dict:
     return relay.index_file(session, device=_device(access), name=body.name, content=body.content, now=utcnow())
+
+
+@router.post("/files")
+async def upload_file(
+    request: Request,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    relay: RelayService = Depends(get_relay),
+) -> dict:
+    name = request.query_params.get("name") or ""
+    path, size = await write_upload(request.stream(), directory=relay.relay_dir, limit=relay.max_file_bytes)
+    try:
+        return relay.register_blob(session, device=_device(access), name=name, path=path, size=size, now=utcnow())
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+
+
+@router.get("/files/{file_id}/stream")
+def stream_file(
+    file_id: str,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    relay: RelayService = Depends(get_relay),
+):
+    opened = relay.open_download(session, user_id=access.user.id, device=_device(access), file_id=file_id, now=utcnow())
+    if opened["kind"] == "path":
+        return FileResponse(opened["path"], filename=opened["name"], media_type="application/octet-stream")
+    return Response(content=opened["content"], media_type="application/octet-stream")
 
 
 @router.get("/files/{file_id}")

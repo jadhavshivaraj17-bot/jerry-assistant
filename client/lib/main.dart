@@ -7,20 +7,22 @@ import 'onboarding/summary_card.dart';
 import 'product.dart';
 import 'session/account_home.dart';
 import 'session/sign_in_screen.dart';
+import 'session/token_store.dart';
 import 'speech/speech_preview.dart';
 import 'speech/voice_match.dart';
 import 'theme.dart';
 
 void main() {
-  runApp(const JerryApp());
+  runApp(JerryApp(tokenStore: SecureTokenStore()));
 }
 
 class JerryApp extends StatefulWidget {
-  const JerryApp({super.key, this.speech, this.api, this.installedVoices = const []});
+  const JerryApp({super.key, this.speech, this.api, this.installedVoices = const [], this.tokenStore});
 
   final SpeechPreview? speech;
   final JerryApi? api;
   final List<InstalledVoice> installedVoices;
+  final TokenStore? tokenStore;
 
   @override
   State<JerryApp> createState() => _JerryAppState();
@@ -32,8 +34,28 @@ class _JerryAppState extends State<JerryApp> {
   ThemeMode _themeMode = ThemeMode.system;
   bool _atHome = false;
   bool _signingIn = false;
+  bool _restoring = false;
   AccountSession? _session;
   String? _chosenVoice;
+
+  @override
+  void initState() {
+    super.initState();
+    final store = widget.tokenStore;
+    if (store == null) {
+      return;
+    }
+    _restoring = true;
+    store.read().then((session) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _session = session;
+        _restoring = false;
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,19 +65,27 @@ class _JerryAppState extends State<JerryApp> {
       theme: jerryTheme(Brightness.light),
       darkTheme: jerryTheme(Brightness.dark),
       themeMode: _themeMode,
-      home: _session != null
+      home: _restoring
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : _session != null
           ? AccountHome(
               api: _api,
               session: _session!,
-              onSignedOut: () => setState(() => _session = null),
+              onSignedOut: () {
+                widget.tokenStore?.clear();
+                setState(() => _session = null);
+              },
             )
           : _signingIn
               ? SignInScreen(
                   api: _api,
-                  onSignedIn: (session) => setState(() {
-                    _session = session;
-                    _signingIn = false;
-                  }),
+                  onSignedIn: (session) {
+                    widget.tokenStore?.write(session);
+                    setState(() {
+                      _session = session;
+                      _signingIn = false;
+                    });
+                  },
                   onBack: () => setState(() => _signingIn = false),
                 )
               : _atHome
@@ -239,7 +269,7 @@ class SettingsPage extends StatelessWidget {
         const _InfoCard(
           title: 'Laptop and phone',
           body:
-              'Pairing and the away-from-home relay are not connected yet. Commands will require your account and an audit entry before a laptop runs them.',
+              'Sign in on the welcome screen to pair a laptop and send a command through the relay. A household keeps a separate assistant, memory, and permissions for each person.',
         ),
       ],
     );

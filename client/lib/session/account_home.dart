@@ -19,6 +19,7 @@ class _AccountHomeState extends State<AccountHome> {
   final _pairCode = TextEditingController();
   final _laptopId = TextEditingController();
   final _command = TextEditingController(text: 'Find budget.pdf on my laptop.');
+  final _householdName = TextEditingController(text: 'Home');
   String? _status;
   String? _error;
 
@@ -27,6 +28,7 @@ class _AccountHomeState extends State<AccountHome> {
     _pairCode.dispose();
     _laptopId.dispose();
     _command.dispose();
+    _householdName.dispose();
     super.dispose();
   }
 
@@ -108,6 +110,21 @@ class _AccountHomeState extends State<AccountHome> {
                   const SizedBox(height: 12),
                   Text(_error!, style: text.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.error)),
                 ],
+                const SizedBox(height: 20),
+                Text('Household', style: text.titleMedium),
+                const SizedBox(height: 8),
+                Text(
+                  'Each person keeps a separate assistant, memory, and permissions. A shared space stays off until this household opts in.',
+                  style: text.bodyMedium,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('household-name'),
+                  controller: _householdName,
+                  decoration: const InputDecoration(labelText: 'Household name', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(onPressed: _createHousehold, child: const Text('Create household')),
                 const SizedBox(height: 16),
                 TextButton(onPressed: widget.onSignedOut, child: const Text('Sign out')),
               ],
@@ -135,6 +152,18 @@ class _AccountHomeState extends State<AccountHome> {
       await widget.api.pair(code: _pairCode.text.trim(), deviceName: 'Laptop', platform: 'macos');
       setState(() {
         _status = 'Laptop paired. It now shares this account.';
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _createHousehold() async {
+    try {
+      final household = await widget.api.createHousehold(widget.session, _householdName.text.trim());
+      setState(() {
+        _status = '${household.name} is ready. ${household.memberCount} profile so far. Add a child or another adult from a paired device.';
         _error = null;
       });
     } on ApiException catch (error) {

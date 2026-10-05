@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "The relay streams a file and deletes it when the retention window ends. Both numbers are configuration, not hard-coded in the handler.",
+  "max_file_bytes": 52428800,
+  "retention_hours": 24
+}

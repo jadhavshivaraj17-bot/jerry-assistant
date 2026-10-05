@@ -235,7 +235,7 @@ class DeviceSync(Base):
 
 
 class DeviceFile(Base):
-    """A file the laptop has indexed by name. The relay does not browse the disk itself."""
+    """A file the laptop has indexed or streamed. Bytes live until expires_at."""
 
     __tablename__ = "device_files"
 
@@ -243,6 +243,9 @@ class DeviceFile(Base):
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
     name: Mapped[str] = mapped_column(String(180))
     content: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    blob_path: Mapped[str | None] = mapped_column(String(400), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -273,3 +276,78 @@ class RelayNonce(Base):
     device_id: Mapped[str] = mapped_column(String(36))
     nonce: Mapped[str] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Household(Base):
+    """People who share a home. Each member still has their own user and assistant."""
+
+    __tablename__ = "households"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="RESTRICT"), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
+    shared_space: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HouseholdMember(Base):
+    __tablename__ = "household_members"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_household_member_user"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    household_id: Mapped[str] = mapped_column(ForeignKey("households.id", ondelete="RESTRICT"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    role: Mapped[str] = mapped_column(String(16))
+    label: Mapped[str] = mapped_column(String(80))
+    birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    controls: Mapped[Any] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class DeviceProfile(Base):
+    """Which household member a shared device is acting as. The token stays with the signer."""
+
+    __tablename__ = "device_profiles"
+
+    device_id: Mapped[str] = mapped_column(String(36), ForeignKey("devices.id", ondelete="RESTRICT"), primary_key=True)
+    household_id: Mapped[str] = mapped_column(ForeignKey("households.id", ondelete="RESTRICT"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HouseholdNote(Base):
+    """Opt-in shared space. Private memories stay on the memories table."""
+
+    __tablename__ = "household_notes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    household_id: Mapped[str] = mapped_column(ForeignKey("households.id", ondelete="RESTRICT"))
+    author_user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class SpeakerEnrollment(Base):
+    """Scaffold only. The voiceprint ref is not audio, and delete does not touch the profile."""
+
+    __tablename__ = "speaker_enrollments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    household_id: Mapped[str] = mapped_column(ForeignKey("households.id", ondelete="RESTRICT"))
+    consented_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    voiceprint_ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class TenantNamingPolicy(Base):
+    """Workspace rule for assistant names. Personalization stays inside bounds."""
+
+    __tablename__ = "tenant_naming_policies"
+
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="RESTRICT"), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(32))
+    names: Mapped[Any] = mapped_column(JSON)
+    bounds: Mapped[Any] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)

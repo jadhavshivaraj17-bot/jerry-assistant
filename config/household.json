@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "Household defaults the owner can revise. A person under the age cutoff is a child. Restricted personalities cannot be turned on for a child, including by a parent. The safety filter still applies.",
+  "child_age_cutoff": 13,
+  "restricted_personalities": ["Humorous", "Highly proactive", "Energetic"],
+  "allowed_personalities": ["Calm", "Friendly", "Minimal", "Professional"],
+  "child_controls": {
+    "rename": false,
+    "wake": false,
+    "open_app": false,
+    "open_url": false,
+    "send_file": false,
+    "find_file": true
+  }
+}

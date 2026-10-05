@@ -1,0 +1,13 @@
+services:
+  jerry:
+    build: .
+    ports:
+      - "8787:8787"
+    environment:
+      JERRY_DATABASE_URL: sqlite:////data/jerry.db
+      JERRY_RELAY_DIR: /data/relay
+    volumes:
+      - jerry-data:/data
+
+volumes:
+  jerry-data:

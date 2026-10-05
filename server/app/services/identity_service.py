@@ -275,6 +275,39 @@ class IdentityService:
         normalized = verdict.name
         if profile.display_name and normalized and profile.display_name.casefold() == normalized.casefold():
             return self._result(profile, status="unchanged", reason="same_name")
+        from app.services.household_service import child_rename_message
+        from app.services.tenant_policy import name_policy_message
+
+        policy_message = name_policy_message(session, user_id, normalized or "")
+        if policy_message:
+            self._audit_rejection(
+                session,
+                profile=profile,
+                actor=actor,
+                device_id=device_id,
+                channel=channel,
+                now=now,
+                reason="naming_policy",
+                attempted=normalized or new_name,
+                detail=policy_message,
+            )
+            session.flush()
+            return self._result(profile, status="rejected", reason="naming_policy", message=policy_message)
+        child_message = child_rename_message(session, user_id, actor)
+        if child_message:
+            self._audit_rejection(
+                session,
+                profile=profile,
+                actor=actor,
+                device_id=device_id,
+                channel=channel,
+                now=now,
+                reason="child_restricted",
+                attempted=normalized or new_name,
+                detail=child_message,
+            )
+            session.flush()
+            return self._result(profile, status="rejected", reason="child_restricted", message=child_message)
         if self._applies_today(session, profile.assistant_id, now) >= self.rate_limit_per_day:
             self._audit_rejection(
                 session,
@@ -347,6 +380,15 @@ class IdentityService:
                 "reauth_required",
                 "Changing several identity fields on this device needs you to sign in again.",
             )
+        from app.services.household_service import child_personality_message
+        from app.services.tenant_policy import bounds_violation
+
+        bounded = bounds_violation(session, user_id, fields)
+        if bounded:
+            raise IdentityError("naming_policy", bounded)
+        personality_block = child_personality_message(session, user_id, fields.get("personality") if "personality" in fields else None)
+        if personality_block:
+            raise IdentityError("child_restricted", personality_block)
         old = {key: getattr(profile, key) for key in fields}
         for key, value in fields.items():
             setattr(profile, key, value)

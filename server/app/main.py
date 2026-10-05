@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
+from app.api.household import router as household_router
 from app.api.identity import router as identity_router
 from app.api.onboarding import router as onboarding_router
 from app.api.relay import router as relay_router
@@ -37,6 +38,10 @@ _ERROR_STATUS = {
     "device_revoked": 401,
     "device_unpaired": 403,
     "needs_confirmation": 409,
+    "feature_disabled": 403,
+    "wake_collision": 409,
+    "child_restricted": 403,
+    "naming_policy": 422,
 }
 
 
@@ -84,6 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(voice_router)
     app.include_router(sync_router)
     app.include_router(relay_router)
+    app.include_router(household_router)
     return app
 
 

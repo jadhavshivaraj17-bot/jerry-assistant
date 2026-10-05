@@ -6,6 +6,7 @@ import 'package:jerry/onboarding/controller.dart';
 import 'package:jerry/onboarding/onboarding_copy.dart';
 import 'package:jerry/onboarding/wake_check.dart';
 import 'package:jerry/product.dart';
+import 'package:jerry/session/token_store.dart';
 import 'package:jerry/speech/speech_preview.dart';
 import 'package:jerry/speech/voice_match.dart';
 
@@ -260,6 +261,43 @@ void main() {
     await tester.tap(find.text('Send to laptop'));
     await tester.pumpAndSettle();
     expect(find.text('Found budget.pdf on the laptop.'), findsOneWidget);
+  });
+
+  testWidgets('the device token is restored from the keystore and cleared on sign out', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final store = MemoryTokenStore();
+    await store.write(
+      const AccountSession(
+        token: 'stored-token',
+        userId: 'user-1',
+        email: 'alex@example.com',
+        deviceId: 'phone-1',
+        assistantId: 'JRY-1234-ABCD',
+        role: 'phone',
+        platform: 'android',
+        deviceName: 'Phone',
+      ),
+    );
+    await tester.pumpWidget(JerryApp(api: MemoryJerryApi(), tokenStore: store));
+    await tester.pumpAndSettle();
+    expect(find.text('Signed in'), findsOneWidget);
+    expect(find.text('alex@example.com'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('household-name')));
+    await tester.enterText(find.byKey(const Key('household-name')), 'Morgan');
+    await tester.ensureVisible(find.text('Create household'));
+    await tester.tap(find.text('Create household'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Morgan is ready'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Sign out'));
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(await store.read(), isNull);
   });
 
   testWidgets('the voice step speaks a preview and accepts a pronunciation', (tester) async {
