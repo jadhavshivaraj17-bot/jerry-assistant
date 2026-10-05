@@ -2,6 +2,7 @@ import '../api/jerry_api.dart';
 import '../device/control.dart';
 import '../files/catalog.dart';
 import '../schedule/engines.dart';
+import '../studio/live.dart';
 import '../studio/router.dart';
 import 'device_llm.dart';
 import 'token_store.dart';
@@ -20,6 +21,7 @@ class ChatCoordinator {
     this.phone,
     this.files,
     this.timezone,
+    this.transport,
   }) : deviceLlm = deviceLlm ?? HttpDeviceLlm();
 
   final JerryApi api;
@@ -30,6 +32,7 @@ class ChatCoordinator {
   final PhoneControls? phone;
   final FileCatalog? files;
   final String? timezone;
+  final LiveTransport? transport;
   final List<Map<String, dynamic>> pendingDrafts = [];
 
   void _remember(List<Map<String, dynamic>> tools) {
@@ -49,7 +52,10 @@ class ChatCoordinator {
     ModelChoice? model,
     String? targetDeviceId,
     bool online = true,
-    List<Map<String, dynamic>> providers = const [],
+    List<ProviderConfig> localProviders = const [],
+    List<SearchConfig> search = const [],
+    List<String> videoOrder = const [],
+    String? imageBase64,
   }) async {
     if (studioUtterance(text)) {
       final result = await api.studioAsk(
@@ -57,9 +63,10 @@ class ChatCoordinator {
         text: text,
         online: online,
         targetDeviceId: targetDeviceId,
-        providers: providers,
+        providers: [for (final row in localProviders) row.public],
+        videoOrder: videoOrder,
       );
-      return result['reply']?.toString() ?? '';
+      return _finishStudio(result, localProviders: localProviders, search: search, videoOrder: videoOrder, imageBase64: imageBase64);
     }
     if (!online) {
       final result = await api.studioAsk(session, text: text, online: false, targetDeviceId: targetDeviceId);
@@ -89,6 +96,39 @@ class ChatCoordinator {
     final prepared = await api.prepareChat(session, text: text);
     if (!prepared.ready) {
       return prepared.reply ?? '';
+    }
+    if (localProviders.isNotEmpty) {
+      final first = await completeWithFallback(
+        task: 'chat',
+        providers: localProviders,
+        messages: prepared.messages,
+        tools: prepared.tools,
+        transport: transport ?? PackageHttpTransport(),
+        imageBase64: imageBase64,
+      );
+      var spoken = first.text;
+      var tools = const <Map<String, dynamic>>[];
+      if (first.toolCalls.isNotEmpty) {
+        final round = await api.runChatTools(
+          session,
+          calls: [
+            for (final call in first.toolCalls) {'id': call.id, 'name': call.name, 'arguments': call.arguments},
+          ],
+          targetDeviceId: targetDeviceId,
+        );
+        tools = round.tools;
+        await _apply(tools);
+        final second = await completeWithFallback(
+          task: 'chat',
+          providers: localProviders,
+          messages: [...prepared.messages, ...round.messages],
+          transport: transport ?? PackageHttpTransport(),
+        );
+        spoken = second.text;
+      }
+      final finished = await api.finishChat(session, text: spoken, tools: tools);
+      _remember(tools);
+      return _withPhoneSearch(finished.reply, tools);
     }
     final first = await deviceLlm.complete(
       baseUrl: model.baseUrl,
@@ -120,6 +160,27 @@ class ChatCoordinator {
     final finished = await api.finishChat(session, text: spoken, tools: tools);
     _remember(tools);
     return _withPhoneSearch(finished.reply, tools);
+  }
+
+  Future<String> _finishStudio(
+    Map<String, dynamic> result, {
+    required List<ProviderConfig> localProviders,
+    required List<SearchConfig> search,
+    required List<String> videoOrder,
+    String? imageBase64,
+  }) async {
+    final tools = result['tools'];
+    if (tools is List && tools.isNotEmpty && tools.first is Map && (tools.first as Map)['status'] == 'needs_device') {
+      return runDevicePlan(
+        tool: Map<String, dynamic>.from(tools.first as Map),
+        providers: localProviders,
+        search: search,
+        transport: transport ?? PackageHttpTransport(),
+        videoOrder: videoOrder,
+        imageBase64: imageBase64,
+      );
+    }
+    return result['reply']?.toString() ?? '';
   }
 
   String _withPhoneSearch(String reply, List<Map<String, dynamic>> tools) {

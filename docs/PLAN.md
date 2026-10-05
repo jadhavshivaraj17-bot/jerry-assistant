@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phases 1 through 16 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, the larger laptop command set, per-person learning, the multi-provider studio, and the owner's pilot are in this build. There is no further skill phase in this plan.
+Phases 1 through 17 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, the larger laptop command set, per-person learning, the multi-provider studio, the owner's pilot, and device-side provider calls are in this build. There is no further skill phase in this plan.
 
 ## Architecture
 
@@ -177,6 +177,16 @@ Research, writer, designer, social, job-hunter, and caller tasks can run togethe
 
 An outbound call starts with “This is an AI assistant calling on behalf of” the owner. Recording stays off until they type `RECORD`, and the call is recorded only if the other person also agrees. UAE practice and the callee’s local law both apply. A request to buy during the call is not accepted. The spending limit starts at 0. An order shows the total and is bought only after `BUY`, and only when the total is within the limit.
 
+### Device provider calls
+
+The device places chat, vision, search, image, and video calls. The API key stays in the device keystore. The relay receives `has_key` and a base URL, and it builds a plan. The device ignores a URL in that plan and calls the provider from the base URL it stored.
+
+OpenAI, Gemini, Claude, Kimi, and an OpenAI-compatible endpoint stream and can call tools. If the first provider fails or is out of quota, the next configured one is used. Brave Search, Tavily, and Google Programmable Search stay off until a key is saved. DuckDuckGo is the free fallback. Deep research reads up to three public pages and cites them.
+
+Images go through OpenAI Images, a Gemini image model, Runway, or a Higgsfield-style endpoint. Background removal is that model call. The light-colour cutout is not used. Video uses Runway, Google Veo, or Sora, in the order set in Studio. The job is polled, the file is downloaded on the device, and a laptop can send it to the phone when it is within the relay limit. `config/pricing.json` supplies the estimate. A short video and deep research still wait for a yes.
+
+`scripts/live_smoke.py` makes one small live call when a key is in the environment. With no key it exits 0, which is what CI does. Image and video smoke stays off unless `JERRY_LIVE_MEDIA=1`.
+
 ## Repo
 
 ```
@@ -198,6 +208,9 @@ config/schedule.json    Reminder and alarm kinds, title length, and the default 
 config/memory.json      Memory kinds, decay, proactivity thresholds, and the local hash
 config/providers.json   Provider catalog, task order, video plugins, and cost estimates. No API keys.
 config/pilot.json       Confirmation words, networks, sub-agent roles, and the LinkedIn warning. No tokens.
+config/pricing.json     List prices for chat, image, video, search, and deep research. No API keys.
+config/search.json      Brave, Tavily, Google Programmable Search, and the DuckDuckGo fallback.
+scripts/live_smoke.py   Opt-in live calls. Skips when no key is set.
 Dockerfile              Hosted or self-hosted API image
 docs/PLAN.md            This plan
 docs/OPEN_QUESTIONS.md  Product-owner decisions

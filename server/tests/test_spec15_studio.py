@@ -203,9 +203,10 @@ def test_writing_images_and_video_keep_the_original(db, world):
     assert cropped["overwrote"] is False
     assert decode_png(base64.b64decode(cropped["image_base64"]))[0] == 1
     assert decode_png(original)[0] == 2
-    removed = edit_image(original, "remove_background", name="photo.png")
-    pixels = decode_png(base64.b64decode(removed["image_base64"]))[2]
-    assert pixels[0:3] == bytes((0, 0, 0))
+    with pytest.raises(IdentityError) as removed:
+        edit_image(original, "remove_background", name="photo.png")
+    assert "image model" in str(removed.value)
+    assert decode_png(original)[2][:3] == bytes((255, 255, 255))
     quote, pending = studio.consume(
         db,
         profile=profile,

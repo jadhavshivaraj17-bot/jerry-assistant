@@ -20,6 +20,8 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Test
         run: pytest -q
+      - name: Live smoke skips without keys
+        run: python ../scripts/live_smoke.py
 
   android:
     name: Android release APK

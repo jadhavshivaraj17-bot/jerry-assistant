@@ -135,6 +135,10 @@ OpenAI, Google Gemini, Anthropic Claude, Moonshot Kimi, an OpenAI-compatible end
 
 Turn on **Offline** when there is no internet. Drafts and local edits still work. A search or a provider call waits until you are back online.
 
+**Save keys on this device** writes the keys into the device keystore. The relay is told only that a key exists. Chat, vision, search, image, and video then run on this device. Brave, Tavily, and Google Programmable Search start empty. If none of those is on, search uses DuckDuckGo. Move a video plugin up to choose the order. A short video and deep research show the price from `config/pricing.json` and wait for a yes. Background removal uses the image model, not a light-colour cutout. Paste a laptop job id if a finished video should be sent to the phone.
+
+A live check is `python scripts/live_smoke.py`. It does nothing until you export a provider key. It does not spend on image or video unless you also set `JERRY_LIVE_MEDIA=1`.
+
 A heavy job can name the laptop, for example “Deep research on Northwind on my laptop.” The laptop does the work and the result comes back to the phone.
 
 ## 10. Export, reset, and delete

@@ -53,6 +53,8 @@ def as_data(text: str) -> str:
 
 def catalog() -> dict:
     raw = load_json("config/providers.json")
+    pricing = load_json("config/pricing.json")
+    search = load_json("config/search.json")
     providers = []
     for row in raw["providers"]:
         providers.append(
@@ -68,7 +70,19 @@ def catalog() -> dict:
     return {
         "providers": providers,
         "video_plugins": [{"id": row["id"], "label": row["label"], "selected": False} for row in raw["video_plugins"]],
-        "estimates": raw["estimates"],
+        "search_providers": [
+            {"id": row["id"], "label": row["label"], "hint_base_url": row.get("hint_base_url") or "", "selected": False, "fallback": bool(row.get("fallback"))}
+            for row in search["providers"]
+        ],
+        "image_plugins": [
+            {"id": "openai", "label": "OpenAI Images", "selected": False},
+            {"id": "gemini", "label": "Gemini image", "selected": False},
+            {"id": "runway", "label": "Runway", "selected": False},
+            {"id": "higgsfield", "label": "Higgsfield-style", "selected": False},
+        ],
+        "estimates": {"deep_research": pricing["deep_research"], "video": {"usd": pricing["video"]["runway"], "label": "Short video"}},
+        "pricing": pricing,
+        "video_preference": list(raw["video_preference"]),
         "selected": None,
     }
 
@@ -101,7 +115,9 @@ def choose_provider(task: str, configured: list[dict], failed: set[str] | None =
     return ready[0] if ready else None
 
 
-def choose_video_plugin(configured: list[dict], failed: set[str] | None = None) -> dict | None:
+def choose_video_plugin(configured: list[dict], failed: set[str] | None = None, order: list[str] | None = None) -> dict | None:
+    """Use the person's order when they set one. Otherwise the catalog order."""
+
     failed = failed or set()
     raw = load_json("config/providers.json")
     known = {row["id"]: row for row in raw["video_plugins"]}
@@ -110,8 +126,9 @@ def choose_video_plugin(configured: list[dict], failed: set[str] | None = None) 
         plugin_id = str(item.get("id") or "")
         if plugin_id in failed or not item.get("has_key") or plugin_id not in known:
             continue
-        ready[plugin_id] = {**known[plugin_id], "model": str(item.get("model") or "")}
-    for plugin_id in raw["video_preference"]:
+        ready[plugin_id] = {**known[plugin_id], "model": str(item.get("model") or ""), "base_url": str(item.get("base_url") or "")}
+    sequence = [item for item in (order or []) if item in known] or list(raw["video_preference"])
+    for plugin_id in sequence:
         if plugin_id in ready:
             return ready[plugin_id]
     return None
@@ -144,8 +161,56 @@ def provider_request(wire: str, base_url: str, model: str, messages: list[dict])
 def image_request(wire: str, base_url: str, model: str, prompt: str) -> dict:
     root = (base_url or "").rstrip("/")
     if wire == "gemini":
-        return {"url": f"{root}/v1beta/models/{model}:generateContent", "body": {"contents": [{"parts": [{"text": prompt}]}]}}
-    return {"url": f"{root}/v1/images/generations", "body": {"model": model or "image", "prompt": prompt}}
+        return {"url": f"{root}/v1beta/models/{model}:generateContent", "auth": "query-key", "body": {"contents": [{"parts": [{"text": prompt}]}]}}
+    if wire in {"runway", "higgsfield"}:
+        return {"url": f"{root}/v1/text_to_image", "auth": "bearer", "body": {"promptText": prompt, "model": model or "gen4_image"}}
+    return {"url": f"{root}/v1/images/generations", "auth": "bearer", "body": {"model": model or "image", "prompt": prompt}}
+
+
+def background_removal_request(wire: str, base_url: str, model: str) -> dict:
+    """A model call. The light-colour cutout is not used, and the key is not in the body."""
+
+    root = (base_url or "").rstrip("/")
+    prompt = "Remove the background. Keep the subject."
+    if wire == "gemini":
+        return {"url": f"{root}/v1beta/models/{model}:generateContent", "auth": "query-key", "prompt": prompt}
+    return {"url": f"{root}/v1/images/edits", "auth": "bearer", "prompt": prompt}
+
+
+def search_request(provider: str, query: str) -> dict:
+    """The HTTP shape for one search provider. The key is added on the device."""
+
+    if provider == "brave":
+        return {"url": "https://api.search.brave.com/res/v1/web/search?" + urlencode({"q": query}), "auth": "x-subscription-token", "body": None}
+    if provider == "tavily":
+        return {"url": "https://api.tavily.com/search", "auth": "body-key", "body": {"query": query, "max_results": 5}}
+    if provider == "google":
+        return {"url": "https://www.googleapis.com/customsearch/v1?" + urlencode({"q": query}), "auth": "query-key", "body": None}
+    return {
+        "url": "https://api.duckduckgo.com/?" + urlencode({"q": query, "format": "json", "no_html": "1", "skip_disambig": "1"}),
+        "auth": "none",
+        "body": None,
+    }
+
+
+def video_job_request(plugin_id: str, prompt: str, base_url: str = "", model: str = "") -> dict:
+    root = (base_url or "").rstrip("/")
+    if plugin_id == "veo":
+        name = model or "veo-3.0-generate-preview"
+        return {
+            "start": f"{root}/v1beta/models/{name}:predictLongRunning",
+            "poll": "operation",
+            "auth": "query-key",
+            "body": {"instances": [{"prompt": prompt}]},
+        }
+    if plugin_id == "sora":
+        return {"start": f"{root}/v1/videos", "poll": f"{root}/v1/videos/{{id}}", "auth": "bearer", "body": {"model": model or "sora-2", "prompt": prompt}}
+    return {
+        "start": f"{root}/v1/text_to_video",
+        "poll": f"{root}/v1/tasks/{{id}}",
+        "auth": "bearer",
+        "body": {"promptText": prompt, "model": model or "gen4.5"},
+    }
 
 
 def video_request(plugin_id: str, prompt: str) -> dict:
@@ -230,14 +295,7 @@ def edit_image(blob: bytes, action: str, *, name: str = "photo.png", x: int = 0,
                 out.extend(_pixel(rgb, src_w, min(src_w - 1, col * scale), min(src_h - 1, row * scale)))
         dest = bytes(out)
     elif action == "remove_background":
-        out = bytearray()
-        for i in range(0, len(rgb), 3):
-            red, green, blue = rgb[i], rgb[i + 1], rgb[i + 2]
-            if red > 240 and green > 240 and blue > 240:
-                out.extend((0, 0, 0))
-            else:
-                out.extend((red, green, blue))
-        dest_w, dest_h, dest = src_w, src_h, bytes(out)
+        raise IdentityError("invalid_action", "Background removal uses an image model on this device. The light-colour cutout is not used.")
     elif action == "enhance":
         out = bytearray()
         for value in rgb:
@@ -451,6 +509,8 @@ class StudioService:
         self.web = web or UrllibWeb()
         self.models = models
         self.config = load_json("config/providers.json")
+        self.pricing = load_json("config/pricing.json")
+        self.search_config = load_json("config/search.json")
 
     def consume(
         self,
@@ -464,6 +524,7 @@ class StudioService:
         target_device_id: str | None,
         providers: list[dict] | None = None,
         channel: str = "user_text",
+        video_order: list[str] | None = None,
     ) -> tuple[str, list[dict]] | None:
         try:
             parsed_channel = InputChannel(channel)
@@ -480,7 +541,9 @@ class StudioService:
                 cleaned = inner
                 on_laptop = True
         if _YES_RESEARCH.fullmatch(cleaned) or _YES_VIDEO.fullmatch(cleaned):
-            return self._confirm_pending(session, profile=profile, text=cleaned, online=online, now=now, providers=providers or [])
+            return self._confirm_pending(
+                session, profile=profile, text=cleaned, online=online, now=now, providers=providers or [], video_order=video_order or []
+            )
         kind = _classify(cleaned)
         if kind is None:
             if not online:
@@ -492,7 +555,17 @@ class StudioService:
             return None
         if on_laptop:
             return self._laptop_job(session, profile=profile, device=device, target_device_id=target_device_id, kind=kind, text=cleaned, now=now)
-        return self._run(session, profile=profile, kind=kind, text=cleaned, online=online, now=now, providers=providers or [], confirmed=False)
+        return self._run(
+            session,
+            profile=profile,
+            kind=kind,
+            text=cleaned,
+            online=online,
+            now=now,
+            providers=providers or [],
+            confirmed=False,
+            video_order=video_order or [],
+        )
 
     def run_tool(self, session: Session, *, profile: AssistantProfile, name: str, arguments: dict, online: bool, now: datetime, providers: list[dict] | None = None) -> tuple[dict, str]:
         args = arguments or {}
@@ -529,7 +602,8 @@ class StudioService:
         tool = tools[0] if tools else {"name": name, "status": "saved", "speech": reply}
         return tool, reply
 
-    def _run(self, session, *, profile, kind, text, online, now, providers, confirmed) -> tuple[str, list[dict]]:
+    def _run(self, session, *, profile, kind, text, online, now, providers, confirmed, video_order=None) -> tuple[str, list[dict]]:
+        video_order = video_order or []
         if kind == "search":
             query = _SEARCH.fullmatch(text).group(1).strip()
             return self._search(session, profile, query, online, now, providers)
@@ -544,7 +618,7 @@ class StudioService:
             return self._image(session, profile, prompt, providers, now)
         if kind == "video":
             prompt = _VIDEO.fullmatch(text).group(1).strip()
-            return self._video(session, profile, prompt, online, now, providers, confirmed)
+            return self._video(session, profile, prompt, online, now, providers, confirmed, video_order)
         if kind == "video_edit":
             match = _TRIM.fullmatch(text)
             plan = ffmpeg_plan("trim", source=match.group(1), dest=f"{match.group(1)}.copy.mp4", start=match.group(2), end=match.group(3))
@@ -563,6 +637,17 @@ class StudioService:
             self._queue(session, profile, "search", query[:200], now)
             speech = "You're offline. I saved this search for when the internet is back. Local drafts and file edits still work."
             return speech, [{"name": "web_search", "status": "queued", "speech": speech}]
+        if self.models is None:
+            speech = "The device will search. The relay does not keep a search key."
+            return speech, [
+                {
+                    "name": "web_search",
+                    "status": "needs_device",
+                    "speech": speech,
+                    "query": query,
+                    "providers": list(self.search_config["preference"]),
+                }
+            ]
         try:
             hits = self.web.search(query)
         except IdentityError:
@@ -589,7 +674,7 @@ class StudioService:
         return speech, [{"name": "fetch_page", "status": "saved", "speech": speech, "sources": [{"title": page.get("title") or safe, "url": safe}]}]
 
     def _research(self, session, profile, question, online, now, providers, confirmed) -> tuple[str, list[dict]]:
-        estimate = self.config["estimates"]["deep_research"]
+        estimate = self.pricing["deep_research"]
         if not confirmed:
             speech = f"{estimate['label']} is about ${estimate['usd']}. Nothing runs until you confirm."
             self._pending(session, profile, "deep_research", question[:200], estimate["usd"], now)
@@ -598,15 +683,30 @@ class StudioService:
             self._queue(session, profile, "deep_research", question[:200], now)
             speech = "You're offline. I saved this research for when the internet is back."
             return speech, [{"name": "deep_research", "status": "queued", "speech": speech}]
+        if self.models is None:
+            pages = int(self.search_config.get("research_pages") or 3)
+            speech = f"The device will read up to {pages} pages. The relay does not keep a search key."
+            return speech, [
+                {
+                    "name": "deep_research",
+                    "status": "needs_device",
+                    "speech": speech,
+                    "query": question,
+                    "pages": pages,
+                    "estimate_usd": estimate["usd"],
+                }
+            ]
         hits = self.web.search(question)
+        limit = int(self.search_config.get("research_pages") or 3)
         sources = [_source(hit) for hit in hits[:5]]
-        page_text = ""
-        if sources:
+        page_bits = []
+        for source in sources[:limit]:
             try:
-                page = self.web.fetch(sources[0]["url"])
-                page_text = as_data(str(page.get("text") or page.get("snippet") or ""))
+                page = self.web.fetch(source["url"])
+                page_bits.append(as_data(str(page.get("text") or page.get("snippet") or "")))
             except IdentityError:
-                page_text = ""
+                continue
+        page_text = "\n".join(bit for bit in page_bits if bit)
         body = as_data(page_text or " ".join(as_data(hit.get("snippet") or "") for hit in hits))
         provider = self._label(self._complete_quiet(providers, "documents", body or question))
         report = {
@@ -639,19 +739,36 @@ class StudioService:
         if chosen is None:
             speech = "Add an image provider in Settings. Nothing is selected until you do. No image was made."
             return speech, [{"name": "generate_image", "status": "rejected", "speech": speech}]
+        if self.models is None:
+            shaped = image_request(chosen["wire"], chosen.get("base_url") or "", chosen.get("model") or "", prompt)
+            speech = f"{chosen['label']} is selected. The device will call the image API. The relay did not call it, and it does not keep the key."
+            return speech, [
+                {
+                    "name": "generate_image",
+                    "status": "needs_device",
+                    "speech": speech,
+                    "provider": chosen["label"],
+                    "provider_id": chosen["id"],
+                    "wire": chosen["wire"],
+                    "prompt": prompt,
+                    "request": shaped,
+                    "overwrote": False,
+                }
+            ]
         blob = encode_png(1, 1, bytes((40, 80, 160)))
         saved = edit_image(blob, "enhance", name="image.png")
         saved["name"] = "image-copy.png"
         speech = f"The new image is {saved['name']}. The original was not changed. {chosen['label']} is selected. The relay did not call the image API."
         return speech, [{"name": "generate_image", "status": "saved", "speech": speech, "provider": chosen["label"], "wire": chosen["wire"], **saved}]
 
-    def _video(self, session, profile, prompt, online, now, providers, confirmed) -> tuple[str, list[dict]]:
-        estimate = self.config["estimates"]["video"]
+    def _video(self, session, profile, prompt, online, now, providers, confirmed, video_order=None) -> tuple[str, list[dict]]:
+        plugin = choose_video_plugin(providers, order=video_order)
+        price_id = plugin["id"] if plugin else "runway"
+        usd = str(self.pricing["video"].get(price_id, "2.00"))
         if not confirmed:
-            speech = f"{estimate['label']} is about ${estimate['usd']}. Nothing runs until you confirm."
-            self._pending(session, profile, "video", prompt[:200], estimate["usd"], now)
-            return speech, [{"name": "generate_video", "status": "needs_confirmation", "speech": speech, "estimate_usd": estimate["usd"]}]
-        plugin = choose_video_plugin(providers)
+            speech = f"Short video is about ${usd}. Nothing runs until you confirm."
+            self._pending(session, profile, "video", prompt[:200], usd, now)
+            return speech, [{"name": "generate_video", "status": "needs_confirmation", "speech": speech, "estimate_usd": usd}]
         if plugin is None:
             speech = "Add a video provider in Settings. Nothing is selected until you do. No video was made."
             return speech, [{"name": "generate_video", "status": "rejected", "speech": speech}]
@@ -659,6 +776,23 @@ class StudioService:
             self._queue(session, profile, "video", prompt[:200], now)
             speech = "You're offline. I saved this video for when the internet is back."
             return speech, [{"name": "generate_video", "status": "queued", "speech": speech}]
+        if self.models is None:
+            shaped = video_job_request(plugin["id"], prompt, plugin.get("base_url") or "", plugin.get("model") or "")
+            speech = f"{plugin['label']} is selected. The device will call the video API. The relay did not call it, and it does not keep the key."
+            return speech, [
+                {
+                    "name": "generate_video",
+                    "status": "needs_device",
+                    "speech": speech,
+                    "provider": plugin["label"],
+                    "provider_id": plugin["id"],
+                    "plugin": plugin["id"],
+                    "prompt": prompt,
+                    "estimate_usd": usd,
+                    "overwrote": False,
+                    "request": shaped,
+                }
+            ]
         speech = f"The new video is video-copy.mp4. The original was not changed. {plugin['label']} is selected. The relay did not call the video API."
         return speech, [
             {
@@ -688,7 +822,18 @@ class StudioService:
             if self.models is None:
                 speech = f"Use {chosen['label']} on this device. The relay did not call the provider, and it does not keep the key."
                 request = provider_request(chosen["wire"], chosen.get("base_url") or "", chosen.get("model") or "", [{"role": "user", "content": text}])
-                return speech, [{"name": task, "status": "needs_device", "speech": speech, "provider": chosen["label"], "wire": chosen["wire"], "request": request}]
+                return speech, [
+                    {
+                        "name": task,
+                        "status": "needs_device",
+                        "speech": speech,
+                        "provider": chosen["label"],
+                        "provider_id": chosen["id"],
+                        "wire": chosen["wire"],
+                        "prompt": text,
+                        "request": request,
+                    }
+                ]
             result = self.models.complete(chosen["id"], task, text)
             if not result.get("ok"):
                 failed.add(chosen["id"])
@@ -752,7 +897,7 @@ class StudioService:
         )
         session.flush()
 
-    def _confirm_pending(self, session, *, profile, text, online, now, providers):
+    def _confirm_pending(self, session, *, profile, text, online, now, providers, video_order=None):
         kind = "deep_research" if _YES_RESEARCH.fullmatch(text) else "video"
         row = (
             session.query(StudioJob)
@@ -766,7 +911,7 @@ class StudioService:
         prompt = row.summary
         if kind == "deep_research":
             return self._research(session, profile, prompt, online, now, providers, True)
-        return self._video(session, profile, prompt, online, now, providers, True)
+        return self._video(session, profile, prompt, online, now, providers, True, video_order)
 
     def _laptop_job(self, session, *, profile, device, target_device_id, kind, text, now):
         if device is None or device.role != "phone":
@@ -780,7 +925,7 @@ class StudioService:
         status = "queued"
         if kind in {"research", "video"}:
             key = "deep_research" if kind == "research" else "video"
-            estimate = self.config["estimates"][key]["usd"]
+            estimate = self.pricing["deep_research"]["usd"] if key == "deep_research" else self.pricing["video"].get("runway", "2.00")
             status = "needs_confirmation"
         job = StudioJob(
             id=str(uuid.uuid4()),

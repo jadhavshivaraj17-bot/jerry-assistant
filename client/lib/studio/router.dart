@@ -28,6 +28,7 @@ const providerLabels = {
   'runway': 'Runway',
   'veo': 'Google Veo',
   'sora': 'OpenAI Sora',
+  'higgsfield': 'Higgsfield-style',
 };
 
 class ProviderConfig {

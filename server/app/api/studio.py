@@ -33,6 +33,7 @@ class AskIn(BaseModel):
     online: bool = True
     target_device_id: str | None = None
     providers: list[ProviderIn] = []
+    video_order: list[str] = []
 
 
 class EditIn(BaseModel):
@@ -100,6 +101,7 @@ def ask(
         target_device_id=body.target_device_id,
         providers=providers,
         channel="user_text",
+        video_order=body.video_order,
     )
     if result is None:
         speech = "Say what you want searched, drafted, or made."
@@ -179,7 +181,7 @@ def route(body: AskIn, access: Access = Depends(get_access)) -> dict:
     elif "video" in lowered:
         task = "video"
     if task == "video":
-        chosen = choose_video_plugin(providers)
+        chosen = choose_video_plugin(providers, order=body.video_order)
     else:
         chosen = choose_provider(task, providers)
     if chosen is None:

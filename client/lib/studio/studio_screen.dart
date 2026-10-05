@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
+import 'live.dart';
 import 'router.dart';
+import 'vault.dart';
 
 class StudioScreen extends StatefulWidget {
-  const StudioScreen({super.key, required this.api, required this.session, this.providers = const []});
+  const StudioScreen({super.key, required this.api, required this.session, this.providers = const [], this.transport, this.vault});
 
   final JerryApi api;
   final AccountSession session;
   final List<ProviderConfig> providers;
+  final LiveTransport? transport;
+  final ProviderVaultStore? vault;
 
   @override
   State<StudioScreen> createState() => _StudioScreenState();
@@ -16,13 +20,20 @@ class StudioScreen extends StatefulWidget {
 
 class _StudioScreenState extends State<StudioScreen> {
   final _query = TextEditingController();
+  final _image = TextEditingController();
+  final _job = TextEditingController();
   final _keys = <String, TextEditingController>{};
   final _models = <String, TextEditingController>{};
   final _urls = <String, TextEditingController>{};
   final _enabled = <String, bool>{};
+  final _searchKeys = <String, TextEditingController>{};
+  final _searchCx = TextEditingController();
+  final _searchOn = <String, bool>{'brave': false, 'tavily': false, 'google': false};
+  var _order = ['runway', 'veo', 'sora'];
   var _online = true;
   String? _status;
   String? _error;
+  List<int>? _lastVideo;
 
   static const _chat = ['openai', 'gemini', 'anthropic', 'kimi', 'compatible'];
   static const _video = ['runway', 'veo', 'sora'];
@@ -30,11 +41,14 @@ class _StudioScreenState extends State<StudioScreen> {
   @override
   void initState() {
     super.initState();
-    for (final id in [..._chat, ..._video]) {
+    for (final id in {..._chat, ..._video, 'higgsfield'}) {
       _keys[id] = TextEditingController();
       _models[id] = TextEditingController();
       _urls[id] = TextEditingController();
       _enabled[id] = false;
+    }
+    for (final id in _searchOn.keys) {
+      _searchKeys[id] = TextEditingController();
     }
     for (final row in widget.providers) {
       _keys[row.id]?.text = row.apiKey;
@@ -42,11 +56,45 @@ class _StudioScreenState extends State<StudioScreen> {
       _urls[row.id]?.text = row.baseUrl;
       _enabled[row.id] = row.enabled;
     }
+    _loadVault();
+  }
+
+  Future<void> _loadVault() async {
+    final stored = await widget.vault?.read();
+    if (!mounted || stored == null) {
+      return;
+    }
+    setState(() {
+      _order = stored.videoOrder;
+      for (final row in stored.providers) {
+        _keys[row.id]?.text = row.apiKey;
+        _models[row.id]?.text = row.model;
+        _urls[row.id]?.text = row.baseUrl;
+        if (_enabled.containsKey(row.id)) {
+          _enabled[row.id] = row.enabled;
+        }
+      }
+      for (final row in stored.search) {
+        _searchKeys[row.id]?.text = row.apiKey;
+        if (row.id == 'google') {
+          _searchCx.text = row.cx;
+        }
+        if (_searchOn.containsKey(row.id)) {
+          _searchOn[row.id] = row.enabled;
+        }
+      }
+    });
   }
 
   @override
   void dispose() {
     _query.dispose();
+    _image.dispose();
+    _job.dispose();
+    _searchCx.dispose();
+    for (final controller in _searchKeys.values) {
+      controller.dispose();
+    }
     for (final controller in _keys.values) {
       controller.dispose();
     }
@@ -61,7 +109,7 @@ class _StudioScreenState extends State<StudioScreen> {
 
   List<ProviderConfig> get _configured {
     return [
-      for (final id in [..._chat, ..._video])
+      for (final id in [..._chat, ..._video, 'higgsfield'])
         ProviderConfig(
           id: id,
           baseUrl: _urls[id]?.text ?? '',
@@ -72,6 +120,20 @@ class _StudioScreenState extends State<StudioScreen> {
     ];
   }
 
+  List<SearchConfig> get _searchConfigs {
+    return [
+      for (final id in _searchOn.keys)
+        SearchConfig(id: id, apiKey: _searchKeys[id]?.text ?? '', cx: id == 'google' ? _searchCx.text : '', enabled: _searchOn[id] == true),
+    ];
+  }
+
+  Future<void> _saveVault() async {
+    await widget.vault?.write(ProviderVault(providers: _configured, search: _searchConfigs, videoOrder: _order));
+    if (mounted) {
+      setState(() => _status = 'Saved on this device. The relay does not keep the keys.');
+    }
+  }
+
   Future<void> _ask(String text) async {
     try {
       final result = await widget.api.studioAsk(
@@ -79,9 +141,48 @@ class _StudioScreenState extends State<StudioScreen> {
         text: text,
         online: _online,
         providers: [for (final row in _configured) row.public],
+        videoOrder: _order,
       );
+      var reply = result['reply']?.toString() ?? '';
+      final tools = result['tools'];
+      if (tools is List && tools.isNotEmpty && tools.first is Map && (tools.first as Map)['status'] == 'needs_device') {
+        final tool = Map<String, dynamic>.from(tools.first as Map);
+        if (tool['name'] == 'generate_video') {
+          final video = await generateVideo(
+            prompt: tool['prompt']?.toString() ?? _query.text,
+            providers: _configured,
+            transport: widget.transport ?? PackageHttpTransport(),
+            order: _order,
+          );
+          if (video == null) {
+            reply = 'Add a video provider in Settings. Nothing is selected until you do. No video was made.';
+          } else {
+            _lastVideo = video.bytes;
+            reply = 'The new video is ${video.name}. The original was not changed. Answered by ${providerLabels[video.providerId] ?? video.providerId}.';
+            if (_job.text.trim().isNotEmpty) {
+              reply = await finishLaptopDelivery(
+                upload: (name, bytes) => widget.api.uploadRelayFile(widget.session, name: name, bytes: bytes),
+                finish: (jobId, result) => widget.api.finishStudioJob(widget.session, jobId, result: result),
+                jobId: _job.text.trim(),
+                fileName: video.name,
+                bytes: video.bytes,
+                summary: reply,
+              );
+            }
+          }
+        } else {
+          reply = await runDevicePlan(
+            tool: tool,
+            providers: _configured,
+            search: _searchConfigs,
+            transport: widget.transport ?? PackageHttpTransport(),
+            videoOrder: _order,
+            imageBase64: _image.text.trim().isEmpty ? null : _image.text.trim(),
+          );
+        }
+      }
       setState(() {
-        _status = result['reply']?.toString() ?? '';
+        _status = reply;
         _error = null;
       });
     } on ApiException catch (error) {
@@ -143,6 +244,109 @@ class _StudioScreenState extends State<StudioScreen> {
                   const SizedBox(height: 8),
                   OutlinedButton(key: const Key('studio-confirm'), onPressed: () => _ask('Yes, make the video.'), child: const Text('Yes, make the video')),
                   OutlinedButton(key: const Key('studio-confirm-research'), onPressed: () => _ask('Yes, run the research.'), child: const Text('Yes, run the research')),
+                  const SizedBox(height: 16),
+                  Text('Search', style: text.titleMedium),
+                  Text('Brave, Tavily, and Google Programmable Search stay off until you add a key. DuckDuckGo is the free fallback. Keys stay on this device.', style: text.bodyMedium),
+                  for (final id in _searchOn.keys)
+                    SwitchListTile(
+                      key: Key('search-$id'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(id == 'google' ? 'Google Programmable Search' : id[0].toUpperCase() + id.substring(1)),
+                      value: _searchOn[id] == true,
+                      onChanged: (value) => setState(() => _searchOn[id] = value),
+                    ),
+                  TextField(
+                    key: const Key('search-key-brave'),
+                    controller: _searchKeys['brave'],
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Brave API key', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('search-key-tavily'),
+                    controller: _searchKeys['tavily'],
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Tavily API key', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('search-key-google'),
+                    controller: _searchKeys['google'],
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Google API key', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('search-cx-google'),
+                    controller: _searchCx,
+                    decoration: const InputDecoration(labelText: 'Google search engine id', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Video order', style: text.titleMedium),
+                  Text('Nothing runs until you turn a plugin on. Move a plugin up to try it first. The price is shown before a video starts.', style: text.bodyMedium),
+                  Text(_order.join(', '), key: const Key('video-order')),
+                  for (final id in _order)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton(
+                        key: Key('video-up-$id'),
+                        onPressed: () {
+                          final index = _order.indexOf(id);
+                          if (index <= 0) {
+                            return;
+                          }
+                          setState(() {
+                            final next = [..._order];
+                            final previous = next[index - 1];
+                            next[index - 1] = id;
+                            next[index] = previous;
+                            _order = next;
+                          });
+                        },
+                        child: Text('Move ${providerLabels[id] ?? id} up'),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  Text('Image and background removal use the image model you turn on. A light-colour cutout is not used.', style: text.bodyMedium),
+                  TextField(
+                    key: const Key('studio-image-b64'),
+                    controller: _image,
+                    decoration: const InputDecoration(labelText: 'Image, base64, for vision or background removal', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    key: const Key('provider-higgsfield'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Higgsfield-style image provider'),
+                    value: _enabled['higgsfield'] == true,
+                    onChanged: (value) => setState(() => _enabled['higgsfield'] = value),
+                  ),
+                  TextField(
+                    key: const Key('provider-url-higgsfield'),
+                    controller: _urls['higgsfield'],
+                    decoration: const InputDecoration(labelText: 'Higgsfield-style base URL', hintText: 'https://', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('provider-model-higgsfield'),
+                    controller: _models['higgsfield'],
+                    decoration: const InputDecoration(labelText: 'Higgsfield-style model', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('provider-key-higgsfield'),
+                    controller: _keys['higgsfield'],
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Higgsfield-style API key', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('studio-job'),
+                    controller: _job,
+                    decoration: const InputDecoration(labelText: 'Laptop job id, if this video should go to the phone', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(key: const Key('studio-save-vault'), onPressed: _saveVault, child: const Text('Save keys on this device')),
                   if (_error != null) Text(_error!, key: const Key('studio-error'), style: text.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.error)),
                   if (_status != null) Text(_status!, key: const Key('studio-status'), style: text.bodyLarge),
                 ],

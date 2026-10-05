@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "description": "Search providers. DuckDuckGo is the free fallback and needs no key. The others stay off until the person adds a key.",
+  "providers": [
+    {"id": "brave", "label": "Brave Search", "hint_base_url": "https://api.search.brave.com"},
+    {"id": "tavily", "label": "Tavily", "hint_base_url": "https://api.tavily.com"},
+    {"id": "google", "label": "Google Programmable Search", "hint_base_url": "https://www.googleapis.com/customsearch/v1"},
+    {"id": "duckduckgo", "label": "DuckDuckGo", "hint_base_url": "https://api.duckduckgo.com", "fallback": true}
+  ],
+  "preference": ["brave", "tavily", "google", "duckduckgo"],
+  "research_pages": 3
+}

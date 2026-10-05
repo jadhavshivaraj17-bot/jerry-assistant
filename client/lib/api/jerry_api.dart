@@ -300,7 +300,12 @@ abstract class JerryApi {
     bool online = true,
     String? targetDeviceId,
     List<Map<String, dynamic>> providers = const [],
+    List<String> videoOrder = const [],
   });
+
+  Future<Map<String, dynamic>> studioJobs(AccountSession session, {String? deviceId});
+
+  Future<Map<String, dynamic>> finishStudioJob(AccountSession session, String jobId, {required String result});
 
   Future<Map<String, dynamic>> ingestInbox(
     AccountSession session, {
@@ -891,13 +896,26 @@ class HttpJerryApi implements JerryApi {
     bool online = true,
     String? targetDeviceId,
     List<Map<String, dynamic>> providers = const [],
+    List<String> videoOrder = const [],
   }) {
     return _json('POST', '/v1/studio/ask', token: session.token, body: {
       'text': text,
       'online': online,
       'target_device_id': ?targetDeviceId,
       'providers': providers,
+      'video_order': videoOrder,
     });
+  }
+
+  @override
+  Future<Map<String, dynamic>> studioJobs(AccountSession session, {String? deviceId}) {
+    final query = deviceId == null || deviceId.isEmpty ? '' : '?device_id=$deviceId';
+    return _json('GET', '/v1/studio/jobs$query', token: session.token);
+  }
+
+  @override
+  Future<Map<String, dynamic>> finishStudioJob(AccountSession session, String jobId, {required String result}) {
+    return _json('POST', '/v1/studio/jobs/$jobId/finish', token: session.token, body: {'result': result});
   }
 
   @override
@@ -1490,8 +1508,9 @@ class MemoryJerryApi implements JerryApi {
     bool online = true,
     String? targetDeviceId,
     List<Map<String, dynamic>> providers = const [],
+    List<String> videoOrder = const [],
   }) async {
-    studioLog.add({'text': text, 'online': online, 'providers': providers});
+    studioLog.add({'text': text, 'online': online, 'providers': providers, 'video_order': videoOrder});
     final lowered = text.toLowerCase();
     if (lowered.startsWith('make a short video') && online) {
       return {
@@ -1509,6 +1528,20 @@ class MemoryJerryApi implements JerryApi {
       return {'reply': "You're offline. I saved this search for when the internet is back.", 'provider': null, 'tools': []};
     }
     return {'reply': 'Answered on this device.', 'provider': 'local', 'tools': []};
+  }
+
+  final studioJobsList = <Map<String, dynamic>>[];
+  final finishedStudioJobs = <String, String>{};
+
+  @override
+  Future<Map<String, dynamic>> studioJobs(AccountSession session, {String? deviceId}) async {
+    return {'jobs': studioJobsList};
+  }
+
+  @override
+  Future<Map<String, dynamic>> finishStudioJob(AccountSession session, String jobId, {required String result}) async {
+    finishedStudioJobs[jobId] = result;
+    return {'id': jobId, 'result': result, 'status': 'done'};
   }
 
   @override

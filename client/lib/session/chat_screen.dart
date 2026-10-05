@@ -10,6 +10,7 @@ import '../schedule/engines.dart';
 import '../speech/mic_prompt.dart';
 import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
+import '../studio/vault.dart';
 import 'chat_coordinator.dart';
 import 'device_llm.dart';
 import 'token_store.dart';
@@ -20,6 +21,7 @@ class ChatScreen extends StatefulWidget {
     required this.api,
     required this.session,
     this.modelStore,
+    this.vault,
     this.targetDeviceId,
     this.deviceLlm,
     this.speech,
@@ -38,6 +40,7 @@ class ChatScreen extends StatefulWidget {
   final JerryApi api;
   final AccountSession session;
   final ModelStore? modelStore;
+  final ProviderVaultStore? vault;
   final String? targetDeviceId;
   final DeviceLlm? deviceLlm;
   final SpeechPreview? speech;
@@ -264,6 +267,7 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     try {
       final stored = await widget.modelStore?.read();
+      final vault = await widget.vault?.read();
       final coordinator = ChatCoordinator(
         api: widget.api,
         deviceLlm: widget.deviceLlm,
@@ -279,6 +283,9 @@ class _ChatScreenState extends State<ChatScreen> {
         text: text,
         model: stored,
         targetDeviceId: widget.targetDeviceId,
+        localProviders: vault?.providers ?? const [],
+        search: vault?.search ?? const [],
+        videoOrder: vault?.videoOrder ?? const [],
       );
       if (!mounted) {
         return;

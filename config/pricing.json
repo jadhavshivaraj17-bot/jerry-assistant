@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "description": "Published list prices used for estimates. No API key lives here. Video and deep research still wait for a yes.",
+  "chat": {
+    "openai": "0.01",
+    "gemini": "0.01",
+    "anthropic": "0.02",
+    "kimi": "0.01",
+    "compatible": "0.01"
+  },
+  "image": {
+    "openai": "0.04",
+    "gemini": "0.04",
+    "runway": "0.05",
+    "higgsfield": "0.05",
+    "compatible": "0.04"
+  },
+  "video": {
+    "runway": "2.00",
+    "veo": "2.00",
+    "sora": "2.00"
+  },
+  "search": {
+    "brave": "0.00",
+    "tavily": "0.01",
+    "google": "0.00",
+    "duckduckgo": "0.00"
+  },
+  "deep_research": {"usd": "0.50", "label": "Deep research"},
+  "expensive": ["video", "deep_research"]
+}

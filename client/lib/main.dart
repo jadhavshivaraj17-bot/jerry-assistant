@@ -11,6 +11,7 @@ import 'schedule/briefing_choice.dart';
 import 'schedule/engines.dart';
 import 'schedule/local_notifications.dart';
 import 'schedule/prompts.dart';
+import 'studio/vault.dart';
 import 'session/account_home.dart';
 import 'session/model_panel.dart';
 import 'session/sign_in_screen.dart';
@@ -32,6 +33,7 @@ void main() {
       tokenStore: SecureTokenStore(),
       relayStore: SecureRelayStore(),
       modelStore: SecureModelStore(),
+      vault: SecureProviderVault(),
       speechSettings: SecureSpeechSettings(),
       speech: PlatformSpeech(),
       speechToText: speechToText,
@@ -54,6 +56,7 @@ class JerryApp extends StatefulWidget {
     this.tokenStore,
     this.relayStore,
     this.modelStore,
+    this.vault,
     this.speechSettings,
     this.deviceLlm,
     this.speechToText,
@@ -71,6 +74,7 @@ class JerryApp extends StatefulWidget {
   final TokenStore? tokenStore;
   final RelayChoiceStore? relayStore;
   final ModelStore? modelStore;
+  final ProviderVaultStore? vault;
   final SpeechSettingsStore? speechSettings;
   final DeviceLlm? deviceLlm;
   final SpeechToTextEngine? speechToText;
@@ -219,6 +223,7 @@ class _JerryAppState extends State<JerryApp> {
               api: _api,
               session: _session!,
               modelStore: widget.modelStore,
+              vault: widget.vault,
               deviceLlm: widget.deviceLlm,
               speech: widget.speech,
               speechToText: widget.speechToText,

@@ -12,6 +12,7 @@ import '../schedule/prompts.dart';
 import '../memory/memory_screen.dart';
 import '../pilot/pilot_screen.dart';
 import '../studio/studio_screen.dart';
+import '../studio/vault.dart';
 import '../files/actions.dart';
 import '../files/catalog.dart';
 import '../files/disk.dart';
@@ -32,6 +33,7 @@ class AccountHome extends StatefulWidget {
     required this.session,
     required this.onSignedOut,
     this.modelStore,
+    this.vault,
     this.deviceLlm,
     this.speech,
     this.speechToText,
@@ -54,6 +56,7 @@ class AccountHome extends StatefulWidget {
   final AccountSession session;
   final VoidCallback onSignedOut;
   final ModelStore? modelStore;
+  final ProviderVaultStore? vault;
   final DeviceLlm? deviceLlm;
   final SpeechPreview? speech;
   final SpeechToTextEngine? speechToText;
@@ -153,6 +156,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       api: widget.api,
       session: widget.session,
       modelStore: widget.modelStore,
+      vault: widget.vault,
       deviceLlm: widget.deviceLlm,
       speech: widget.speech,
       speechToText: widget.speechToText,
@@ -288,7 +292,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => StudioScreen(api: widget.api, session: widget.session),
+                        builder: (_) => StudioScreen(api: widget.api, session: widget.session, vault: widget.vault),
                       ),
                     );
                   },

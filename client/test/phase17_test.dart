@@ -1,0 +1,180 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jerry/api/jerry_api.dart';
+import 'package:jerry/session/chat_coordinator.dart';
+import 'package:jerry/session/token_store.dart';
+import 'package:jerry/studio/live.dart';
+import 'package:jerry/studio/router.dart';
+import 'package:jerry/studio/studio_screen.dart';
+
+void main() {
+  test('the device calls the provider, falls back, and keeps the key out of the body', () async {
+    final transport = ScriptedTransport([
+      const LiveReply(status: 429, body: '{"error":"quota"}'),
+      const LiveReply(status: 200, body: '{"choices":[{"message":{"content":"pong"}}]}'),
+    ]);
+    const anthropic = ProviderConfig(id: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude', apiKey: 'sk-a', enabled: true);
+    const openai = ProviderConfig(id: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt', apiKey: 'sk-o', enabled: true);
+    final answer = await completeWithFallback(
+      task: 'reasoning',
+      providers: const [openai, anthropic],
+      messages: const [
+        {'role': 'user', 'content': 'Reply with pong'},
+      ],
+      transport: transport,
+      stream: true,
+    );
+    expect(answer.providerId, 'openai');
+    expect(answer.text, 'pong');
+    expect(transport.calls.first.url, contains('/v1/messages'));
+    expect(transport.calls.first.headers['x-api-key'], 'sk-a');
+    expect(transport.calls.first.body, isNot(contains('sk-a')));
+    expect(transport.calls.last.headers['Authorization'], 'Bearer sk-o');
+    expect(jsonDecode(transport.calls.last.body!)['stream'], isTrue);
+
+    final vision = chatCall(
+      provider: openai,
+      messages: const [
+        {'role': 'user', 'content': 'What is in this photo?'},
+      ],
+      imageBase64: 'aaaa',
+      stream: false,
+    );
+    final visionBody = jsonDecode(vision.body!) as Map;
+    expect(visionBody.containsKey('api_key'), isFalse);
+    expect(vision.body, contains('image_url'));
+    expect(vision.headers['Authorization'], 'Bearer sk-o');
+
+    final search = ScriptedTransport([
+      const LiveReply(status: 500, body: ''),
+      const LiveReply(status: 200, body: '{"AbstractText":"A planning firm","AbstractURL":"https://example.com/n","Heading":"Northwind"}'),
+    ]);
+    final hits = await searchWeb(
+      query: 'Northwind',
+      providers: const [SearchConfig(id: 'brave', apiKey: 'brave-key', enabled: true)],
+      transport: search,
+    );
+    expect(search.calls.first.headers['X-Subscription-Token'], 'brave-key');
+    expect(hits.single.url, 'https://example.com/n');
+    expect(estimateUsd('video', 'veo'), '2.00');
+    expect(requiresConfirmation('video'), isTrue);
+    expect(requiresConfirmation('chat'), isFalse);
+
+    final removal = imageCall(provider: openai, prompt: 'Remove the background. Keep the subject.', imageBase64: 'aaaa');
+    expect(removal.url, endsWith('/images/edits'));
+    expect(removal.body, contains('Remove the background'));
+    expect(jsonDecode(removal.body!).containsKey('api_key'), isFalse);
+
+    final videoTransport = ScriptedTransport([
+      const LiveReply(status: 500, body: ''),
+      const LiveReply(status: 200, body: '{"id":"task-1"}'),
+      const LiveReply(status: 200, body: '{"status":"SUCCEEDED","output":["https://cdn.example/v.mp4"]}'),
+      LiveReply(status: 200, body: '', bytes: const [1, 2, 3]),
+    ]);
+    const veo = ProviderConfig(id: 'veo', baseUrl: 'https://generativelanguage.googleapis.com', model: 'veo-3', apiKey: 'veo-key', enabled: true);
+    const runway = ProviderConfig(id: 'runway', baseUrl: 'https://api.dev.runwayml.com', model: 'gen4.5', apiKey: 'rw-key', enabled: true);
+    final video = await generateVideo(
+      prompt: 'the site walk',
+      providers: const [veo, runway],
+      transport: videoTransport,
+      order: const ['veo', 'runway'],
+    );
+    expect(video?.providerId, 'runway');
+    expect(video?.bytes, [1, 2, 3]);
+    expect(videoTransport.calls[1].headers['Authorization'], 'Bearer rw-key');
+    expect(videoTransport.calls[1].body, isNot(contains('rw-key')));
+
+    final uploaded = <String, int>{};
+    final finished = <String, String>{};
+    final sent = await finishLaptopDelivery(
+      upload: (name, bytes) async {
+        uploaded[name] = bytes.length;
+        return {'file_id': 'file-1'};
+      },
+      finish: (jobId, result) async {
+        finished[jobId] = result;
+        return {'id': jobId};
+      },
+      jobId: 'job-1',
+      fileName: 'video-copy.mp4',
+      bytes: const [9, 9],
+      summary: 'The new video is video-copy.mp4.',
+    );
+    expect(uploaded['video-copy.mp4'], 2);
+    expect(sent, contains('file-1'));
+    expect(finished['job-1'], contains('ready on the phone'));
+    final held = await finishLaptopDelivery(
+      upload: (name, bytes) async => {'file_id': 'nope'},
+      finish: (jobId, result) async {
+        finished[jobId] = result;
+        return {'id': jobId};
+      },
+      jobId: 'job-2',
+      fileName: 'big.mp4',
+      bytes: List<int>.filled(relayFileLimit + 1, 1),
+      summary: 'The new video is big.mp4.',
+    );
+    expect(held, contains('stayed on the laptop'));
+    expect(finished['job-2'], contains('stayed on the laptop'));
+  });
+
+  test('a studio plan is executed on the device and the relay never sees the key', () async {
+    final api = _PlanApi();
+    final transport = ScriptedTransport([
+      const LiveReply(status: 200, body: '{"AbstractText":"Cement prices","AbstractURL":"https://example.com/c","Heading":"Cement"}'),
+    ]);
+    final coordinator = ChatCoordinator(api: api, transport: transport);
+    const openai = ProviderConfig(id: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt', apiKey: 'sk-secret', enabled: true);
+    final reply = await coordinator.send(
+      const AccountSession(token: 'token', userId: 'user', email: 'ada@example.com'),
+      text: 'Search the web for cement.',
+      model: const ModelChoice(choice: 'connected', baseUrl: 'https://api.openai.com/v1', model: 'gpt', apiKey: 'sk-secret', route: 'device'),
+      localProviders: const [openai],
+    );
+    expect(reply, contains('https://example.com/c'));
+    expect(api.studioLog.single['providers'].toString(), isNot(contains('sk-secret')));
+  });
+
+  testWidgets('search keys start empty and the person can put Veo first', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StudioScreen(
+          api: MemoryJerryApi(),
+          session: const AccountSession(token: 'token', userId: 'user', email: 'ada@example.com'),
+        ),
+      ),
+    );
+    expect(tester.widget<TextField>(find.byKey(const Key('search-key-brave'))).controller!.text, isEmpty);
+    expect(tester.widget<TextField>(find.byKey(const Key('search-cx-google'))).controller!.text, isEmpty);
+    expect(tester.widget<TextField>(find.byKey(const Key('studio-image-b64'))).controller!.text, isEmpty);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('search-brave'))).value, isFalse);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('provider-higgsfield'))).value, isFalse);
+    expect(find.text('runway, veo, sora'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('video-up-veo')));
+    await tester.tap(find.byKey(const Key('video-up-veo')));
+    await tester.pump();
+    expect(find.text('veo, runway, sora'), findsOneWidget);
+  });
+}
+
+class _PlanApi extends MemoryJerryApi {
+  @override
+  Future<Map<String, dynamic>> studioAsk(
+    AccountSession session, {
+    required String text,
+    bool online = true,
+    String? targetDeviceId,
+    List<Map<String, dynamic>> providers = const [],
+    List<String> videoOrder = const [],
+  }) async {
+    studioLog.add({'text': text, 'providers': providers});
+    return {
+      'reply': 'The device will search.',
+      'tools': [
+        {'name': 'web_search', 'status': 'needs_device', 'query': 'cement'},
+      ],
+    };
+  }
+}
