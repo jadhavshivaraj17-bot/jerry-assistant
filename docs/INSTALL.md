@@ -4,16 +4,24 @@ This is the setup for one person who has a Windows laptop and an Android phone. 
 
 ## Owner walkthrough
 
-1. Install the relay on the Windows laptop. If Docker is installed, load `jerry-relay.tar` and run the container on port 8787. If Docker is not installed, unzip the relay folder and double-click `start-relay.bat`. Leave that window open. Type the email you will use to sign in when it asks. The laptop address is `http://127.0.0.1:8787`.
+No public download link was published. Origin can be read from this machine, and it refused every write: git rejects the session token, and the commit API returns HTTP 403, "not scoped for this operation." Origin has no release or CI-artifact upload, and the GitHub Actions file in this repo does not run there. These three files were built here on 5 October 2026. Open one only if it is attached to the agent run. Check the SHA-256 before you install.
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `jerry-android-release.apk` | 56160238 | `fecaceb022e2a7fcddaa0d1b0eae79d87e4e7766787331071a704e63d8750f7e` |
+| `jerry-relay.tar.gz` | 73116080 | `28622b5c052845fc9bf0f7a71a85514ece1256ae7467be95e17f37e003ec0716` |
+| `jerry-relay-windows.zip` | 270286 | `bef09c2a80bcfd7b746712ad414e131afa99f8b8cd6e1db1f921af1048f14cf6` |
+
+There is no Windows `jerry.exe`, installer, or `.msix`. Flutter can build that only on Windows, and this build ran on Linux. The checked-in workflow would zip it as `jerry-windows` on `windows-latest`, but that job did not run.
+
+1. Install the relay on the Windows laptop. If Docker is installed, run `docker load -i jerry-relay.tar.gz`, then `docker run -d --name jerry -p 8787:8787 -e JERRY_OWNER_EMAILS=the-email-you-sign-in-with jerry-relay:local`. If Docker is not installed, unzip `jerry-relay-windows.zip` and double-click `start-relay.bat`. Leave that window open. Type the email you will use to sign in when it asks. The first start installs Python packages, so the laptop needs the internet once. The laptop address is `http://127.0.0.1:8787`.
 2. Start the relay before the app. A browser on the laptop can open `http://127.0.0.1:8787/health` and should show `{"status":"ok","service":"jerry"}`.
-3. Install the Windows app from `jerry-windows.zip`. Unzip it and run `jerry.exe`.
-4. Run setup. Choose **On my own machine**. Name the assistant Jerry. The voice step asks how he sounds and pre-selects a male voice. Play the preview. You can pick another voice, including Charon on Gemini or Onyx on OpenAI, after those keys are in Studio. The listening switches start off. Turn on **Listen for the wake phrase** if saying Jerry should answer. Turn on **Start when I sign in** if he should open with Windows. Turn on **Keep listening when the window is closed** if the name should work after you close the window. That leaves a tray icon, opens a small listening window, and answers by voice.
+3. Install the Windows app. That file is not in this build. On a Windows machine, from `client/`, run `flutter build windows --release`. The program is `client\build\windows\x64\runner\Release\jerry.exe`.
+4. Run setup. Choose **On my own machine**. Name the assistant Jerry. The voice step still asks. It pre-selects a male voice and says he/him. Play the preview. You can pick Clear, Warm, Bright, or another male voice, including Charon on Gemini or Onyx on OpenAI, after those keys are in Studio. Change it later in Settings. The listening switches start off. Turn on **Listen for the wake phrase** if saying Jerry should answer. Turn on **Start when I sign in** if he should open with Windows. Turn on **Keep listening when the window is closed** if the name should work after you close the window. That leaves a tray icon, opens a small listening window, and answers by voice.
 5. Finish setup and sign in with the same email. Open Studio and paste the Gemini key and the OpenRouter key. They stay on this laptop.
-6. Install `jerry-android-release.apk` on the phone. Allow install from this source if Android asks. Run the same setup, choose the self-hosted relay, and use the laptop’s address on the home network, for example `http://192.168.1.20:8787`.
+6. Install `jerry-android-release.apk` on the phone. Allow install from this source if Android asks. It is signed with the debug key. Run the same setup, choose the self-hosted relay, and use the laptop’s address on the home network, for example `http://192.168.1.20:8787`.
 7. On the phone, turn on **Listen for the wake phrase**, then **Always listening**, only if you want it. It starts off. When it is on, a notification stays up, listening starts again after a restart, and saying Jerry can answer by voice with the screen off or locked where Android allows it. A post, a purchase, a call, or anything else you must confirm still waits until you unlock.
 8. On the laptop, open the account screen and show the pairing QR code. On the phone, scan that code to pair. The phone can then send a command to the laptop.
-
-Download links, sizes, and SHA-256 sums are filled in after a build is published. Until then, build from this folder with the commands in section 4.
 
 This is the setup for one person who has two laptops and one Android phone. The relay runs on one of the laptops. The phone chooses which laptop a command goes to. The owner’s email is not in the repository. You set it when you install.
 
