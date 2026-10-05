@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import timedelta
+
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+
+from app.api.identity import router as identity_router
+from app.db import make_engine, upgrade_database
+from app.errors import IdentityError
+from app.settings import Settings
+from app.services.identity_service import IdentityService
+
+_ERROR_STATUS = {
+    "not_authenticated": 401,
+    "untrusted_channel": 403,
+    "invariant": 403,
+    "reauth_required": 403,
+    "undo_window": 409,
+    "nothing_to_undo": 409,
+    "profile_missing": 404,
+    "invalid_name": 422,
+}
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        upgrade_database(settings.database_url)
+        engine = make_engine(settings.database_url)
+        from sqlalchemy.orm import sessionmaker
+
+        app.state.engine = engine
+        app.state.session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+        app.state.identity_service = IdentityService(
+            rate_limit_per_day=settings.rename_rate_limit_per_day,
+            undo_window=timedelta(minutes=settings.undo_window_minutes),
+        )
+        yield
+        engine.dispose()
+
+    app = FastAPI(title="JERRY", version="0.1.0", lifespan=lifespan)
+    app.state.settings = settings
+
+    @app.exception_handler(IdentityError)
+    async def on_identity_error(_request, exc: IdentityError):
+        return JSONResponse(
+            {"error": exc.code, "message": str(exc)},
+            status_code=_ERROR_STATUS.get(exc.code, 400),
+        )
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"status": "ok", "service": "jerry"}
+
+    app.include_router(identity_router)
+    return app
+
+
+app = create_app()

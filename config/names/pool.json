@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "description": "Seed pool for the Phase 2 naming engine. No entry is a default for every user.",
+  "names": [
+    "Jerry",
+    "Nova",
+    "Atlas",
+    "Friday",
+    "Aria",
+    "Neo",
+    "Max",
+    "Ava",
+    "Orion",
+    "Echo",
+    "Jarvis",
+    "Leo",
+    "Luna",
+    "Kai",
+    "Alex",
+    "Buddy"
+  ]
+}

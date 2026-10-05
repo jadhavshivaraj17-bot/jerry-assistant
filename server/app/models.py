@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import JSON
+
+from app.db import Base
+
+
+class Tenant(Base):
+    __tablename__ = "tenants"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Credential(Base):
+    __tablename__ = "credentials"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), unique=True)
+    secret_hash: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Device(Base):
+    __tablename__ = "devices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(String(80))
+    platform: Mapped[str] = mapped_column(String(32))
+    sensitive: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"), unique=True)
+    plan: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32))
+    external_ref: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Permission(Base):
+    __tablename__ = "permissions"
+    __table_args__ = (UniqueConstraint("user_id", "resource", name="uq_permissions_user_resource"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    resource: Mapped[str] = mapped_column(String(80))
+    level: Mapped[str] = mapped_column(String(32))
+
+
+class SecurityPolicy(Base):
+    __tablename__ = "security_policies"
+    __table_args__ = (UniqueConstraint("account_id", "policy_key", name="uq_policies_account_key"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"))
+    policy_key: Mapped[str] = mapped_column(String(80))
+    policy_value: Mapped[str] = mapped_column(Text)
+
+
+class AuthToken(Base):
+    __tablename__ = "auth_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class AssistantProfile(Base):
+    """Presentational identity. assistant_id and user_id are immutable."""
+
+    __tablename__ = "assistant_profiles"
+
+    assistant_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), unique=True)
+    display_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    name_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    personality: Mapped[Any] = mapped_column(JSON)
+    voice: Mapped[Any] = mapped_column(JSON)
+    language: Mapped[str] = mapped_column(String(16))
+    tone: Mapped[str] = mapped_column(String(32))
+    formality: Mapped[str] = mapped_column(String(32))
+    humor_level: Mapped[str] = mapped_column(String(32))
+    response_length: Mapped[str] = mapped_column(String(32))
+    proactivity: Mapped[str] = mapped_column(String(32))
+    wake_phrase: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    wake_phrase_custom: Mapped[bool] = mapped_column(Boolean)
+    wake_word_enabled: Mapped[bool] = mapped_column(Boolean)
+    user_display_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    user_name_variants: Mapped[Any] = mapped_column(JSON)
+    modes: Mapped[Any] = mapped_column(JSON)
+    device_overrides: Mapped[Any] = mapped_column(JSON)
+    version: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class NameHistory(Base):
+    __tablename__ = "name_history"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    assistant_id: Mapped[str] = mapped_column(ForeignKey("assistant_profiles.assistant_id", ondelete="RESTRICT"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    seq: Mapped[int] = mapped_column(Integer)
+    previous_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    new_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    name_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    actor: Mapped[str] = mapped_column(String(80))
+    device_id: Mapped[str | None] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"), nullable=True)
+    channel: Mapped[str] = mapped_column(String(32))
+    change_kind: Mapped[str] = mapped_column(String(16))
+    changed_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Memory(Base):
+    """Owned by user_id and assistant_id. Never by display name."""
+
+    __tablename__ = "memories"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    assistant_id: Mapped[str] = mapped_column(
+        ForeignKey("assistant_profiles.assistant_id", ondelete="RESTRICT")
+    )
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class AuditLog(Base):
+    """Append-only. No foreign keys, so a later retention policy can outlive a profile."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    tenant_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    account_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    assistant_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    actor: Mapped[str] = mapped_column(String(80))
+    device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    action: Mapped[str] = mapped_column(String(64))
+    channel: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)

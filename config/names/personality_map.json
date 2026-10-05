@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "applied_in_phase": 2,
+  "personalities": [
+    "Professional",
+    "Friendly",
+    "Executive",
+    "Energetic",
+    "Calm",
+    "Futuristic",
+    "Humorous",
+    "Minimal",
+    "Highly proactive"
+  ],
+  "combinations_allowed": true,
+  "affinity": {
+    "Professional": {"Atlas": 3, "Orion": 3, "Alex": 2},
+    "Friendly": {"Buddy": 3, "Max": 3, "Leo": 2},
+    "Futuristic": {"Nova": 3, "Neo": 3, "Echo": 2},
+    "Elegant": {"Aria": 3, "Luna": 3, "Ava": 2}
+  },
+  "unmapped_behavior": "Draw from the full pool. Do not fall back to one shared default name."
+}

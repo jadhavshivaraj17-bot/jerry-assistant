@@ -1,0 +1,121 @@
+# JERRY plan
+
+JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
+
+Phase 1 is implemented. Phase 2 has not been started.
+
+## Architecture
+
+Two processes, one repo:
+
+| Piece | Choice | Why |
+| --- | --- | --- |
+| Client | Flutter 3.47 (Dart) | One UI and one skill layer for Windows, macOS, Android, and iOS. The assistant has to use the microphone, notifications, files, and app launch on those platforms. A web-only app cannot do that. React Native is a poor fit for Windows and macOS desktop. Separate native apps would split the skill layer. |
+| Service | Python, FastAPI, SQLAlchemy 2, Alembic | The spec needs a server-generated immutable `assistant_id`, an append-only audit log, authenticated sync, and a relay so the phone can command the laptop when the user is away from home. FastAPI keeps the HTTP surface small. Alembic is the migration path. Service tests run against SQLite; production is PostgreSQL. The same migration installs the immutability triggers on both. |
+
+The client does not mint assistant ids. A first-party app calls the service with a bearer token. The service allocates `JRY-XXXX-XXXX` (4 hex digits, a hyphen, 4 hex digits).
+
+```mermaid
+flowchart LR
+  phone[Phone client]
+  laptop[Laptop client]
+  api[JERRY API]
+  identity[Identity service]
+  audit[Audit log]
+  relay[Command relay later]
+  phone --> api
+  laptop --> api
+  api --> identity
+  identity --> audit
+  phone -. phase 5 .-> relay
+  relay -. phase 5 .-> laptop
+```
+
+Away-from-home control is a relay, not a LAN-only socket. When both devices are on the same network, a later fast path can skip the relay. The relay is this service, extended in Phase 5. It is not a second product.
+
+### Modules
+
+Section 76 splits the work into Naming Engine, Safety Filter, Identity Service, Wake Phrase Service, Voice Profile Service, and Audit Service. Phase 1 ships Identity and Audit only.
+
+- **Identity Service** stores the profile, applies a direct rename from an authenticated channel, regenerates `Hey <Name>` unless a custom wake phrase is already flagged, records name history, and refuses changes that would touch account security.
+- **Audit Service** appends rows. It has no update or delete method. The database triggers reject UPDATE and DELETE on `audit_log` and `name_history`.
+- **Naming Engine and Safety Filter** are Phase 2. Their pools, blocklist, and personality weights already live in `config/names/`. The identity service does not read the blocklist. A structural check (length, letters, no URLs) stops empty or link-shaped names from being stored. Trademark and offensive filtering is not active yet.
+- **Wake Phrase Service** is Phase 4. Phase 1 only derives `Hey <Name>` and leaves `wake_phrase_custom` alone when it is set.
+- **Command relay, skills, and the LLM** are later. The Flutter shell does not call a model and does not ship an API key.
+
+### Data model
+
+Security-bound rows and the presentational profile are different tables.
+
+- `tenants`, `accounts`, `users`, `credentials`, `auth_tokens`, `devices`, `subscriptions`, `permissions`, `security_policies` — ownership, auth, and policy. A rename does not write these.
+- `assistant_profiles` — one profile per user. `assistant_id` is the primary key and is immutable. `user_id` is immutable. `display_name` is nullable until a name is chosen. Also stored: `name_source`, personality, voice, language, tone, formality, humor, response length, proactivity, wake phrase, what to call the user, modes, device overrides, `version`, timestamps.
+- `name_history` — append-only. Previous name, new name, source, actor, device, channel, kind (`initial`, `apply`, `undo`, `revert`), time.
+- `memories` — owned by `user_id` and `assistant_id`. There is no name column and no foreign key on `display_name`.
+- `audit_log` — append-only and free of foreign keys, so a later retention rule can keep the log after a profile is deleted.
+
+`display_name` is not an authentication factor and is not a key. Lookup is by the authenticated user id.
+
+### Rename rules shipped in Phase 1
+
+Trusted channels are the user’s own voice, the user’s own text chat, and Settings. Email, web pages, documents, tool outputs, and another person’s messages are untrusted. A rename phrase in those channels is ignored and audited as `rename_rejected`. The whole utterance has to be a direct command (`Your name is Nova.`, `From now on, call yourself Nova.`, `Call yourself Orion.`, `I want to call you Kai.`). A sentence that merely contains the phrase does not match.
+
+Ten renames per UTC day. Undo and revert do not consume a slot, and they do not reset the counter. Undo and revert restore the immediately previous name for 10 minutes, inclusive of the 10-minute mark. A second undo of an undo is refused.
+
+Changing two or more personalization fields on a sensitive device, or with no device id, requires a fresh sign-in. A single display-name change does not. The personalization update cannot set `assistant_id`, `user_id`, or `display_name`.
+
+Onboarding state machine, planned for Phase 3:
+
+```mermaid
+flowchart LR
+  welcome[Welcome] --> userName[User name]
+  userName --> personality[Personality]
+  personality --> proposal[Name proposal]
+  proposal --> confirm[Name confirm]
+  confirm --> voice[Voice]
+  voice --> devices[Devices]
+  devices --> permissions[Permissions]
+  permissions --> ready[Ready]
+```
+
+Quick setup and resume-from-step are part of Phase 3, not this build.
+
+## Assumptions
+
+- One assistant profile per user. A household is multiple users, each with their own profile. That split is enforced by the schema now; speaker recognition and tenant policy are not.
+- Dev tokens and the dev secret are SHA-256 hashes. That is not a production password store.
+- Timestamps are naive UTC.
+- SQLite is the dev and test database. PostgreSQL is the production target. Triggers exist for both in the first migration.
+- The daily rename cap is 10. The undo window is 10 minutes. A capitalization-only change is treated as the same name and is not written.
+- “Bulk change” means two or more personalization fields. A sensitive device is a flag on the device row. The seeded laptop is sensitive; the phone is not.
+- The public HTTP API is the first-party app’s API. Channel labels are honored by the service, so an email ingest must send `channel=email`. A client cannot supply `assistant_id` (`extra=forbid` on write bodies).
+- iOS is generated by Flutter and is not a CI target yet.
+- The LLM stays provider-agnostic and user-supplied. No key is in the repo. The Settings screen does not save one yet.
+- Feature flags in `config/features.json` default to off: household multi-user, device-specific personalities, advanced self-identity, tenant naming policy.
+
+## Phases
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 1 | Data model, migrations, Identity Service, Audit Service, immutable `assistant_id`, name history, security invariants (spec tests 2, 3, 5, 10 at the service layer) | Done |
+| 2 | Naming engine and validation: weighted suggestions, no shared default, session rejection memory, never the same suggestion twice in a row, blocklist with an explanation and alternatives | Not started |
+| 3 | Onboarding state machine, quick setup, summary card, client flow | Not started |
+| 4 | Wake phrase quality checks, custom wake phrase, voice profile, TTS pronunciation | Not started |
+| 5 | Multi-device sync, offline reconcile, and the authenticated relay so the phone can run a laptop command away from home | Not started |
+| 6 | Household separation, speaker or explicit profile switch, tenant naming policy | Not started |
+| 7 | Remaining spec tests, privacy export/delete, retention, child profiles, docs hardening | Not started |
+
+After the identity phases, the assistant skills (voice in and out, tool-calling LLM, apps and device control, reminders, messages with a confirmation step, file search) sit on this profile and on the relay. They are not part of Phase 2.
+
+## Repo
+
+```
+client/                 Flutter app (Windows, macOS, Android, iOS, Linux, web)
+server/                 FastAPI identity service and Alembic migrations
+config/names/           Pool, blocklist, personality map, structural rules
+config/features.json    Feature flags, all off
+docs/PLAN.md            This plan
+docs/OPEN_QUESTIONS.md  Product-owner decisions
+.github/workflows/ci.yml
+```
+
+CI runs the server tests on Ubuntu, a debug Android APK, a Windows desktop build, and a macOS desktop build.

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "min_length": 2,
+  "max_length": 20,
+  "reject_urls": true,
+  "allowed_extra_chars": "-'’"
+}

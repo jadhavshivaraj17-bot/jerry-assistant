@@ -1,3 +1,106 @@
-# New project
+# JERRY
 
-This project was created by a Cursor cloud agent.
+JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
+
+Phase 1 is the identity service: a server-issued assistant id, name history, and an append-only audit log. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Voice, skills, onboarding, and phone-to-laptop remote control are not in this build.
+
+The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
+
+## What works today
+
+| Area | Status |
+| --- | --- |
+| Flutter shell, light and dark | Runs. Home and Settings. No assistant name is hard-coded. |
+| Identity API | Create a profile, apply a name, accept a direct rename utterance, undo, revert, list name history. |
+| Security invariants | Spec section 6 tests 2, 3, 5, and 10 pass at the service layer, plus schema guards. |
+| Naming engine, blocklist, onboarding | Config is in `config/names/`. The engine is not running. “Alexa” is not rejected yet. |
+| Wake phrase | Set to `Hey <Name>` on rename. Syllable and collision checks are Phase 4. |
+| LLM, voice, device skills, relay | Not started. No API key is stored in the repo. |
+
+## Requirements
+
+- Python 3.11+ for the service
+- Flutter 3.47.x for the client (CI pins 3.47.6)
+
+## Service
+
+```bash
+cd server
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+```
+
+Create a local database and print a bearer token. This does not assign a display name.
+
+```bash
+python -m app.cli
+uvicorn app.main:app --host 127.0.0.1 --port 8787
+```
+
+`GET /health` returns `{"status":"ok","service":"jerry"}`.
+
+Sign in with `Authorization: Bearer <token>`. Create a profile with `POST /v1/identity/profile` and a JSON body `{}`. Rename with either:
+
+- `POST /v1/identity/name/apply` and `{"display_name":"Nova"}`
+- `POST /v1/identity/utterances` and `{"text":"Your name is Nova.","channel":"user_text"}`
+
+Undo within 10 minutes with `POST /v1/identity/name/undo`. History is `GET /v1/identity/name/history`.
+
+A client-supplied `assistant_id` is rejected. A rename phrase sent as `channel` `email`, `web`, `document`, `tool_output`, or `other_user_message` does not change the name.
+
+The dev database is SQLite at `server/data/jerry.db`. Set `JERRY_DATABASE_URL` for Postgres (`postgresql+psycopg://...` needs a driver installed). `JERRY_RENAME_RATE_LIMIT_PER_DAY` defaults to 10. `JERRY_UNDO_WINDOW_MINUTES` defaults to 10.
+
+Dev token hashes are SHA-256. Do not use this as a production password store. See open question 2.
+
+## Client
+
+```bash
+cd client
+flutter pub get
+flutter test
+flutter run -d windows   # or macos, android, chrome
+```
+
+A browser build for a quick look:
+
+```bash
+flutter run -d web-server --web-hostname 127.0.0.1 --web-port 8791
+```
+
+Settings explains where an OpenAI-compatible base URL, model, and API key will go. The key will be stored in the device keystore. You cannot enter one in this build, and none is compiled in.
+
+### Install later
+
+CI (`.github/workflows/ci.yml`) builds:
+
+- Android: `flutter build apk --debug` (artifact `jerry-android-debug`)
+- Windows: `flutter build windows --debug`
+- macOS: `flutter build macos --debug`
+
+This environment does not produce those desktop binaries. iOS is not in CI.
+
+Platform notes for features that are not built yet:
+
+| Feature | Windows / macOS | Android | iOS |
+| --- | --- | --- | --- |
+| Push-to-talk, text chat | Planned | Planned | Planned, not in CI |
+| “Hey &lt;Name&gt;” while the app is open | Planned | Planned, background listening is limited by the OS | Same |
+| Launch apps, volume, Wi-Fi | Process / OS settings, where the OS allows | Intents. Wi-Fi toggle is mostly forbidden; a settings panel is the honest path | More restricted |
+| Reminders | Local notifications | Local notifications plus alarm intents | Local notifications |
+| SMS | Not available | Read, and send only after an in-app confirmation | No |
+| Email | Compose window, unless SMTP is configured later | Same | Same |
+| Files | Name and recent search | Storage permission or the system picker | Sandbox |
+| Phone commands the laptop away from home | Authenticated relay, Phase 5 | Same | Same |
+
+## Layout
+
+```
+client/     Flutter app
+server/     API, migrations, tests
+config/     Name pool, blocklist, personality map, feature flags
+docs/       Plan and open questions
+```
+
+Name config is versioned and unused by the rename path until Phase 2. Feature flags in `config/features.json` are off.

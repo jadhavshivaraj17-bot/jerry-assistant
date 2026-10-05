@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "applied_in_phase": 2,
+  "description": "Safety filter rules. The identity service does not apply this file until the naming engine lands.",
+  "trademark_confusing": [
+    "Alexa",
+    "Siri",
+    "Cortana",
+    "Bixby",
+    "Google",
+    "ChatGPT",
+    "Claude",
+    "Gemini",
+    "Copilot"
+  ],
+  "offensive": [],
+  "culturally_insensitive": [],
+  "real_person_impersonation": {
+    "note": "Exact names of real people are product-owner maintained. The assistant must never claim to be a human or another company's product.",
+    "exact_names": []
+  }
+}

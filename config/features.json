@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "household_multi_user": false,
+  "device_specific_personalities": false,
+  "ai_self_identity_advanced": false,
+  "tenant_naming_policy": false
+}
