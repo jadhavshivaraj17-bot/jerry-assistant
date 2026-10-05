@@ -5,6 +5,7 @@ import 'onboarding/controller.dart';
 import 'onboarding/flow.dart';
 import 'onboarding/summary_card.dart';
 import 'product.dart';
+import 'schedule/briefing_choice.dart';
 import 'schedule/engines.dart';
 import 'schedule/local_notifications.dart';
 import 'schedule/prompts.dart';
@@ -264,6 +265,7 @@ class _JerryAppState extends State<JerryApp> {
                       alwaysListening: _alwaysListening,
                       onAlwaysListening: _rememberAlways,
                       backgroundSupported: widget.backgroundWake?.supported ?? false,
+                      onBriefing: (spoken, time) => setState(() => _onboarding.chooseBriefing(spoken: spoken, time: time)),
                     )
                   : OnboardingFlow(
                       controller: _onboarding,
@@ -296,6 +298,7 @@ class HomeShell extends StatefulWidget {
     this.alwaysListening = false,
     this.onAlwaysListening,
     this.backgroundSupported = false,
+    this.onBriefing,
   });
 
   final ThemeMode themeMode;
@@ -313,6 +316,7 @@ class HomeShell extends StatefulWidget {
   final bool alwaysListening;
   final ValueChanged<bool>? onAlwaysListening;
   final bool backgroundSupported;
+  final void Function(bool spoken, String? time)? onBriefing;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -343,6 +347,7 @@ class _HomeShellState extends State<HomeShell> {
               alwaysListening: widget.alwaysListening,
               onAlwaysListening: widget.onAlwaysListening,
               backgroundSupported: widget.backgroundSupported,
+              onBriefing: widget.onBriefing,
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -420,6 +425,7 @@ class SettingsPage extends StatelessWidget {
     this.alwaysListening = false,
     this.onAlwaysListening,
     this.backgroundSupported = false,
+    this.onBriefing,
   });
 
   final ThemeMode themeMode;
@@ -437,6 +443,7 @@ class SettingsPage extends StatelessWidget {
   final bool alwaysListening;
   final ValueChanged<bool>? onAlwaysListening;
   final bool backgroundSupported;
+  final void Function(bool spoken, String? time)? onBriefing;
 
   @override
   Widget build(BuildContext context) {
@@ -512,6 +519,15 @@ class SettingsPage extends StatelessWidget {
           wakeEnabled: wakeEnabled,
           supported: backgroundSupported,
           onChanged: onAlwaysListening ?? (_) {},
+        ),
+        const SizedBox(height: 12),
+        BriefingChoice(
+          asked: setup.briefingAsked,
+          spoken: setup.briefingSpoken,
+          time: setup.briefingTime,
+          onSave: (spoken, time) async {
+            onBriefing?.call(spoken, time);
+          },
         ),
         const SizedBox(height: 20),
         _InfoCard(

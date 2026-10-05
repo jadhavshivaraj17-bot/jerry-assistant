@@ -51,6 +51,13 @@ class BriefingIn(BaseModel):
     timezone: str = "UTC"
 
 
+class BriefingChoiceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    spoken: bool
+    time: str | None = None
+
+
 def get_schedule(identity: IdentityService = Depends(get_identity)) -> ScheduleService:
     return ScheduleService(identity)
 
@@ -152,3 +159,28 @@ def briefing(
     schedule: ScheduleService = Depends(get_schedule),
 ) -> dict:
     return schedule.briefing(session, user_id=access.user.id, now=utcnow(), timezone=body.timezone)
+
+
+@router.get("/briefing")
+def briefing_choice(
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    schedule: ScheduleService = Depends(get_schedule),
+) -> dict:
+    return schedule.briefing_choice(session, user_id=access.user.id)
+
+
+@router.put("/briefing")
+def set_briefing_choice(
+    body: BriefingChoiceIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    schedule: ScheduleService = Depends(get_schedule),
+) -> dict:
+    return schedule.set_briefing_choice(
+        session,
+        user_id=access.user.id,
+        spoken=body.spoken,
+        time=body.time,
+        now=utcnow(),
+    )

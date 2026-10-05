@@ -5,6 +5,7 @@
     "open_app": {"risk": "confirm", "permission": "skills.apps.open", "mode_key": "files"},
     "open_url": {"risk": "confirm", "permission": "skills.web.open", "mode_key": "files"},
     "find_file": {"risk": "allow", "permission": "skills.files.read", "mode_key": "files"},
-    "send_file": {"risk": "confirm", "permission": "skills.files.send", "mode_key": "files"}
+    "send_file": {"risk": "confirm", "permission": "skills.files.send", "mode_key": "files"},
+    "email_file": {"risk": "confirm", "permission": "skills.mail.send", "mode_key": "messages"}
   }
 }

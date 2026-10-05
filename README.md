@@ -2,7 +2,7 @@
 
 JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
 
-Phases 1 through 10 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, device seats, privacy, text chat, speech, and reminders, alarms, and calendar. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Resetting everything keeps the assistant id. Deleting the account removes personal data.
+Phases 1 through 11 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, device seats, privacy, text chat, speech, reminders, alarms, calendar, messages, and email. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Resetting everything keeps the assistant id. Deleting the account removes personal data.
 
 The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). The owner’s install (relay on one laptop, two laptops, one Android phone) is in [docs/INSTALL.md](docs/INSTALL.md). Setup is diagrammed in [docs/ONBOARDING.md](docs/ONBOARDING.md). Tables are in [docs/DATA_MODEL.md](docs/DATA_MODEL.md). Flags are in [docs/FLAGS.md](docs/FLAGS.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
@@ -20,14 +20,15 @@ The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). The own
 | Sign-in and pairing | Email and password (scrypt). A second device pairs with a one-time code. Each device has its own token, and a device can be renamed or removed. The first screen asks for the JERRY cloud or a relay on your own machine. |
 | Device seats | The owner plan has no device limit. A customer’s base plan includes one phone and one laptop. An extra device or a replacement is recorded by a billing stub and is not charged yet. |
 | Sync | One assistant identity per account. Device overrides inherit the base. Version last-write-wins, including an offline edit. Each device records the wake phrase it applied. |
-| Relay | A paired phone can ask the laptop to open an app, open a URL, find a file by name, or send that file back. Risky commands wait on the laptop. The result returns to the phone. |
+| Relay | A paired phone can ask the laptop to open an app, open a URL, find a file by name, send that file back, or email a found file. Risky commands wait on the laptop. Emailing a file shows the recipient and the text before it sends. |
 | Privacy | Export, reset personality (memory stays), reset everything (assistant id stays), and delete the account. Each reset or delete asks for RESET or DELETE. |
 | Retention | Name history 24 months, audit log 12 months. Erasure removes both for that person immediately. Counts have no email, name, or utterance. |
 | Display | An Arabic name is shown right to left and does not reverse the English sentence around it. |
 | Chat | Text or push-to-talk after sign-in. Setup and Settings ask for the base URL, model, API key, and where the call is made. On this device keeps the key on the device. Through the relay is the other choice. Nothing is preselected. No key is in the repo. |
 | Speech | Tap Talk on setup or in chat. Replies are spoken in the voice profile. The wake phrase is off until you turn it on. It listens while the app is open. Android can keep listening in the background only after you turn on Always listening. |
-| Reminders, alarms, calendar | Create, edit, and delete on the Reminders screen or by asking in chat. A reminder saved on the phone shows on every signed-in laptop. Times can be phrases such as “tomorrow at 8” in your timezone. The morning briefing follows the voice profile. The device calendar is asked for before anything is read or added. |
-| LLM skills still ahead | Messages, device control, and file search are Phases 11 through 13. Not started. |
+| Reminders, alarms, calendar | Create, edit, and delete on the Reminders screen or by asking in chat. A reminder saved on the phone shows on every signed-in laptop. Times can be phrases such as “tomorrow at 8” in your timezone. The morning briefing follows the voice profile. Setup and Settings ask whether to speak it, and nothing is selected until you choose a time. The device calendar is asked for before anything is read or added. Android and macOS can write the system calendar. iOS EventKit is later. |
+| Messages and email | Draft an SMS or an email, then confirm the exact recipient and text. Nothing is sent on its own. Incoming mail, SMS, and notifications are not instructions. Android can send SMS when permission is granted, and otherwise opens the system SMS app. Gmail and Outlook use OAuth when a client id is set. Otherwise a confirmed email opens the mail app. The phone can ask the laptop to email a file it found, and the laptop confirms first. |
+| LLM skills still ahead | Device control and file search are Phases 12 and 13. Not started. |
 
 ## Requirements
 

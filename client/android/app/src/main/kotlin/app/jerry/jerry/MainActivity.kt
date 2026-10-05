@@ -3,9 +3,12 @@ package app.jerry.jerry
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.provider.Settings
+import android.telephony.SmsManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -50,6 +53,22 @@ class MainActivity : FlutterActivity() {
                 }
                 "requestCalendar" -> requestCalendar(result)
                 "listCalendar" -> result.success(listCalendar())
+                "sendSms" -> {
+                    val recipient = call.argument<String>("recipient") ?: ""
+                    val body = call.argument<String>("body") ?: ""
+                    sendSms(recipient, body, result)
+                }
+                "setNotificationAccess" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    getSharedPreferences("jerry.messages", MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("notification_access", enabled)
+                        .apply()
+                    if (enabled) {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    result.success(enabled)
+                }
                 "addCalendar" -> {
                     val title = call.argument<String>("title") ?: ""
                     val start = (call.argument<Number>("startMillis") ?: 0).toLong()
@@ -69,6 +88,40 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun sendSms(recipient: String, body: String, result: MethodChannel.Result) {
+        val granted = checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            composeSms(recipient, body)
+            result.success(mapOf("mode" to "compose", "uri" to "sms:$recipient"))
+            return
+        }
+        try {
+            val manager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(SmsManager::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                SmsManager.getDefault()
+            }
+            manager.sendTextMessage(recipient, null, body, null, null)
+            result.success(mapOf("mode" to "sent"))
+        } catch (error: Exception) {
+            composeSms(recipient, body)
+            result.success(mapOf("mode" to "compose", "uri" to "sms:$recipient"))
+        }
+    }
+
+    private fun composeSms(recipient: String, body: String) {
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("sms:$recipient")).apply {
+            putExtra("sms_body", body)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            // The review already happened. The system SMS app is the fallback when it exists.
         }
     }
 

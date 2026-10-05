@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
 import '../speech/speech_preview.dart';
+import 'briefing_choice.dart';
 import 'engines.dart';
 import 'prompts.dart';
 
@@ -38,6 +39,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   var _loading = true;
   String? _error;
   String? _briefing;
+  bool _briefingAsked = false;
+  bool _briefingSpoken = false;
+  String? _briefingTime;
   List<Map<String, dynamic>> _items = const [];
   List<DeviceEvent> _deviceEvents = const [];
   String? _editing;
@@ -70,6 +74,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         widget.session,
         timezone: _zone,
       );
+      final choice = await widget.api.briefingChoice(widget.session);
       final events = widget.calendar.access == CalendarAccess.granted
           ? await widget.calendar.upcoming()
           : const <DeviceEvent>[];
@@ -79,6 +84,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       setState(() {
         _items = items;
         _briefing = briefing;
+        _briefingAsked = choice['asked'] == true;
+        _briefingSpoken = choice['spoken'] == true;
+        _briefingTime = choice['time']?.toString();
         _deviceEvents = events;
         _loading = false;
       });
@@ -155,6 +163,30 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     await _load();
   }
 
+  Future<void> _saveBriefing(bool spoken, String? time) async {
+    final saved = await widget.api.setBriefingChoice(widget.session, spoken: spoken, time: time);
+    if (spoken && time != null) {
+      await widget.notifier.schedule(
+        ScheduleNotice(
+          id: 'morning-briefing',
+          title: 'Morning briefing',
+          body: _briefing ?? 'Morning briefing',
+          dueAt: nextBriefingInstant(time),
+        ),
+      );
+    } else {
+      await widget.notifier.cancel('morning-briefing');
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _briefingAsked = saved['asked'] == true;
+      _briefingSpoken = saved['spoken'] == true;
+      _briefingTime = saved['time']?.toString();
+    });
+  }
+
   Future<void> _allowCalendar() async {
     final allowed = await confirmCalendar(context);
     if (!allowed || !mounted) {
@@ -223,6 +255,13 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_loading) const LinearProgressIndicator(),
+                  BriefingChoice(
+                    asked: _briefingAsked,
+                    spoken: _briefingSpoken,
+                    time: _briefingTime,
+                    onSave: _saveBriefing,
+                  ),
+                  const SizedBox(height: 16),
                   if (_briefing != null) ...[
                     Text(
                       _briefing!,

@@ -46,6 +46,7 @@ class ToolsIn(BaseModel):
     calls: list[ToolCallIn]
     target_device_id: str | None = None
     timezone: str = "UTC"
+    channel: str = "user_text"
 
 
 class FinishIn(BaseModel):
@@ -113,6 +114,7 @@ def tools(
         now=utcnow(),
         target_device_id=body.target_device_id,
         timezone=body.timezone,
+        channel=body.channel,
     )
 
 

@@ -18,6 +18,10 @@ _FIND = re.compile(
     re.IGNORECASE,
 )
 _SEND = re.compile(r"^send ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) to my phone\.?$", re.IGNORECASE)
+_EMAIL_FILE = re.compile(
+    r"^email ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) to ([^@\s]+@[^@\s]+\.[^@\s]+) on my laptop\.?$",
+    re.IGNORECASE,
+)
 
 
 def canonical_envelope(body: dict) -> str:
@@ -65,6 +69,12 @@ def parse_direct_command(utterance: str) -> dict | None:
     sent = _SEND.fullmatch(text)
     if sent:
         return {"name": "send_file", "args": {"name": sent.group(1).strip()}}
+    mailed = _EMAIL_FILE.fullmatch(text)
+    if mailed:
+        return {
+            "name": "email_file",
+            "args": {"name": mailed.group(1).strip(), "to": mailed.group(2).strip()},
+        }
     return None
 
 

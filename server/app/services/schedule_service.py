@@ -6,6 +6,7 @@ calendar is not read here; the client asks before it touches that.
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
@@ -180,7 +181,25 @@ class ScheduleService:
             tone=profile.tone,
             hour=hour,
         )
-        return {"speech": speech, "count": len(titles), "titles": titles, "timezone": zone}
+        preference = briefing_preference(profile)
+        return {"speech": speech, "count": len(titles), "titles": titles, "timezone": zone, "briefing": preference}
+
+    def briefing_choice(self, session: Session, *, user_id: str) -> dict:
+        profile = self.identity.get_profile(session, user_id=user_id)
+        return briefing_preference(profile)
+
+    def set_briefing_choice(self, session: Session, *, user_id: str, spoken: bool, time: str | None, now: datetime) -> dict:
+        profile = self.identity.get_profile(session, user_id=user_id)
+        when = None
+        if spoken:
+            when = _clock_time(time)
+        modes = dict(profile.modes or {})
+        modes["briefing"] = {"spoken": bool(spoken), "time": when}
+        profile.modes = modes
+        profile.version += 1
+        profile.updated_at = now
+        session.flush()
+        return briefing_preference(profile)
 
     def _owned(self, session: Session, user_id: str, item_id: str) -> ScheduleItem:
         item = session.get(ScheduleItem, item_id)
@@ -203,6 +222,24 @@ def _zone_name(zone: str) -> str:
     except WhenError as exc:
         raise IdentityError("invalid_action", str(exc)) from exc
     return label
+
+
+_CLOCK = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def briefing_preference(profile) -> dict:
+    modes = profile.modes if isinstance(profile.modes, dict) else {}
+    raw = modes.get("briefing") if isinstance(modes, dict) else None
+    if not isinstance(raw, dict) or "spoken" not in raw:
+        return {"asked": False, "spoken": False, "time": None}
+    return {"asked": True, "spoken": bool(raw.get("spoken")), "time": raw.get("time")}
+
+
+def _clock_time(raw: str | None) -> str:
+    text = (raw or "").strip()
+    if not _CLOCK.fullmatch(text):
+        raise IdentityError("invalid_action", "Choose a time like 07:30.")
+    return text
 
 
 def _kind(kind: str) -> str:

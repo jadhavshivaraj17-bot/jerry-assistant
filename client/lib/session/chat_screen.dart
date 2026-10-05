@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
+import '../messages/review.dart';
 import '../schedule/engines.dart';
 import '../speech/mic_prompt.dart';
 import '../speech/speech_engine.dart';
@@ -62,6 +63,7 @@ class _ChatScreenState extends State<ChatScreen> {
   var _sending = false;
   var _explainedMic = false;
   String? _error;
+  List<Map<String, dynamic>> _reviews = const [];
 
   @override
   void initState() {
@@ -107,6 +109,16 @@ class _ChatScreenState extends State<ChatScreen> {
                         style: text.bodyMedium,
                       ),
                       const SizedBox(height: 12),
+                      if (_reviews.isNotEmpty)
+                        for (final draft in _reviews)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: OutlinedButton(
+                              key: Key('review-${draft['id']}'),
+                              onPressed: () => _confirmDraft(draft),
+                              child: Text('Review to ${draft['recipient']}: ${draft['body']}'),
+                            ),
+                          ),
                       if (_lines.isEmpty)
                         Text('No messages yet.', style: text.bodyLarge)
                       else
@@ -215,6 +227,24 @@ class _ChatScreenState extends State<ChatScreen> {
     await _send();
   }
 
+  Future<void> _confirmDraft(Map<String, dynamic> draft) async {
+    final recipient = draft['recipient']?.toString() ?? '';
+    final body = draft['body']?.toString() ?? '';
+    final allowed = await confirmOutgoing(context, recipient: recipient, body: body);
+    if (!allowed || !mounted) {
+      return;
+    }
+    try {
+      await widget.api.confirmDraft(widget.session, draft['id'].toString(), confirmed: true, recipient: recipient, body: body);
+      setState(() {
+        _reviews = [for (final item in _reviews) if (item['id'] != draft['id']) item];
+        _lines.add(_ChatLine(role: 'assistant', text: 'Sent to $recipient.'));
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
   Future<void> _send() async {
     final text = _text.text.trim();
     if (text.isEmpty || _sending) {
@@ -228,14 +258,15 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     try {
       final stored = await widget.modelStore?.read();
-      final reply = await ChatCoordinator(
+      final coordinator = ChatCoordinator(
         api: widget.api,
         deviceLlm: widget.deviceLlm,
         notifier: widget.notifier,
         alarms: widget.alarms,
         calendar: widget.calendar,
         timezone: deviceTimezoneOffset(),
-      ).send(
+      );
+      final reply = await coordinator.send(
         widget.session,
         text: text,
         model: stored,
@@ -244,7 +275,10 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) {
         return;
       }
-      setState(() => _lines.add(_ChatLine(role: 'assistant', text: reply)));
+      setState(() {
+        _lines.add(_ChatLine(role: 'assistant', text: reply));
+        _reviews = List<Map<String, dynamic>>.from(coordinator.pendingDrafts);
+      });
       final voice = widget.speech;
       if (voice != null && reply.isNotEmpty) {
         unawaited(

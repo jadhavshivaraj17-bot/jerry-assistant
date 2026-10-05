@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../schedule/briefing_choice.dart';
 import '../session/model_panel.dart';
 import '../session/token_store.dart';
 import '../speech/mic_prompt.dart';
@@ -952,6 +953,16 @@ class _Permissions extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           title: Text('Microphone'),
           subtitle: Text('Later. Voice setup is a future update, so this stays off.'),
+        ),
+        const SizedBox(height: 12),
+        BriefingChoice(
+          asked: snapshot.briefingAsked,
+          spoken: snapshot.briefingSpoken,
+          time: snapshot.briefingTime,
+          onSave: (spoken, time) async {
+            controller.chooseBriefing(spoken: spoken, time: time);
+            onChanged();
+          },
         ),
         _Primary(
           label: 'Continue',

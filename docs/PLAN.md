@@ -136,17 +136,16 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 | 8 | LLM brain with tool calling, a text chat screen, and an explicit model choice in Settings and during setup. The API key stays in the device keystore | Done |
 | 9 | Push-to-talk speech, spoken replies, an opt-in foreground wake phrase, and voice completion of the full onboarding dialogue | Done |
 | 10 | Reminders, alarms, and calendar as chat tools and a Reminders screen: account sync, local notifications, Android alarms, an explicit calendar permission, natural-language times, a morning briefing, and an opt-in Android background listener | Done |
-| 11 | Messages and email, with an in-app confirmation before anything is sent | Not started |
+| 11 | Messages and email: review the exact recipient and text before anything is sent, Android SMS with a compose fallback, inbox summary, and a laptop confirmation before emailing a found file | Done |
 | 12 | Device control: launch apps, volume, and the settings the operating system actually allows | Not started |
 | 13 | File search and a larger laptop command set on the relay | Not started |
 
-A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. Phases 11 through 13 are the remaining skill plan. They are not built in this phase.
+A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. Phases 12 and 13 are the remaining skill plan. They are not built in this phase.
 
 ### Remaining skill phases
 
 These sit on the chat brain, the profile, and the relay. None of them start until the owner asks.
 
-- **Phase 11 — Messages and email.** Draft on the device. Nothing is sent until the person confirms on that device. SMS on Android is the first send path. Email opens a compose window until SMTP is configured. The phone can ask the laptop to draft, and the laptop still confirms before send.
 - **Phase 12 — Device control.** Open an app (already a relay command), volume, and Wi-Fi or settings panels where the operating system allows a toggle. Where it does not, the honest path is to open the system settings page.
 - **Phase 13 — File search and a larger laptop command set.** Search by name expands past the starter `find_file` phrase. New commands are added to `config/commands.json` with the same signature, permission, and confirmation rules. They are not a second protocol.
 

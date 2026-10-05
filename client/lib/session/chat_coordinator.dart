@@ -23,6 +23,13 @@ class ChatCoordinator {
   final AlarmScheduler? alarms;
   final DeviceCalendar? calendar;
   final String? timezone;
+  final List<Map<String, dynamic>> pendingDrafts = [];
+
+  void _remember(List<Map<String, dynamic>> tools) {
+    pendingDrafts
+      ..clear()
+      ..addAll(tools.where((item) => item['status'] == 'needs_confirmation'));
+  }
 
   Future<void> _apply(List<Map<String, dynamic>> tools) {
     return applyScheduleTools(tools, notifier: notifier, alarms: alarms, calendar: calendar);
@@ -37,6 +44,7 @@ class ChatCoordinator {
     if (model == null || !model.connected) {
       final reply = await api.sendChat(session, text: text, targetDeviceId: targetDeviceId, timezone: timezone);
       await _apply(reply.tools);
+      _remember(reply.tools);
       return reply.reply;
     }
     if (model.route == 'relay') {
@@ -48,6 +56,7 @@ class ChatCoordinator {
         timezone: timezone,
       );
       await _apply(reply.tools);
+      _remember(reply.tools);
       return reply.reply;
     }
     if (model.route != 'device') {
@@ -85,6 +94,7 @@ class ChatCoordinator {
       spoken = second.content ?? '';
     }
     final finished = await api.finishChat(session, text: spoken, tools: tools);
+    _remember(tools);
     return finished.reply;
   }
 }

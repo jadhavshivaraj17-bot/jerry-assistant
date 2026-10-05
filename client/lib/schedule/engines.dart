@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../messages/engines.dart';
+
 /// A reminder the device should surface with a local notification.
 class ScheduleNotice {
   const ScheduleNotice({required this.id, required this.title, required this.body, required this.dueAt});
@@ -252,7 +254,7 @@ class PlatformDeviceCalendar implements DeviceCalendar {
 
   @override
   Future<CalendarAccess> requestPermission() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    if (!deviceCalendarSupported(web: kIsWeb, platform: defaultTargetPlatform)) {
       access = CalendarAccess.denied;
       return access;
     }
@@ -293,7 +295,7 @@ class PlatformDeviceCalendar implements DeviceCalendar {
     if (access != CalendarAccess.granted) {
       return;
     }
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    if (!deviceCalendarSupported(web: kIsWeb, platform: defaultTargetPlatform)) {
       return;
     }
     await _channel.invokeMethod<void>('addCalendar', {

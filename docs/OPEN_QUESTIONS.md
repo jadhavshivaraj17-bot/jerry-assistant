@@ -1,6 +1,6 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 5, 6, 9 through 12, 17, 18, and 22 through 36, and 39 through 41 are decided for now. Item 8 is decided for retention periods and still open for which region the disks sit in.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 5, 6, 9 through 12, 14, 17, 18, and 22 through 36, and 39 through 42 are decided for now. Item 8 is decided for retention periods and still open for which region the disks sit in.
 
 1. **Who runs the relay?** Decided: the installer and the first screen always ask. The person chooses the JERRY cloud or a relay on their own machine. The app does not assume either one. Your own account uses the relay on your laptop. The hosted option stays available for everyone else. The hosted address in `config/relay.json` is `https://relay.jerry.app`. The same Docker image is what a hosted deploy and a laptop deploy run.
 
@@ -22,13 +22,13 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 10. **Tenant naming policy.** Decided: the owner can set unrestricted, an extra blocklist, an allow list, or one required name. The safety filter still runs, so a workspace cannot require a blocked name. Tone and the other personalization fields stay personal inside any bounds the owner sets. With no policy row, names stay unrestricted apart from the safety filter.
 
-11. **Child profiles.** Decided for now: under 13 is a child. Calm, Friendly, Minimal, and Professional are allowed. Humorous, Highly proactive, and Energetic are not, even if a parent asks. A child cannot rename, change the wake phrase, open an app, open a URL, or send a file unless a parent turns that control on. The safety filter still applies.
+11. **Child profiles.** Decided for now: under 13 is a child. Calm, Friendly, Minimal, and Professional are allowed. Humorous, Highly proactive, and Energetic are not, even if a parent asks. A child cannot rename, change the wake phrase, open an app, open a URL, send a file, or email a file unless a parent turns that control on. The safety filter still applies.
 
 12. **Seed-pool names that are trademark-adjacent.** Decided: Jarvis, Friday, and Alex stay in the seed pool because you listed them there. Alexa, Siri, Cortana, Bixby, Google, ChatGPT, Claude, Gemini, and Copilot stay blocked.
 
 13. **Is `assistant_id` public?** It is an identifier, not a secret and not a password. Confirm it may appear in the client UI and in support logs.
 
-14. **SMS.** After the in-app confirmation, should Android open the SMS app with the message filled in, or send it with `SmsManager` when permission is granted? Email without SMTP can only open a compose window.
+14. **SMS.** Decided: Android sends with `SmsManager` only after the in-app confirmation and only when SMS permission is granted. Otherwise it opens the system SMS app with the recipient and the text filled in. JERRY is not a default SMS app. Email without a connected mailbox opens a compose window the same way. Passwords and OAuth tokens are not stored on the server.
 
 15. **iOS.** The Flutter project includes it. CI does not build it. Is iOS in the first installable release or explicitly later?
 
@@ -82,6 +82,8 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 40. **Do reminders sync?** Decided: yes. A reminder or alarm belongs to the account, so a reminder set on the phone is listed on every signed-in laptop. Each device schedules its own local notification from that shared row. This replaces the earlier plan that a reminder stayed on one device unless the person asked to sync it.
 
-41. **Device calendar.** Decided: reading and adding events ask on that device first. The account stores a copy either way, so other devices can see the title and time. This build writes the operating-system calendar on Android only. iOS has the usage strings and no EventKit client yet. Desktop and web keep the account copy and do not open a system calendar.
+41. **Device calendar.** Decided: reading and adding events ask on that device first. The account stores a copy either way, so other devices can see the title and time. Android writes the system calendar. macOS uses EventKit after the same permission. iOS EventKit is later. Windows, Linux, and web keep the account copy. Android alarms stay inexact.
 
-42. **When is the morning briefing spoken?** The Reminders screen shows it, and chat can ask for it. It is not pushed at dawn unless the person sets an alarm or a reminder. Should it be spoken on its own at a chosen hour?
+42. **When is the morning briefing spoken?** Decided: it stays off until the person chooses. Setup and Settings ask, and neither “don’t speak it” nor a time is selected for them. A chosen time schedules the briefing on that device. Chat can still ask for it at any time.
+
+43. **Mailbox secrets.** Gmail and Outlook return an authorize URL only when `JERRY_GMAIL_CLIENT_ID` or `JERRY_OUTLOOK_CLIENT_ID` is set. This build does not exchange the OAuth code or open IMAP. The token or IMAP password stays on the device. Which client ids, and whether the device or the relay should complete the token exchange, is still open.

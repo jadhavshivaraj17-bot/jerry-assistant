@@ -108,8 +108,11 @@ void main() {
     expect(find.text('Good morning, Alex. You have three important things today.'), findsOneWidget);
     expect(find.text('No reminders yet.'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('schedule-title')));
     await tester.enterText(find.byKey(const Key('schedule-title')), 'Call the school');
+    await tester.ensureVisible(find.byKey(const Key('schedule-when')));
     await tester.enterText(find.byKey(const Key('schedule-when')), 'tomorrow at 8');
+    await tester.ensureVisible(find.byKey(const Key('schedule-save')));
     await tester.tap(find.byKey(const Key('schedule-save')));
     await tester.pumpAndSettle();
     expect(find.text('Call the school'), findsOneWidget);
@@ -117,10 +120,13 @@ void main() {
     expect(alarms.alarms, isEmpty);
     expect(api.scheduleItems.single['title'], 'Call the school');
 
+    await tester.ensureVisible(find.text('Alarm'));
     await tester.tap(find.text('Alarm'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('schedule-title')));
     await tester.enterText(find.byKey(const Key('schedule-title')), 'Wake');
     await tester.enterText(find.byKey(const Key('schedule-when')), 'at 7:30am');
+    await tester.ensureVisible(find.byKey(const Key('schedule-save')));
     await tester.tap(find.byKey(const Key('schedule-save')));
     await tester.pumpAndSettle();
     expect(alarms.alarms.single.title, 'Wake');

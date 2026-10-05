@@ -41,6 +41,9 @@ class OnboardingSnapshot {
     this.modelBaseUrl,
     this.modelName,
     this.modelRoute,
+    this.briefingAsked = false,
+    this.briefingSpoken = false,
+    this.briefingTime,
   });
 
   final String step;
@@ -80,6 +83,9 @@ class OnboardingSnapshot {
   final String? modelBaseUrl;
   final String? modelName;
   final String? modelRoute;
+  final bool briefingAsked;
+  final bool briefingSpoken;
+  final String? briefingTime;
 
   String get voiceLabel => OnboardingCopy.voiceLabels[voiceId] ?? 'Clear';
 
@@ -129,6 +135,10 @@ class OnboardingSnapshot {
     String? modelBaseUrl,
     String? modelName,
     String? modelRoute,
+    bool? briefingAsked,
+    bool? briefingSpoken,
+    String? briefingTime,
+    bool clearBriefingTime = false,
     bool clearError = false,
     bool clearReply = false,
     bool clearUserName = false,
@@ -174,6 +184,9 @@ class OnboardingSnapshot {
       modelBaseUrl: modelBaseUrl ?? this.modelBaseUrl,
       modelName: modelName ?? this.modelName,
       modelRoute: modelRoute ?? this.modelRoute,
+      briefingAsked: briefingAsked ?? this.briefingAsked,
+      briefingSpoken: briefingSpoken ?? this.briefingSpoken,
+      briefingTime: clearBriefingTime ? null : (briefingTime ?? this.briefingTime),
     );
   }
 }
@@ -223,6 +236,16 @@ class DemoOnboarding {
       wakePhrase: 'Hey $name',
       relayMode: snapshot.relayMode,
       relayUrl: snapshot.relayUrl,
+    );
+  }
+
+  void chooseBriefing({required bool spoken, String? time}) {
+    snapshot = snapshot.copy(
+      briefingAsked: true,
+      briefingSpoken: spoken,
+      briefingTime: time,
+      clearBriefingTime: !spoken,
+      clearError: true,
     );
   }
 

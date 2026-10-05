@@ -30,6 +30,9 @@ from app.models import (
     DeviceSync,
     CalendarEvent,
     ChatMessage,
+    InboxItem,
+    MailAccount,
+    OutboundDraft,
     HouseholdMember,
     HouseholdNote,
     Memory,
@@ -134,6 +137,18 @@ class PrivacyService:
                 {"id": row.id, "title": row.title, "starts_at": row.starts_at.isoformat(timespec="seconds")}
                 for row in calendar
             ],
+            "mailboxes": [
+                {"provider": row.provider, "address": row.address, "status": row.status}
+                for row in session.query(MailAccount).filter(MailAccount.user_id == user_id).all()
+            ],
+            "inbox": [
+                {"kind": row.kind, "sender": row.sender, "subject": row.subject}
+                for row in session.query(InboxItem).filter(InboxItem.user_id == user_id).all()
+            ],
+            "drafts": [
+                {"kind": row.kind, "recipient": row.recipient, "status": row.status}
+                for row in session.query(OutboundDraft).filter(OutboundDraft.user_id == user_id).all()
+            ],
         }
 
     def reset_personality(self, session: Session, *, user_id: str, confirmation: str, now: datetime) -> dict:
@@ -197,6 +212,9 @@ class PrivacyService:
         session.query(ChatMessage).filter(ChatMessage.user_id == user_id).delete(synchronize_session=False)
         session.query(ScheduleItem).filter(ScheduleItem.user_id == user_id).delete(synchronize_session=False)
         session.query(CalendarEvent).filter(CalendarEvent.user_id == user_id).delete(synchronize_session=False)
+        session.query(InboxItem).filter(InboxItem.user_id == user_id).delete(synchronize_session=False)
+        session.query(OutboundDraft).filter(OutboundDraft.user_id == user_id).delete(synchronize_session=False)
+        session.query(MailAccount).filter(MailAccount.user_id == user_id).delete(synchronize_session=False)
         self._audit(session, profile, user_id, now, "identity_reset", f"memories:{removed}")
         self._count(session, "reset_everything", now)
         session.flush()
@@ -319,6 +337,9 @@ class PrivacyService:
         session.query(ChatMessage).filter(ChatMessage.user_id == user_id).delete(synchronize_session=False)
         session.query(ScheduleItem).filter(ScheduleItem.user_id == user_id).delete(synchronize_session=False)
         session.query(CalendarEvent).filter(CalendarEvent.user_id == user_id).delete(synchronize_session=False)
+        session.query(InboxItem).filter(InboxItem.user_id == user_id).delete(synchronize_session=False)
+        session.query(OutboundDraft).filter(OutboundDraft.user_id == user_id).delete(synchronize_session=False)
+        session.query(MailAccount).filter(MailAccount.user_id == user_id).delete(synchronize_session=False)
         session.query(RelayCommand).filter(RelayCommand.user_id == user_id).delete(synchronize_session=False)
         if device_ids:
             session.query(DeviceFile).filter(DeviceFile.device_id.in_(device_ids)).delete(synchronize_session=False)

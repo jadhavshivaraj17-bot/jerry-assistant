@@ -4,6 +4,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../api/jerry_api.dart';
 import '../schedule/engines.dart';
 import '../schedule/prompts.dart';
+import '../messages/engines.dart';
+import '../messages/messages_screen.dart';
 import '../schedule/schedule_screen.dart';
 import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
@@ -73,11 +75,13 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   bool _acceptFee = false;
   String? _status;
   String? _error;
+  List<Map<String, dynamic>> _waiting = const [];
 
   @override
   void initState() {
     super.initState();
     _loadDevices();
+    _loadRelay();
     WidgetsBinding.instance.addObserver(this);
     _armWake();
   }
@@ -215,6 +219,31 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                   },
                   child: const Text('Reminders'),
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('open-messages'),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => MessagesScreen(
+                          api: widget.api,
+                          session: widget.session,
+                          sms: PlatformSmsBridge(),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Messages'),
+                ),
+                if (_waiting.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text('Waiting on this laptop', style: text.titleMedium),
+                  for (final command in _waiting)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: _LaptopReview(command: command, onConfirm: () => _confirmLaptop(command)),
+                    ),
+                ],
                 const SizedBox(height: 8),
                 AlwaysListeningSwitch(
                   enabled: widget.alwaysListening,
@@ -424,6 +453,61 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     return null;
   }
 
+  Future<void> _loadRelay() async {
+    if (widget.session.role != 'laptop') {
+      return;
+    }
+    try {
+      final rows = await widget.api.relayInbox(widget.session);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _waiting = [for (final row in rows) if (row['status'] == 'awaiting_confirmation') row];
+      });
+    } on ApiException {
+      // A phone has no laptop inbox.
+    }
+  }
+
+  Future<void> _confirmLaptop(Map<String, dynamic> command) async {
+    final id = command['command_id']?.toString() ?? '';
+    final args = command['args'];
+    final to = args is Map ? args['to']?.toString() ?? '' : '';
+    final body = command['result']?.toString() ?? command['name']?.toString() ?? '';
+    final recipient = to.isEmpty ? (command['name']?.toString() ?? 'this command') : to;
+    final allowed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Send this from the laptop?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('To $recipient'),
+            const SizedBox(height: 8),
+            Text(body),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Send')),
+        ],
+      ),
+    );
+    if (allowed != true || !mounted) {
+      return;
+    }
+    try {
+      await widget.api.confirmRelay(widget.session, id);
+      final done = await widget.api.executeRelay(widget.session, id);
+      setState(() => _status = done['result']?.toString() ?? 'The laptop ran that.');
+      await _loadRelay();
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
   Future<void> _loadDevices() async {
     try {
       final roster = await widget.api.listDevices(widget.session);
@@ -616,6 +700,10 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     final openUrl = RegExp(r'^open (https?://\S+) on my laptop\.?$', caseSensitive: false);
     final find = RegExp(r'^find (?:the file )?([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) on my laptop\.?$', caseSensitive: false);
     final send = RegExp(r'^send ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) to my phone\.?$', caseSensitive: false);
+    final email = RegExp(
+      r'^email ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) to ([^@\s]+@[^@\s]+\.[^@\s]+) on my laptop\.?$',
+      caseSensitive: false,
+    );
     final app = openApp.firstMatch(text);
     if (app != null) {
       return ('open_app', {'name': app.group(1)!.trim()});
@@ -632,6 +720,35 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     if (sent != null) {
       return ('send_file', {'name': sent.group(1)!.trim()});
     }
+    final mailed = email.firstMatch(text);
+    if (mailed != null) {
+      return ('email_file', {'name': mailed.group(1)!.trim(), 'to': mailed.group(2)!.trim()});
+    }
     return null;
+  }
+}
+
+class _LaptopReview extends StatelessWidget {
+  const _LaptopReview({required this.command, required this.onConfirm});
+
+  final Map<String, dynamic> command;
+  final VoidCallback onConfirm;
+
+  @override
+  Widget build(BuildContext context) {
+    final args = command['args'];
+    final to = args is Map ? args['to']?.toString() ?? '' : '';
+    final name = args is Map ? args['name']?.toString() ?? '' : '';
+    final body = command['result']?.toString() ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(to.isEmpty ? 'Confirm ${command['name']}' : 'To $to'),
+        if (name.isNotEmpty) Text(name),
+        if (body.isNotEmpty) Text(body),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: onConfirm, child: const Text('Review and send')),
+      ],
+    );
   }
 }

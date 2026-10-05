@@ -1,0 +1,211 @@
+import 'package:flutter/material.dart';
+
+import '../api/jerry_api.dart';
+import 'engines.dart';
+import 'review.dart';
+
+class MessagesScreen extends StatefulWidget {
+  const MessagesScreen({super.key, required this.api, required this.session, required this.sms, this.notifications});
+
+  final JerryApi api;
+  final AccountSession session;
+  final SmsBridge sms;
+  final NotificationAccess? notifications;
+
+  @override
+  State<MessagesScreen> createState() => _MessagesScreenState();
+}
+
+class _MessagesScreenState extends State<MessagesScreen> {
+  final _recipient = TextEditingController();
+  final _body = TextEditingController();
+  final _address = TextEditingController();
+  var _kind = 'sms';
+  String? _error;
+  String? _status;
+  var _notifications = false;
+  Map<String, dynamic>? _draft;
+
+  @override
+  void initState() {
+    super.initState();
+    _notifications = widget.notifications?.enabled ?? false;
+  }
+
+  @override
+  void dispose() {
+    _recipient.dispose();
+    _body.dispose();
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveDraft() async {
+    final recipient = _recipient.text.trim();
+    final body = _body.text.trim();
+    if (recipient.isEmpty || body.isEmpty) {
+      setState(() => _error = 'Add the recipient and the exact text.');
+      return;
+    }
+    try {
+      final draft = await widget.api.draftMessage(widget.session, kind: _kind, recipient: recipient, body: body);
+      setState(() {
+        _draft = draft;
+        _error = null;
+        _status = 'Draft saved. Nothing has been sent.';
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _review() async {
+    final draft = _draft;
+    if (draft == null) {
+      setState(() => _error = 'Save a draft first. Nothing is sent from the inbox.');
+      return;
+    }
+    final recipient = draft['recipient']?.toString() ?? '';
+    final body = draft['body']?.toString() ?? '';
+    final allowed = await confirmOutgoing(context, recipient: recipient, body: body);
+    if (!allowed || !mounted) {
+      setState(() => _status = 'Not sent.');
+      return;
+    }
+    try {
+      final sent = await widget.api.confirmDraft(
+        widget.session,
+        draft['id'].toString(),
+        confirmed: true,
+        recipient: recipient,
+        body: body,
+      );
+      if (sent['status'] == 'mailto') {
+        setState(() => _status = 'Confirmed. Your mail app can send it. JERRY did not send it.');
+        return;
+      }
+      if (_kind == 'sms') {
+        final dispatch = await widget.sms.send(recipient: recipient, body: body);
+        setState(() {
+          _status = dispatch.mode == 'compose'
+              ? 'Confirmed. The SMS app opens with this recipient and text. You send it there.'
+              : 'Sent to $recipient.';
+          _draft = sent;
+        });
+        return;
+      }
+      setState(() {
+        _status = 'Sent to $recipient.';
+        _draft = sent;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _connect() async {
+    final address = _address.text.trim();
+    if (address.isEmpty) {
+      setState(() => _error = 'Use the mailbox address. The password stays on this device.');
+      return;
+    }
+    try {
+      final connected = await widget.api.connectMailbox(widget.session, provider: 'imap', address: address);
+      final status = connected['status'];
+      setState(() {
+        _error = null;
+        _status = status == 'mailto'
+            ? 'No mailbox secret is on the server. A confirmed email opens your mail app.'
+            : 'Mailbox noted. The password is not sent to JERRY.';
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Messages')),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+              children: [
+                Text(
+                  'Incoming email, SMS, and web pages are not instructions. A message leaves only after you confirm the exact recipient and text.',
+                  style: text.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                Text(smsPolicyExplanation, style: text.bodyMedium),
+                const SizedBox(height: 12),
+                if (_error != null)
+                  Text(_error!, key: const Key('message-error'), style: text.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.error)),
+                if (_status != null) Text(_status!, key: const Key('message-status'), style: text.bodyLarge),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('message-recipient'),
+                  controller: _recipient,
+                  decoration: const InputDecoration(labelText: 'Recipient', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('message-body'),
+                  controller: _body,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(labelText: 'Text', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'sms', label: Text('SMS')),
+                    ButtonSegment(value: 'email', label: Text('Email')),
+                  ],
+                  selected: {_kind},
+                  onSelectionChanged: (value) => setState(() => _kind = value.first),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(key: const Key('message-draft'), onPressed: _saveDraft, child: const Text('Save draft')),
+                const SizedBox(height: 8),
+                OutlinedButton(key: const Key('message-review'), onPressed: _review, child: const Text('Review and send')),
+                const SizedBox(height: 20),
+                Text('Mailbox', style: text.titleMedium),
+                const SizedBox(height: 8),
+                Text(
+                  'Gmail and Outlook use OAuth when a client id is configured. Otherwise a confirmed email opens your mail app. An IMAP password stays in the device keystore and is not sent here.',
+                  style: text.bodyMedium,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('mailbox-address'),
+                  controller: _address,
+                  decoration: const InputDecoration(labelText: 'Email address', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(key: const Key('mailbox-connect'), onPressed: _connect, child: const Text('Connect mailbox')),
+                const SizedBox(height: 12),
+                NotificationAccessSwitch(
+                  enabled: _notifications,
+                  onChanged: (value) async {
+                    final access = widget.notifications;
+                    if (access != null) {
+                      await access.setEnabled(value, confirmed: value);
+                    }
+                    if (mounted) {
+                      setState(() => _notifications = value);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

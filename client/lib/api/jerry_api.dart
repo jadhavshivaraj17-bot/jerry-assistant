@@ -216,6 +216,45 @@ abstract class JerryApi {
     required String when,
     required String timezone,
   });
+
+  Future<Map<String, dynamic>> briefingChoice(AccountSession session);
+
+  Future<Map<String, dynamic>> setBriefingChoice(AccountSession session, {required bool spoken, String? time});
+
+  Future<String> messagePolicy(AccountSession session);
+
+  Future<Map<String, dynamic>> connectMailbox(
+    AccountSession session, {
+    required String provider,
+    required String address,
+    String? host,
+  });
+
+  Future<List<Map<String, dynamic>>> listInbox(AccountSession session);
+
+  Future<Map<String, dynamic>> draftMessage(
+    AccountSession session, {
+    required String kind,
+    required String recipient,
+    required String body,
+    String? subject,
+  });
+
+  Future<Map<String, dynamic>> confirmDraft(
+    AccountSession session,
+    String id, {
+    required bool confirmed,
+    required String recipient,
+    required String body,
+  });
+
+  Future<Map<String, dynamic>> cancelDraft(AccountSession session, String id);
+
+  Future<List<Map<String, dynamic>>> relayInbox(AccountSession session);
+
+  Future<Map<String, dynamic>> confirmRelay(AccountSession session, String commandId);
+
+  Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId);
 }
 
 class PreparedChat {
@@ -589,6 +628,96 @@ class HttpJerryApi implements JerryApi {
       'timezone': timezone,
     });
   }
+
+  @override
+  Future<Map<String, dynamic>> briefingChoice(AccountSession session) {
+    return _json('GET', '/v1/schedule/briefing', token: session.token);
+  }
+
+  @override
+  Future<Map<String, dynamic>> setBriefingChoice(AccountSession session, {required bool spoken, String? time}) {
+    return _json('PUT', '/v1/schedule/briefing', token: session.token, body: {'spoken': spoken, 'time': time});
+  }
+
+  @override
+  Future<String> messagePolicy(AccountSession session) async {
+    final json = await _json('GET', '/v1/messages/policy', token: session.token);
+    return (json['sms_policy'] as String?) ?? '';
+  }
+
+  @override
+  Future<Map<String, dynamic>> connectMailbox(
+    AccountSession session, {
+    required String provider,
+    required String address,
+    String? host,
+  }) {
+    return _json('POST', '/v1/messages/accounts', token: session.token, body: {
+      'provider': provider,
+      'address': address,
+      'host': ?host,
+    });
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> listInbox(AccountSession session) async {
+    final json = await _json('GET', '/v1/messages/inbox', token: session.token);
+    final items = (json['items'] as List?) ?? const [];
+    return [for (final item in items) Map<String, dynamic>.from(item as Map)];
+  }
+
+  @override
+  Future<Map<String, dynamic>> draftMessage(
+    AccountSession session, {
+    required String kind,
+    required String recipient,
+    required String body,
+    String? subject,
+  }) {
+    return _json('POST', '/v1/messages/drafts', token: session.token, body: {
+      'kind': kind,
+      'recipient': recipient,
+      'body': body,
+      'subject': ?subject,
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> confirmDraft(
+    AccountSession session,
+    String id, {
+    required bool confirmed,
+    required String recipient,
+    required String body,
+  }) {
+    return _json('POST', '/v1/messages/drafts/$id/send', token: session.token, body: {
+      'confirmed': confirmed,
+      'recipient': recipient,
+      'body': body,
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> cancelDraft(AccountSession session, String id) {
+    return _json('POST', '/v1/messages/drafts/$id/cancel', token: session.token, body: {});
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> relayInbox(AccountSession session) async {
+    final json = await _json('GET', '/v1/relay/inbox', token: session.token);
+    final items = (json['commands'] as List?) ?? const [];
+    return [for (final item in items) Map<String, dynamic>.from(item as Map)];
+  }
+
+  @override
+  Future<Map<String, dynamic>> confirmRelay(AccountSession session, String commandId) {
+    return _json('POST', '/v1/relay/commands/$commandId/confirm', token: session.token, body: {});
+  }
+
+  @override
+  Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId) {
+    return _json('POST', '/v1/relay/commands/$commandId/execute', token: session.token, body: {});
+  }
 }
 
 String encodeArgs(Map<String, dynamic> args) {
@@ -922,5 +1051,95 @@ class MemoryJerryApi implements JerryApi {
     };
     calendarEvents.add(event);
     return event;
+  }
+
+  Map<String, dynamic> briefingPreference = {'asked': false, 'spoken': false, 'time': null};
+  final List<Map<String, dynamic>> drafts = [];
+  final List<Map<String, dynamic>> sentMessages = [];
+  String policyText =
+      'JERRY is not a default SMS app. If SMS permission is unavailable, the system SMS app opens with the recipient and the text filled in.';
+
+  @override
+  Future<Map<String, dynamic>> briefingChoice(AccountSession session) async {
+    return Map<String, dynamic>.from(briefingPreference);
+  }
+
+  @override
+  Future<Map<String, dynamic>> setBriefingChoice(AccountSession session, {required bool spoken, String? time}) async {
+    briefingPreference = {'asked': true, 'spoken': spoken, 'time': spoken ? time : null};
+    return Map<String, dynamic>.from(briefingPreference);
+  }
+
+  @override
+  Future<String> messagePolicy(AccountSession session) async => policyText;
+
+  @override
+  Future<Map<String, dynamic>> connectMailbox(
+    AccountSession session, {
+    required String provider,
+    required String address,
+    String? host,
+  }) async {
+    return {'id': 'mail-1', 'provider': provider, 'address': address, 'host': host, 'status': 'mailto', 'secret_stored': false};
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> listInbox(AccountSession session) async => const [];
+
+  @override
+  Future<Map<String, dynamic>> draftMessage(
+    AccountSession session, {
+    required String kind,
+    required String recipient,
+    required String body,
+    String? subject,
+  }) async {
+    final draft = {
+      'id': 'draft-${drafts.length + 1}',
+      'kind': kind,
+      'recipient': recipient,
+      'subject': subject,
+      'body': body,
+      'status': 'needs_confirmation',
+    };
+    drafts.add(draft);
+    return draft;
+  }
+
+  @override
+  Future<Map<String, dynamic>> confirmDraft(
+    AccountSession session,
+    String id, {
+    required bool confirmed,
+    required String recipient,
+    required String body,
+  }) async {
+    final draft = drafts.firstWhere((row) => row['id'] == id);
+    if (!confirmed || draft['recipient'] != recipient || draft['body'] != body) {
+      throw ApiException('Nothing was sent.');
+    }
+    draft['status'] = 'sent';
+    sentMessages.add(draft);
+    return draft;
+  }
+
+  @override
+  Future<Map<String, dynamic>> cancelDraft(AccountSession session, String id) async {
+    final draft = drafts.firstWhere((row) => row['id'] == id);
+    draft['status'] = 'cancelled';
+    return draft;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> relayInbox(AccountSession session) async => const [];
+
+  @override
+  Future<Map<String, dynamic>> confirmRelay(AccountSession session, String commandId) async {
+    return {'command_id': commandId, 'status': 'queued'};
+  }
+
+  @override
+  Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId) async {
+    return {'command_id': commandId, 'status': 'completed'};
   }
 }

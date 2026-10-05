@@ -49,6 +49,7 @@ class RelayService:
             "open_url": self._open_url,
             "find_file": self._find_file,
             "send_file": self._send_file,
+            "email_file": self._email_file,
         }
 
     def submit(
@@ -124,6 +125,10 @@ class RelayService:
             created_at=now,
             updated_at=now,
         )
+        if name == "email_file":
+            from app.services.message_service import file_email_body
+
+            command.result_text = file_email_body(profile, str(args.get("name") or ""))
         session.add(command)
         self._audit(session, profile, source.id, now, "relay_command", f"{name}:queued")
         session.flush()
@@ -343,6 +348,31 @@ class RelayService:
         if row is None:
             raise IdentityError("invalid_action", "Find that file on the laptop before sending it.")
         return {"result": f"Sent {row.name} to your phone.", "file_id": row.id}
+
+    def _email_file(self, session, command: RelayCommand, now: datetime) -> dict:
+        from app.services.message_service import MessageService, file_email_body
+
+        name = _file_name(str(command.args.get("name") or ""))
+        recipient = str(command.args.get("to") or "").strip()
+        row = (
+            session.query(DeviceFile)
+            .filter(DeviceFile.device_id == command.target_device_id, DeviceFile.name == name)
+            .one_or_none()
+        )
+        if row is None:
+            raise IdentityError("invalid_action", "Find that file on the laptop before emailing it.")
+        profile = self.identity.get_profile(session, user_id=command.user_id)
+        body = command.result_text or file_email_body(profile, name)
+        MessageService(self.identity).send_confirmed_file(
+            session,
+            user_id=command.user_id,
+            recipient=recipient,
+            body=body,
+            file_name=name,
+            file_id=row.id,
+            now=now,
+        )
+        return {"result": f"Emailed {name} to {recipient}.", "file_id": row.id}
 
     def _permission(self, session, user_id: str, profile: AssistantProfile, spec: dict) -> None:
         row = (

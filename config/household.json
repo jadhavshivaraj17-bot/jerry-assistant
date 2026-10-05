@@ -10,6 +10,7 @@
     "open_app": false,
     "open_url": false,
     "send_file": false,
+    "email_file": false,
     "find_file": true
   }
 }
