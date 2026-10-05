@@ -579,3 +579,33 @@ class StudioJob(Base):
     estimate_usd: Mapped[str | None] = mapped_column(String(16), nullable=True)
     result: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class PilotSettings(Base):
+    """Per person. Auto-submit, recording, and the spend limit start off."""
+
+    __tablename__ = "pilot_settings"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
+    assistant_id: Mapped[str] = mapped_column(String(16))
+    cv_text: Mapped[str] = mapped_column(Text, default="")
+    auto_apply: Mapped[bool] = mapped_column(Boolean, default=False)
+    browser_automation: Mapped[bool] = mapped_column(Boolean, default=False)
+    spend_limit_cents: Mapped[int] = mapped_column(Integer, default=0)
+    recording_opt_in: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class PilotItem(Base):
+    """A job, post, task, call, or order for one person. No token column."""
+
+    __tablename__ = "pilot_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    assistant_id: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(24))
+    status: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text, default="")
+    payload: Mapped[Any] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime)

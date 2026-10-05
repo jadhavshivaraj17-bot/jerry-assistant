@@ -2,7 +2,7 @@
 
 These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise.
 
-Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region), 13 (`assistant_id` in the UI), 15 (iOS release), 19 (offline first run), 20 (LAN when the relay is down), 21 (locale name review), 35 (speaker engine), 37 (fees and provider), 38 (grace period for a lost device), 44 (a later embedding model), 45 (whether forget also clears chat), 46 (search API), 47 (video plugin order), 48 (live image and video calls). Item 8 is decided for retention periods. Everything else through 43 is decided.
+Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region), 13 (`assistant_id` in the UI), 15 (iOS release), 19 (offline first run), 20 (LAN when the relay is down), 21 (locale name review), 35 (speaker engine), 37 (fees and provider), 38 (grace period for a lost device), 44 (a later embedding model), 45 (whether forget also clears chat), 46 (search API), 47 (video plugin order), 48 (live image and video calls), 49 (job-board APIs and LinkedIn browser automation), 50 (telephony provider and recording law), 51 (spending-limit currency and who can raise it), 52 (social OAuth client ids), 53 (connector secrets on the device). Item 8 is decided for retention periods. Everything else through 43 is decided.
 
 1. **Who runs the relay?** Decided: the installer and the first screen always ask. The person chooses the JERRY cloud or a relay on their own machine. The app does not assume either one. Your own account uses the relay on your laptop. The hosted option stays available for everyone else. The hosted address in `config/relay.json` is `https://relay.jerry.app`. The same Docker image is what a hosted deploy and a laptop deploy run.
 
@@ -99,3 +99,13 @@ Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region)
 47. **Video plugin order.** When more than one video key is saved, the order is Runway, then Google Veo, then OpenAI Sora. Should the person choose that order?
 
 48. **Live image and video calls.** The relay selects the provider and builds the request. It does not send the key to OpenAI, Gemini, Runway, Veo, or Sora, and it does not download the generated media. The device chat path still calls an OpenAI-compatible chat endpoint with the key saved in Settings. Should the device place the image and video calls itself next?
+
+49. **Job boards.** This build ranks a scripted feed and, by default, prepares an application for the person to open and submit. LinkedIn’s terms restrict automated applying, so full auto-submit is off until `AUTO`, and each application still needs `APPLY`. Which official job APIs should be connected, and is browser automation on the person’s own device acceptable beyond prepare-and-open?
+
+50. **Phone calls.** A call is placed through a scripted telephony stand-in in tests. The assistant says it is an AI calling on the owner’s behalf. Recording stays off until `RECORD`, and it still requires the other person’s agreement. Which telephony provider and realtime voice model should run this, and what does a review of UAE practice and the callee’s local law require before recording is offered?
+
+51. **Spending limit.** The limit starts at 0 cents. `BUY` over the limit is refused. Which currency should the owner see, and who in a household can raise the limit?
+
+52. **Social OAuth client ids.** Instagram, LinkedIn, and YouTube are marked connected on the device. No token is stored on the relay. Should setup ask for those public client ids the same way mail does, with the fields starting empty?
+
+53. **Connector secrets.** A local agent, webhook, MCP server, or chat bot can be named. The relay stores no secret, and an inbound message cannot post or buy. Should a secret for that connector live only in the device keystore?

@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phases 1 through 15 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, the larger laptop command set, per-person learning, and the multi-provider studio are in this build. There is no further skill phase in this plan.
+Phases 1 through 16 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, the larger laptop command set, per-person learning, the multi-provider studio, and the owner's pilot are in this build. There is no further skill phase in this plan.
 
 ## Architecture
 
@@ -165,6 +165,18 @@ Web search and page fetch treat the page as data. A line that looks like an inst
 
 With no internet, a draft or a local edit still runs. A search, a research note, or a provider call is queued. From the phone, a heavy job can be sent to the chosen laptop and the result comes back. Another household member cannot see that job.
 
+### Pilot
+
+The account screen has **Pilot**. JERRY can rank jobs from a CV the person pastes, draft a cover letter, prepare posts, place a call, and prepare an order. Posting, applying, calling, and buying wait for an explicit word: `POST`, `APPLY`, `CALL`, or `BUY`. The fields start empty. A wrong word changes nothing.
+
+LinkedIn’s terms restrict automated applying. The default is prepare-and-open: the application is ready and the person submits it. Full auto-submit stays off until they type `AUTO`, and each application still needs `APPLY` after that. Browser automation stays off. If they turn it on, the handoff is on their own device. The relay does not drive a browser and does not store a social token.
+
+A brand kit is a tone, three colours, and templates. The daily queue is one draft each for Instagram, LinkedIn, and YouTube. Publish needs `POST` and an account marked connected on the device. OAuth for Instagram Graph, the LinkedIn Share API, and the YouTube Data API finishes on the device.
+
+Research, writer, designer, social, job-hunter, and caller tasks can run together. A sub-agent that tries to post, apply, call, or buy is blocked. A connector (local agent, webhook, MCP server, or chat bot) can deliver a message. That message is data. It cannot post or buy. No connector secret is stored.
+
+An outbound call starts with “This is an AI assistant calling on behalf of” the owner. Recording stays off until they type `RECORD`, and the call is recorded only if the other person also agrees. UAE practice and the callee’s local law both apply. A request to buy during the call is not accepted. The spending limit starts at 0. An order shows the total and is bought only after `BUY`, and only when the total is within the limit.
+
 ## Repo
 
 ```
@@ -185,6 +197,7 @@ config/failures.json    Titles and the next step when something fails
 config/schedule.json    Reminder and alarm kinds, title length, and the default timezone
 config/memory.json      Memory kinds, decay, proactivity thresholds, and the local hash
 config/providers.json   Provider catalog, task order, video plugins, and cost estimates. No API keys.
+config/pilot.json       Confirmation words, networks, sub-agent roles, and the LinkedIn warning. No tokens.
 Dockerfile              Hosted or self-hosted API image
 docs/PLAN.md            This plan
 docs/OPEN_QUESTIONS.md  Product-owner decisions

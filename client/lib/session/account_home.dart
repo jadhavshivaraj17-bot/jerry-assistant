@@ -10,6 +10,7 @@ import '../device/runner.dart';
 import '../schedule/engines.dart';
 import '../schedule/prompts.dart';
 import '../memory/memory_screen.dart';
+import '../pilot/pilot_screen.dart';
 import '../studio/studio_screen.dart';
 import '../files/actions.dart';
 import '../files/catalog.dart';
@@ -292,6 +293,18 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                     );
                   },
                   child: const Text('Studio'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('open-pilot'),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => PilotScreen(api: widget.api, session: widget.session),
+                      ),
+                    );
+                  },
+                  child: const Text('Pilot'),
                 ),
                 if (_waiting.isNotEmpty) ...[
                   const SizedBox(height: 16),

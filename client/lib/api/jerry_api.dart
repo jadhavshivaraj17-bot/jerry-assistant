@@ -313,6 +313,19 @@ abstract class JerryApi {
   Future<bool> devicePower(AccountSession session);
 
   Future<bool> setDevicePower(AccountSession session, {required bool enabled});
+
+  Future<Map<String, dynamic>> pilotState(AccountSession session);
+
+  Future<Map<String, dynamic>> pilotAct(
+    AccountSession session, {
+    required String method,
+    required String path,
+    Map<String, dynamic> body = const {},
+  });
+
+  Future<Map<String, dynamic>> pilotApply(AccountSession session, {required String confirmation, String cv = ''});
+
+  Future<Map<String, dynamic>> pilotBuy(AccountSession session, {required String confirmation});
 }
 
 class PreparedChat {
@@ -913,6 +926,46 @@ class HttpJerryApi implements JerryApi {
   Future<bool> setDevicePower(AccountSession session, {required bool enabled}) async {
     final json = await _json('PUT', '/v1/device/power', token: session.token, body: {'enabled': enabled});
     return json['power'] == true;
+  }
+
+  @override
+  Future<Map<String, dynamic>> pilotState(AccountSession session) {
+    return _json('GET', '/v1/pilot', token: session.token);
+  }
+
+  @override
+  Future<Map<String, dynamic>> pilotAct(
+    AccountSession session, {
+    required String method,
+    required String path,
+    Map<String, dynamic> body = const {},
+  }) {
+    return _json(method, path, token: session.token, body: body.isEmpty ? null : body);
+  }
+
+  @override
+  Future<Map<String, dynamic>> pilotApply(AccountSession session, {required String confirmation, String cv = ''}) async {
+    if (cv.trim().isNotEmpty) {
+      await _json('POST', '/v1/pilot/cv', token: session.token, body: {'text': cv});
+    }
+    final found = await _json('POST', '/v1/pilot/jobs/search', token: session.token);
+    final jobs = (found['jobs'] as List?)?.cast<Map<String, dynamic>>() ?? const <Map<String, dynamic>>[];
+    if (jobs.isEmpty) {
+      throw ApiException('No matching jobs. Nothing was sent.');
+    }
+    final draft = await _json('POST', '/v1/pilot/jobs/${jobs.first['id']}/draft', token: session.token);
+    return _json('POST', '/v1/pilot/applications/${draft['id']}/apply', token: session.token, body: {'confirmation': confirmation});
+  }
+
+  @override
+  Future<Map<String, dynamic>> pilotBuy(AccountSession session, {required String confirmation}) async {
+    final prepared = await _json('POST', '/v1/pilot/orders', token: session.token, body: {
+      'title': 'Order',
+      'lines': [
+        {'name': 'Cement', 'qty': 1, 'cents': 2500},
+      ],
+    });
+    return _json('POST', '/v1/pilot/orders/${prepared['id']}/buy', token: session.token, body: {'confirmation': confirmation});
   }
 }
 
@@ -1532,5 +1585,90 @@ class MemoryJerryApi implements JerryApi {
   Future<bool> setDevicePower(AccountSession session, {required bool enabled}) async {
     powerEnabled = enabled;
     return powerEnabled;
+  }
+
+  final pilotLog = <Map<String, dynamic>>[];
+  final pilotSubmissions = <String>[];
+  var pilotAuto = false;
+  var pilotLimit = 0;
+  var pilotRecording = false;
+  var _pilotJob = 0;
+
+  @override
+  Future<Map<String, dynamic>> pilotState(AccountSession session) async {
+    return {
+      'auto_apply': pilotAuto,
+      'browser_automation': false,
+      'spend_limit_cents': pilotLimit,
+      'recording_opt_in': pilotRecording,
+      'cv_saved': false,
+      'linkedin_warning':
+          "LinkedIn's terms restrict automated applying. JERRY prepares the application and opens it for you to submit. Full auto-submit stays off until you turn it on.",
+      'recording_note': "A call is not recorded unless you opt in and the other person agrees.",
+      'items': <Map<String, dynamic>>[],
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> pilotAct(
+    AccountSession session, {
+    required String method,
+    required String path,
+    Map<String, dynamic> body = const {},
+  }) async {
+    pilotLog.add({'method': method, 'path': path, 'body': body});
+    final confirmation = body['confirmation']?.toString() ?? '';
+    if (path == '/v1/pilot/auto-apply' && body['enabled'] == true && confirmation != 'AUTO') {
+      throw ApiException("LinkedIn's terms restrict automated applying. Type AUTO to turn auto-submit on. Nothing was changed.");
+    }
+    if (path == '/v1/pilot/auto-apply') {
+      pilotAuto = body['enabled'] == true;
+      return {'auto_apply': pilotAuto};
+    }
+    if (path == '/v1/pilot/recording' && body['enabled'] == true && confirmation != 'RECORD') {
+      throw ApiException('Type RECORD to allow it. Nothing was changed.');
+    }
+    if (path == '/v1/pilot/recording') {
+      pilotRecording = body['enabled'] == true;
+      return {'recording_opt_in': pilotRecording};
+    }
+    if (path == '/v1/pilot/limit') {
+      pilotLimit = (body['cents'] as num?)?.toInt() ?? 0;
+      return {'spend_limit_cents': pilotLimit};
+    }
+    if (path == '/v1/pilot/jobs/search') {
+      _pilotJob += 1;
+      return {
+        'jobs': [
+          {'id': 'job-$_pilotJob', 'title': 'Planner', 'payload': {'source': 'linkedin'}},
+        ],
+      };
+    }
+    return {'ok': true, 'status': 'draft', 'id': 'item-$_pilotJob'};
+  }
+
+  @override
+  Future<Map<String, dynamic>> pilotApply(AccountSession session, {required String confirmation, String cv = ''}) async {
+    pilotLog.add({'path': '/v1/pilot/applications/apply', 'confirmation': confirmation, 'cv': cv});
+    if (confirmation != 'APPLY') {
+      throw ApiException('Type APPLY to send this application. Nothing was sent.');
+    }
+    if (!pilotAuto) {
+      return {'status': 'ready_to_open', 'submitted': false};
+    }
+    pilotSubmissions.add('application');
+    return {'status': 'submitted', 'submitted': true};
+  }
+
+  @override
+  Future<Map<String, dynamic>> pilotBuy(AccountSession session, {required String confirmation}) async {
+    pilotLog.add({'path': '/v1/pilot/orders/buy', 'confirmation': confirmation});
+    if (confirmation != 'BUY') {
+      throw ApiException('Type BUY to place this order. Nothing was bought.');
+    }
+    if (2500 > pilotLimit) {
+      throw ApiException('That total is over the spending limit. Nothing was bought.');
+    }
+    return {'status': 'purchased'};
   }
 }

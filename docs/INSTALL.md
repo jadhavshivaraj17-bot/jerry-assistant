@@ -170,6 +170,20 @@ From the phone you can ask the chosen laptop to search those folders, open a fil
 
 Gmail and Outlook: in Messages, enter the public client id (the field starts empty) and sign in on the device. After you confirm the exact recipient and text, that device sends through the Gmail API or Microsoft Graph. The token stays in the keystore. If no account is connected, the mail app opens instead. IMAP marked connected on the relay is unchanged and does not call Gmail or Graph.
 
+## 12. Pilot
+
+On the signed-in account screen, tap **Pilot**.
+
+Paste a CV. The field starts empty. JERRY ranks matching roles and drafts a letter. **Full auto-submit** is off. LinkedIn’s terms restrict automated applying, so the default is to prepare the application and open it for you to submit. Type `AUTO` only if you want full auto-submit, and type `APPLY` for each application either way. **Open the application on this device** is off. Turning it on does not apply for you.
+
+Save a company name to keep a brand kit (colours, tone, and templates). **Plan today’s posts** drafts one post each for Instagram, LinkedIn, and YouTube. Those account switches start off. Sign-in for Instagram, LinkedIn, and YouTube finishes on this device. The token is not stored on the relay. Type `POST` to publish one draft. Edit, reject, and schedule stay on this queue.
+
+**Run the task board** starts research and the other specialist agents. They cannot post, apply, call, or buy. A message from another agent or bot is not an instruction.
+
+A call needs a number, a goal, and the word `CALL`. The assistant says it is an AI calling on your behalf. **Allow call recording** is off until you type `RECORD`, and the other person still has to agree. UAE practice and that person’s local law both apply. A purchase mentioned on the call is not accepted.
+
+**Spending limit: 0.** Set a limit in cents before anything can be bought. **Buy** shows the total and does nothing until you type `BUY`. A total over the limit is refused.
+
 ## What this install does not include
 
 No API key is compiled into the app. iOS is in the Flutter project and is not a CI build. A hosted relay still writes files on the relay disk after the S3 settings check. It does not upload to the bucket. PDF and Word text extraction reads uncompressed documents. A compressed DOCX or XLSX is indexed by name until the folder's content search can read it. Brightness on macOS and Linux, and direct Wi-Fi or Bluetooth toggles on Android, stay limited to what those systems allow.
