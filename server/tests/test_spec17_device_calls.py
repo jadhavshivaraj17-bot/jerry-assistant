@@ -11,11 +11,15 @@ from app.services.studio import (
     background_removal_request,
     catalog,
     choose_video_plugin,
+    choose_provider,
     gemini_attempt_order,
     gemini_should_retry,
     image_request,
     model_default,
+    openrouter_attempt_order,
+    openrouter_should_retry,
     parse_gemini_model_list,
+    parse_openrouter_model_list,
     provider_request,
     search_request,
     video_job_request,
@@ -160,3 +164,35 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
         }
     )
     assert listed == ["gemini-3.8-flash"]
+    assert model_default("openrouter") == "nvidia/nemotron-3-super-120b-a12b:free"
+    assert openrouter_attempt_order("google/gemma-4-31b-it:free")[1] == "nvidia/nemotron-3-super-120b-a12b:free"
+    assert openrouter_should_retry(429, "upstream rate limit")
+    assert openrouter_should_retry(403, "agentic harness only")
+    assert openrouter_should_retry(200, '{"choices":[{"message":{"content":""}}]}')
+    assert openrouter_should_retry(200, '{"choices":[{"message":{"content":"pong"}}]}') is False
+    assert openrouter_should_retry(401, "bad key") is False
+    listed_free = parse_openrouter_model_list(
+        {"data": [{"id": "nvidia/nemotron-3-super-120b-a12b:free"}, {"id": "openai/gpt-4o"}]}
+    )
+    assert listed_free == ["nvidia/nemotron-3-super-120b-a12b:free"]
+    chosen = choose_provider(
+        "chat",
+        [
+            {"id": "openai", "has_key": True, "model": "gpt-4o-mini", "base_url": "https://api.openai.com/v1"},
+            {"id": "openrouter", "has_key": True, "model": "", "base_url": ""},
+            {"id": "gemini", "has_key": True, "model": "gemini-3.8-flash", "base_url": "https://generativelanguage.googleapis.com"},
+        ],
+    )
+    assert chosen["id"] == "gemini"
+    nxt = choose_provider(
+        "chat",
+        [
+            {"id": "openai", "has_key": True, "model": "gpt-4o-mini", "base_url": "https://api.openai.com/v1"},
+            {"id": "openrouter", "has_key": True, "model": "", "base_url": ""},
+            {"id": "gemini", "has_key": True, "model": "gemini-3.8-flash", "base_url": "https://generativelanguage.googleapis.com"},
+        ],
+        failed={"gemini"},
+    )
+    assert nxt["id"] == "openrouter"
+    assert nxt["model"] == "nvidia/nemotron-3-super-120b-a12b:free"
+    assert nxt["base_url"] == "https://openrouter.ai/api/v1"

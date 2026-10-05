@@ -35,8 +35,10 @@ class _StudioScreenState extends State<StudioScreen> {
   String? _error;
   List<int>? _lastVideo;
   var _geminiModels = const <String>[];
+  var _openRouterModels = const <String>[];
+  var _openRouterFree = false;
 
-  static const _chat = ['openai', 'gemini', 'anthropic', 'kimi', 'compatible'];
+  static const _chat = ['gemini', 'openrouter', 'openai', 'anthropic', 'kimi', 'compatible'];
   static const _video = ['runway', 'veo', 'sora'];
 
   @override
@@ -160,6 +162,55 @@ class _StudioScreenState extends State<StudioScreen> {
     }
   }
 
+  Future<void> _setOpenRouterFree(bool value) async {
+    if (!value) {
+      setState(() {
+        _openRouterFree = false;
+        _openRouterModels = const [];
+      });
+      return;
+    }
+    final key = _keys['openrouter']?.text.trim() ?? '';
+    if (key.isEmpty) {
+      setState(() {
+        _openRouterFree = false;
+        _error = 'Add the OpenRouter key first. Nothing was loaded.';
+      });
+      return;
+    }
+    final typed = _urls['openrouter']?.text.trim() ?? '';
+    final transport = widget.transport ?? PackageHttpTransport();
+    try {
+      final reply = await transport.send(openRouterModelsCall(baseUrl: typed, apiKey: key));
+      if (reply.status < 200 || reply.status >= 300) {
+        if (mounted) {
+          setState(() {
+            _openRouterFree = false;
+            _error = 'OpenRouter did not list models.';
+          });
+        }
+        return;
+      }
+      final names = parseOpenRouterModels(reply.body);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _openRouterFree = true;
+        _openRouterModels = names;
+        _error = null;
+        _status = names.isEmpty ? 'That key has no free models.' : 'Pick a free OpenRouter model.';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _openRouterFree = false;
+          _error = 'OpenRouter did not list models.';
+        });
+      }
+    }
+  }
+
   Future<void> _saveVault() async {
     await widget.vault?.write(ProviderVault(providers: _configured, search: _searchConfigs, videoOrder: _order));
     if (mounted) {
@@ -240,7 +291,7 @@ class _StudioScreenState extends State<StudioScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Add your own key for each provider you want. Nothing is selected until you turn one on and fill in every field. The key stays on this device.',
+                    'Add your own key for each provider you want. Nothing is selected until you turn one on. A suggested order is Gemini, then OpenRouter, then a paid provider. The key stays on this device.',
                     style: text.bodyMedium,
                   ),
                   for (final id in _chat) _provider(id),
@@ -405,7 +456,7 @@ class _StudioScreenState extends State<StudioScreen> {
         TextField(
           key: Key('provider-url-$id'),
           controller: _urls[id],
-          decoration: const InputDecoration(labelText: 'Base URL', hintText: 'https://', border: OutlineInputBorder()),
+          decoration: InputDecoration(labelText: 'Base URL', hintText: providerBaseDefaults[id] ?? 'https://', border: const OutlineInputBorder()),
         ),
         const SizedBox(height: 8),
         TextField(
@@ -425,6 +476,25 @@ class _StudioScreenState extends State<StudioScreen> {
               child: TextButton(
                 key: Key('gemini-choice-$name'),
                 onPressed: () => setState(() => _models['gemini']?.text = name),
+                child: Text(name),
+              ),
+            ),
+        ],
+        if (id == 'openrouter') ...[
+          SwitchListTile(
+            key: const Key('openrouter-free'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Free models only'),
+            subtitle: const Text('Off. Loads models whose id ends in :free.'),
+            value: _openRouterFree,
+            onChanged: (value) => _setOpenRouterFree(value),
+          ),
+          for (final name in _openRouterModels)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: Key('openrouter-choice-$name'),
+                onPressed: () => setState(() => _models['openrouter']?.text = name),
                 child: Text(name),
               ),
             ),

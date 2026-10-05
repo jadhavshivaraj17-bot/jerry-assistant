@@ -4,15 +4,16 @@
   "providers": [
     {"id": "openai", "label": "OpenAI", "wire": "openai", "tasks": ["chat", "reasoning", "documents", "vision", "image", "video"], "hint_base_url": "https://api.openai.com/v1"},
     {"id": "gemini", "label": "Google Gemini", "wire": "gemini", "tasks": ["chat", "reasoning", "documents", "vision", "image"], "hint_base_url": "https://generativelanguage.googleapis.com"},
+    {"id": "openrouter", "label": "OpenRouter", "wire": "openai", "tasks": ["chat", "reasoning", "documents", "vision"], "hint_base_url": "https://openrouter.ai/api/v1"},
     {"id": "anthropic", "label": "Anthropic Claude", "wire": "anthropic", "tasks": ["chat", "reasoning", "documents", "vision"], "hint_base_url": "https://api.anthropic.com"},
     {"id": "kimi", "label": "Moonshot Kimi", "wire": "openai", "tasks": ["chat", "reasoning", "documents"], "hint_base_url": "https://api.moonshot.ai/v1"},
     {"id": "compatible", "label": "OpenAI-compatible", "wire": "openai", "tasks": ["chat", "reasoning", "documents", "vision", "image", "video"], "hint_base_url": ""}
   ],
   "preference": {
-    "chat": ["openai", "gemini", "anthropic", "kimi", "compatible"],
-    "reasoning": ["anthropic", "openai", "gemini", "kimi", "compatible"],
-    "documents": ["anthropic", "gemini", "openai", "kimi", "compatible"],
-    "vision": ["gemini", "openai", "anthropic", "compatible"],
+    "chat": ["gemini", "openrouter", "openai", "anthropic", "kimi", "compatible"],
+    "reasoning": ["gemini", "openrouter", "anthropic", "openai", "kimi", "compatible"],
+    "documents": ["gemini", "openrouter", "anthropic", "openai", "kimi", "compatible"],
+    "vision": ["gemini", "openrouter", "openai", "anthropic", "compatible"],
     "image": ["openai", "gemini", "compatible"],
     "video": ["openai", "compatible"]
   },
@@ -26,9 +27,16 @@
     "openai": "gpt-4o-mini",
     "gemini": "gemini-3.8-flash",
     "anthropic": "claude-haiku-4-5",
-    "kimi": "kimi-k3"
+    "kimi": "kimi-k3",
+    "openrouter": "nvidia/nemotron-3-super-120b-a12b:free"
   },
   "gemini_models": ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"],
+  "openrouter_models": [
+    "nvidia/nemotron-3-super-120b-a12b:free",
+    "google/gemma-4-31b-it:free",
+    "thinkingmachines/inkling:free",
+    "apodex/apodex-1.1-mini:free"
+  ],
   "estimates": {
     "deep_research": {"usd": "0.50", "label": "Deep research"},
     "video": {"usd": "2.00", "label": "Short video"}

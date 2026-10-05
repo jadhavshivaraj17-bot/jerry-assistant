@@ -227,6 +227,87 @@ void main() {
     await tester.pump();
     expect(tester.widget<TextField>(find.byKey(const Key('provider-model-gemini'))).controller!.text, 'gemini-3.8-flash');
   });
+
+  test('OpenRouter retries a rate limit, a refusal, and an empty reply', () async {
+    const gemini = ProviderConfig(id: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', model: 'gemini-3.8-flash', apiKey: 'gem', enabled: true);
+    const openrouter = ProviderConfig(id: 'openrouter', baseUrl: '', model: '', apiKey: 'or-key', enabled: true);
+    const openai = ProviderConfig(id: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-o', enabled: true);
+    expect(chooseProvider('chat', const [openai, openrouter, gemini])?.id, 'gemini');
+    expect(chooseProvider('chat', const [openai, openrouter, gemini], failed: {'gemini'})?.id, 'openrouter');
+    expect(openrouter.public['base_url'], 'https://openrouter.ai/api/v1');
+    expect(openrouter.public['model'], 'nvidia/nemotron-3-super-120b-a12b:free');
+    expect(openrouter.public.containsKey('api_key'), isFalse);
+
+    final transport = ScriptedTransport([
+      const LiveReply(status: 429, body: '{"error":"upstream rate limit"}'),
+      const LiveReply(status: 403, body: '{"error":"agentic harness only"}'),
+      const LiveReply(status: 200, body: '{"choices":[{"message":{"content":""}}]}'),
+      const LiveReply(status: 200, body: '{"choices":[{"message":{"content":"pong"}}]}'),
+    ]);
+    const started = ProviderConfig(
+      id: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      model: 'google/gemma-4-31b-it:free',
+      apiKey: 'or-key',
+      enabled: true,
+    );
+    final answer = await completeWithFallback(
+      task: 'chat',
+      providers: const [started],
+      messages: const [
+        {'role': 'user', 'content': 'Reply with pong'},
+      ],
+      transport: transport,
+      stream: false,
+    );
+    expect(answer.providerId, 'openrouter');
+    expect(answer.text, 'pong');
+    expect(transport.calls.length, 4);
+    expect(jsonDecode(transport.calls[0].body!)['model'], 'google/gemma-4-31b-it:free');
+    expect(jsonDecode(transport.calls[1].body!)['model'], 'nvidia/nemotron-3-super-120b-a12b:free');
+    expect(jsonDecode(transport.calls[2].body!)['model'], 'thinkingmachines/inkling:free');
+    expect(jsonDecode(transport.calls[3].body!)['model'], 'apodex/apodex-1.1-mini:free');
+    expect(jsonDecode(transport.calls.last.body!)['max_tokens'], 1024);
+    expect(transport.calls.first.headers['Authorization'], 'Bearer or-key');
+    expect(transport.calls.first.headers['HTTP-Referer'], 'JERRY');
+    expect(transport.calls.first.headers['X-Title'], 'JERRY');
+    expect(transport.calls.first.url, 'https://openrouter.ai/api/v1/chat/completions');
+    expect(transport.calls.first.body, isNot(contains('or-key')));
+
+    final names = parseOpenRouterModels('{"data":[{"id":"nvidia/nemotron-3-super-120b-a12b:free"},{"id":"openai/gpt-4o"}]}');
+    expect(names, ['nvidia/nemotron-3-super-120b-a12b:free']);
+  });
+
+  testWidgets('free models only lists OpenRouter ids ending in :free', (tester) async {
+    final transport = ScriptedTransport([
+      const LiveReply(status: 200, body: '{"data":[{"id":"nvidia/nemotron-3-super-120b-a12b:free"},{"id":"openai/gpt-4o"}]}'),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StudioScreen(
+          api: MemoryJerryApi(),
+          session: const AccountSession(token: 'token', userId: 'user', email: 'ada@example.com'),
+          transport: transport,
+        ),
+      ),
+    );
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('provider-openrouter'))).value, isFalse);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('openrouter-free'))).value, isFalse);
+    expect(tester.widget<TextField>(find.byKey(const Key('provider-model-openrouter'))).controller!.text, isEmpty);
+    await tester.enterText(find.byKey(const Key('provider-key-openrouter')), 'or-key');
+    await tester.ensureVisible(find.byKey(const Key('openrouter-free')));
+    await tester.tap(find.byKey(const Key('openrouter-free')));
+    await tester.pumpAndSettle();
+    expect(transport.calls.single.method, 'GET');
+    expect(transport.calls.single.url, 'https://openrouter.ai/api/v1/models');
+    expect(transport.calls.single.headers['Authorization'], 'Bearer or-key');
+    expect(transport.calls.single.body, isNull);
+    expect(find.text('openai/gpt-4o'), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('openrouter-choice-nvidia/nemotron-3-super-120b-a12b:free')));
+    await tester.tap(find.byKey(const Key('openrouter-choice-nvidia/nemotron-3-super-120b-a12b:free')));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byKey(const Key('provider-model-openrouter'))).controller!.text, 'nvidia/nemotron-3-super-120b-a12b:free');
+  });
 }
 
 class _PlanApi extends MemoryJerryApi {

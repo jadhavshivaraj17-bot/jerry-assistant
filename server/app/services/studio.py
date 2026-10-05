@@ -106,7 +106,9 @@ def choose_provider(task: str, configured: list[dict], failed: set[str] | None =
         tasks = list(item.get("tasks") or spec["tasks"])
         if task not in tasks:
             continue
-        ready.append({**spec, "model": str(item.get("model") or ""), "base_url": str(item.get("base_url") or ""), "tasks": tasks})
+        model = str(item.get("model") or "").strip() or model_default(provider_id)
+        base_url = str(item.get("base_url") or "").strip() or str(spec.get("hint_base_url") or "")
+        ready.append({**spec, "model": model, "base_url": base_url, "tasks": tasks})
     order = list(raw["preference"].get(task) or [])
     by_id = {row["id"]: row for row in ready}
     for provider_id in order:
@@ -137,6 +139,68 @@ def choose_video_plugin(configured: list[dict], failed: set[str] | None = None, 
 def model_default(provider_id: str) -> str:
     defaults = load_json("config/providers.json").get("model_defaults") or {}
     return str(defaults.get(provider_id) or "")
+
+
+def openrouter_models() -> list[str]:
+    return [str(name) for name in load_json("config/providers.json").get("openrouter_models") or []]
+
+
+def openrouter_content_empty(body: str) -> bool:
+    text = (body or "").strip()
+    if not text:
+        return True
+    if not text.startswith("{"):
+        return '"content"' not in text or '"content": ""' in text or '"content":""' in text
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return True
+    choices = payload.get("choices") or []
+    if not choices or not isinstance(choices[0], dict):
+        return True
+    message = choices[0].get("message") or {}
+    content = message.get("content")
+    if content is None:
+        return True
+    if isinstance(content, str):
+        return not content.strip()
+    if isinstance(content, list):
+        joined = "".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
+        return not joined.strip()
+    return False
+
+
+def openrouter_should_retry(status: int, body: str) -> bool:
+    if status in {429, 403}:
+        return True
+    if 200 <= status < 300 and openrouter_content_empty(body):
+        return True
+    return False
+
+
+def openrouter_attempt_order(chosen: str) -> list[str]:
+    order: list[str] = []
+    cleaned = (chosen or "").strip()
+    if cleaned:
+        order.append(cleaned)
+    for name in openrouter_models():
+        if name not in order:
+            order.append(name)
+    if not order:
+        order.append(model_default("openrouter"))
+    return order
+
+
+def parse_openrouter_model_list(payload: dict, *, free_only: bool = True) -> list[str]:
+    found = []
+    for row in payload.get("data") or []:
+        name = str(row.get("id") or "")
+        if not name:
+            continue
+        if free_only and not name.endswith(":free"):
+            continue
+        found.append(name)
+    return found
 
 
 def gemini_models() -> list[str]:

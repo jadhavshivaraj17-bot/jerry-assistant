@@ -1,10 +1,12 @@
+import 'dart:convert';
+
 /// Picks a configured provider. Nothing is selected until the person adds a key.
 
 const taskPreference = {
-  'chat': ['openai', 'gemini', 'anthropic', 'kimi', 'compatible'],
-  'reasoning': ['anthropic', 'openai', 'gemini', 'kimi', 'compatible'],
-  'documents': ['anthropic', 'gemini', 'openai', 'kimi', 'compatible'],
-  'vision': ['gemini', 'openai', 'anthropic', 'compatible'],
+  'chat': ['gemini', 'openrouter', 'openai', 'anthropic', 'kimi', 'compatible'],
+  'reasoning': ['gemini', 'openrouter', 'anthropic', 'openai', 'kimi', 'compatible'],
+  'documents': ['gemini', 'openrouter', 'anthropic', 'openai', 'kimi', 'compatible'],
+  'vision': ['gemini', 'openrouter', 'openai', 'anthropic', 'compatible'],
   'image': ['openai', 'gemini', 'compatible'],
   'video': ['openai', 'compatible'],
 };
@@ -17,7 +19,84 @@ const modelDefaults = {
   'gemini': 'gemini-3.8-flash',
   'anthropic': 'claude-haiku-4-5',
   'kimi': 'kimi-k3',
+  'openrouter': 'nvidia/nemotron-3-super-120b-a12b:free',
 };
+
+const providerBaseDefaults = {
+  'openai': 'https://api.openai.com/v1',
+  'gemini': 'https://generativelanguage.googleapis.com',
+  'openrouter': 'https://openrouter.ai/api/v1',
+  'anthropic': 'https://api.anthropic.com',
+  'kimi': 'https://api.moonshot.ai/v1',
+};
+
+const openRouterFallbackModels = [
+  'nvidia/nemotron-3-super-120b-a12b:free',
+  'google/gemma-4-31b-it:free',
+  'thinkingmachines/inkling:free',
+  'apodex/apodex-1.1-mini:free',
+];
+
+List<String> openRouterAttemptOrder(String chosen) {
+  final order = <String>[];
+  final trimmed = chosen.trim();
+  if (trimmed.isNotEmpty) {
+    order.add(trimmed);
+  }
+  for (final name in openRouterFallbackModels) {
+    if (!order.contains(name)) {
+      order.add(name);
+    }
+  }
+  if (order.isEmpty) {
+    order.add(modelDefaults['openrouter']!);
+  }
+  return order;
+}
+
+bool openRouterContentEmpty(String body) {
+  final trimmed = body.trim();
+  if (trimmed.isEmpty) {
+    return true;
+  }
+  if (!trimmed.startsWith('{')) {
+    return !RegExp(r'"content"\s*:\s*"[^"\s][^"]*"').hasMatch(trimmed);
+  }
+  final decoded = jsonDecode(trimmed);
+  if (decoded is! Map) {
+    return true;
+  }
+  final choices = decoded['choices'];
+  if (choices is! List || choices.isEmpty || choices.first is! Map) {
+    return true;
+  }
+  final message = (choices.first as Map)['message'];
+  if (message is! Map) {
+    return true;
+  }
+  final content = message['content'];
+  if (content == null) {
+    return true;
+  }
+  if (content is String) {
+    return content.trim().isEmpty;
+  }
+  if (content is List) {
+    final text = content.map((part) => part is Map ? (part['text']?.toString() ?? '') : '').join();
+    return text.trim().isEmpty;
+  }
+  return false;
+}
+
+bool openRouterRetry(int status, String body) {
+  if (status == 429 || status == 403) {
+    return true;
+  }
+  if (status >= 200 && status < 300 && openRouterContentEmpty(body)) {
+    return true;
+  }
+  return false;
+}
 
 /// Tried in order when Gemini says a model is gone or the one that was asked is at high demand.
 const geminiFallbackModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
@@ -53,6 +132,7 @@ bool geminiModelRetry(int status, String body) {
 const providerTasks = {
   'openai': ['chat', 'reasoning', 'documents', 'vision', 'image', 'video'],
   'gemini': ['chat', 'reasoning', 'documents', 'vision', 'image'],
+  'openrouter': ['chat', 'reasoning', 'documents', 'vision'],
   'anthropic': ['chat', 'reasoning', 'documents', 'vision'],
   'kimi': ['chat', 'reasoning', 'documents'],
   'compatible': ['chat', 'reasoning', 'documents', 'vision', 'image', 'video'],
@@ -61,6 +141,7 @@ const providerTasks = {
 const providerLabels = {
   'openai': 'OpenAI',
   'gemini': 'Google Gemini',
+  'openrouter': 'OpenRouter',
   'anthropic': 'Anthropic Claude',
   'kimi': 'Moonshot Kimi',
   'compatible': 'OpenAI-compatible',
@@ -85,13 +166,20 @@ class ProviderConfig {
   final String apiKey;
   final bool enabled;
 
-  bool get hasKey => enabled && apiKey.isNotEmpty && model.trim().isNotEmpty && baseUrl.trim().isNotEmpty;
+  bool get hasKey {
+    if (!enabled || apiKey.isEmpty) {
+      return false;
+    }
+    final modelReady = model.trim().isNotEmpty || (modelDefaults[id] ?? '').isNotEmpty;
+    final urlReady = baseUrl.trim().isNotEmpty || (providerBaseDefaults[id] ?? '').isNotEmpty;
+    return modelReady && urlReady;
+  }
 
   Map<String, dynamic> get public {
     return {
       'id': id,
-      'model': model.trim(),
-      'base_url': baseUrl.trim(),
+      'model': model.trim().isNotEmpty ? model.trim() : (modelDefaults[id] ?? ''),
+      'base_url': baseUrl.trim().isNotEmpty ? baseUrl.trim() : (providerBaseDefaults[id] ?? ''),
       'has_key': hasKey,
       'tasks': providerTasks[id] ?? const <String>[],
     };

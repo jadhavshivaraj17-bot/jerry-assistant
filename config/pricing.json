@@ -5,13 +5,15 @@
     "openai": "gpt-4o-mini",
     "gemini": "gemini-3.8-flash",
     "anthropic": "claude-haiku-4-5",
-    "kimi": "kimi-k3"
+    "kimi": "kimi-k3",
+    "openrouter": "nvidia/nemotron-3-super-120b-a12b:free"
   },
   "chat": {
     "openai": "0.01",
     "gemini": "0.01",
     "anthropic": "0.02",
     "kimi": "0.01",
+    "openrouter": "0.00",
     "compatible": "0.01"
   },
   "image": {

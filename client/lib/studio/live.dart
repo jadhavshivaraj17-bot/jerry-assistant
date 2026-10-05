@@ -133,7 +133,7 @@ class SearchConfig {
 }
 
 const pricing = {
-  'chat': {'openai': '0.01', 'gemini': '0.01', 'anthropic': '0.02', 'kimi': '0.01', 'compatible': '0.01'},
+  'chat': {'openai': '0.01', 'gemini': '0.01', 'openrouter': '0.00', 'anthropic': '0.02', 'kimi': '0.01', 'compatible': '0.01'},
   'image': {'openai': '0.04', 'gemini': '0.04', 'runway': '0.05', 'higgsfield': '0.05', 'compatible': '0.04'},
   'video': {'runway': '2.00', 'veo': '2.00', 'sora': '2.00'},
   'deep_research': '0.50',
@@ -289,6 +289,14 @@ String wireFor(String id) {
   return 'openai';
 }
 
+String resolvedBase(ProviderConfig provider) {
+  final typed = provider.baseUrl.trim();
+  if (typed.isNotEmpty) {
+    return typed.endsWith('/') ? typed.substring(0, typed.length - 1) : typed;
+  }
+  return providerBaseDefaults[provider.id] ?? '';
+}
+
 String resolvedModel(ProviderConfig provider, [String? override]) {
   final chosen = (override ?? provider.model).trim();
   if (chosen.isNotEmpty) {
@@ -307,8 +315,12 @@ LiveCall chatCall({
 }) {
   final wire = wireFor(provider.id);
   final modelName = resolvedModel(provider, model);
-  final root = provider.baseUrl.endsWith('/') ? provider.baseUrl.substring(0, provider.baseUrl.length - 1) : provider.baseUrl;
+  final root = resolvedBase(provider);
   final headers = <String, String>{'Content-Type': 'application/json'};
+  if (provider.id == 'openrouter') {
+    headers['HTTP-Referer'] = 'JERRY';
+    headers['X-Title'] = 'JERRY';
+  }
   late String url;
   late Map<String, dynamic> body;
   if (wire == 'anthropic') {
@@ -362,11 +374,12 @@ LiveCall chatCall({
         ],
     };
   } else {
-    url = '$root/v1/chat/completions';
+    url = provider.id == 'openrouter' ? '$root/chat/completions' : '$root/v1/chat/completions';
     headers['Authorization'] = 'Bearer ${provider.apiKey}';
     body = {
       'model': modelName,
       'stream': stream,
+      if (provider.id == 'openrouter') 'max_tokens': 1024,
       'messages': [
         for (final message in messages) {'role': message['role'] ?? 'user', 'content': _openaiContent(message, imageBase64)},
       ],
@@ -615,6 +628,20 @@ Future<LiveReply> _sendChat(
   String? imageBase64,
   bool stream = true,
 }) async {
+  if (chosen.id == 'openrouter') {
+    LiveReply? last;
+    for (final model in openRouterAttemptOrder(chosen.model)) {
+      final reply = await transport.send(chatCall(provider: chosen, messages: messages, tools: tools, imageBase64: imageBase64, stream: stream, model: model));
+      last = reply;
+      if (reply.status >= 200 && reply.status < 300 && !openRouterContentEmpty(reply.body)) {
+        return reply;
+      }
+      if (!openRouterRetry(reply.status, reply.body)) {
+        return reply;
+      }
+    }
+    return last ?? const LiveReply(status: 599, body: '');
+  }
   if (chosen.id != 'gemini') {
     return transport.send(chatCall(provider: chosen, messages: messages, tools: tools, imageBase64: imageBase64, stream: stream));
   }
@@ -640,6 +667,41 @@ LiveCall geminiModelsCall({required String baseUrl, required String apiKey}) {
     url: '$host/v1beta/models?key=${Uri.encodeQueryComponent(apiKey)}',
     headers: const {'Accept': 'application/json'},
   );
+}
+
+LiveCall openRouterModelsCall({required String baseUrl, required String apiKey}) {
+  final root = baseUrl.trim().isEmpty ? providerBaseDefaults['openrouter']! : (baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl.trim());
+  return LiveCall(
+    method: 'GET',
+    url: '$root/models',
+    headers: {'Authorization': 'Bearer $apiKey', 'Accept': 'application/json', 'HTTP-Referer': 'JERRY', 'X-Title': 'JERRY'},
+  );
+}
+
+List<String> parseOpenRouterModels(String body, {bool freeOnly = true}) {
+  final decoded = body.trim().isEmpty ? null : jsonDecode(body);
+  if (decoded is! Map) {
+    return const [];
+  }
+  final data = decoded['data'];
+  if (data is! List) {
+    return const [];
+  }
+  final names = <String>[];
+  for (final row in data) {
+    if (row is! Map) {
+      continue;
+    }
+    final id = row['id']?.toString() ?? '';
+    if (id.isEmpty) {
+      continue;
+    }
+    if (freeOnly && !id.endsWith(':free')) {
+      continue;
+    }
+    names.add(id);
+  }
+  return names;
 }
 
 List<String> parseGeminiModels(String body) {
