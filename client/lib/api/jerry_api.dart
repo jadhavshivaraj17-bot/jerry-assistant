@@ -175,6 +175,7 @@ abstract class JerryApi {
     required String text,
     Map<String, String>? model,
     String? targetDeviceId,
+    String? timezone,
   });
 
   Future<PreparedChat> prepareChat(AccountSession session, {required String text});
@@ -186,6 +187,35 @@ abstract class JerryApi {
   });
 
   Future<ChatReply> finishChat(AccountSession session, {required String text, List<Map<String, dynamic>> tools = const []});
+
+  Future<List<Map<String, dynamic>>> listSchedule(AccountSession session);
+
+  Future<Map<String, dynamic>> createSchedule(
+    AccountSession session, {
+    required String kind,
+    required String title,
+    required String when,
+    required String timezone,
+  });
+
+  Future<Map<String, dynamic>> updateSchedule(
+    AccountSession session,
+    String id, {
+    String? title,
+    String? when,
+    String? timezone,
+  });
+
+  Future<void> deleteSchedule(AccountSession session, String id);
+
+  Future<String> scheduleBriefing(AccountSession session, {required String timezone});
+
+  Future<Map<String, dynamic>> addCalendarEvent(
+    AccountSession session, {
+    required String title,
+    required String when,
+    required String timezone,
+  });
 }
 
 class PreparedChat {
@@ -399,11 +429,13 @@ class HttpJerryApi implements JerryApi {
     required String text,
     Map<String, String>? model,
     String? targetDeviceId,
+    String? timezone,
   }) async {
     final json = await _json('POST', '/v1/chat', token: session.token, body: {
       'text': text,
       'channel': 'user_text',
       'target_device_id': ?targetDeviceId,
+      'timezone': ?timezone,
       'model': ?model,
     });
     final tools = (json['tools'] as List?) ?? const [];
@@ -475,6 +507,8 @@ class HttpJerryApi implements JerryApi {
       response = await switch (method) {
         'POST' => _client.post(uri, headers: headers, body: encoded),
         'GET' => _client.get(uri, headers: headers),
+        'PUT' => _client.put(uri, headers: headers, body: encoded),
+        'DELETE' => _client.delete(uri, headers: headers),
         _ => throw ApiException('Unsupported method.'),
       };
     } catch (error) {
@@ -491,6 +525,69 @@ class HttpJerryApi implements JerryApi {
       throw ApiException((decoded['message'] as String?) ?? 'The service rejected that request.');
     }
     return decoded;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> listSchedule(AccountSession session) async {
+    final json = await _json('GET', '/v1/schedule/items', token: session.token);
+    final items = (json['items'] as List?) ?? const [];
+    return [for (final item in items) if (item is Map<String, dynamic>) item else Map<String, dynamic>.from(item as Map)];
+  }
+
+  @override
+  Future<Map<String, dynamic>> createSchedule(
+    AccountSession session, {
+    required String kind,
+    required String title,
+    required String when,
+    required String timezone,
+  }) {
+    return _json('POST', '/v1/schedule/items', token: session.token, body: {
+      'kind': kind,
+      'title': title,
+      'when': when,
+      'timezone': timezone,
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> updateSchedule(
+    AccountSession session,
+    String id, {
+    String? title,
+    String? when,
+    String? timezone,
+  }) {
+    return _json('PUT', '/v1/schedule/items/$id', token: session.token, body: {
+      'title': ?title,
+      'when': ?when,
+      'timezone': ?timezone,
+    });
+  }
+
+  @override
+  Future<void> deleteSchedule(AccountSession session, String id) async {
+    await _json('DELETE', '/v1/schedule/items/$id', token: session.token);
+  }
+
+  @override
+  Future<String> scheduleBriefing(AccountSession session, {required String timezone}) async {
+    final json = await _json('POST', '/v1/schedule/briefing', token: session.token, body: {'timezone': timezone});
+    return (json['speech'] as String?) ?? '';
+  }
+
+  @override
+  Future<Map<String, dynamic>> addCalendarEvent(
+    AccountSession session, {
+    required String title,
+    required String when,
+    required String timezone,
+  }) {
+    return _json('POST', '/v1/schedule/calendar', token: session.token, body: {
+      'title': title,
+      'when': when,
+      'timezone': timezone,
+    });
   }
 }
 
@@ -702,6 +799,7 @@ class MemoryJerryApi implements JerryApi {
     required String text,
     Map<String, String>? model,
     String? targetDeviceId,
+    String? timezone,
   }) async {
     if (model == null) {
       return const ChatReply(
@@ -742,5 +840,87 @@ class MemoryJerryApi implements JerryApi {
     List<Map<String, dynamic>> tools = const [],
   }) async {
     return ChatReply(reply: text, modelConnected: true);
+  }
+
+  final List<Map<String, dynamic>> scheduleItems = [];
+  final List<Map<String, dynamic>> calendarEvents = [];
+  var scheduleSeq = 0;
+  String briefingSpeech = 'Good morning, Alex. You have three important things today.';
+
+  @override
+  Future<List<Map<String, dynamic>>> listSchedule(AccountSession session) async {
+    return [for (final item in scheduleItems) Map<String, dynamic>.from(item)];
+  }
+
+  @override
+  Future<Map<String, dynamic>> createSchedule(
+    AccountSession session, {
+    required String kind,
+    required String title,
+    required String when,
+    required String timezone,
+  }) async {
+    scheduleSeq += 1;
+    final item = {
+      'id': 'item-$scheduleSeq',
+      'kind': kind,
+      'title': title,
+      'when': when,
+      'due_at': '2026-10-06T02:30:00',
+      'timezone': timezone,
+      'status': 'scheduled',
+      'important': true,
+    };
+    scheduleItems.add(item);
+    return item;
+  }
+
+  @override
+  Future<Map<String, dynamic>> updateSchedule(
+    AccountSession session,
+    String id, {
+    String? title,
+    String? when,
+    String? timezone,
+  }) async {
+    final item = scheduleItems.firstWhere((row) => row['id'] == id);
+    if (title != null) {
+      item['title'] = title;
+    }
+    if (when != null) {
+      item['when'] = when;
+    }
+    if (timezone != null) {
+      item['timezone'] = timezone;
+    }
+    return item;
+  }
+
+  @override
+  Future<void> deleteSchedule(AccountSession session, String id) async {
+    scheduleItems.removeWhere((row) => row['id'] == id);
+  }
+
+  @override
+  Future<String> scheduleBriefing(AccountSession session, {required String timezone}) async {
+    return briefingSpeech;
+  }
+
+  @override
+  Future<Map<String, dynamic>> addCalendarEvent(
+    AccountSession session, {
+    required String title,
+    required String when,
+    required String timezone,
+  }) async {
+    final event = {
+      'id': 'event-${calendarEvents.length + 1}',
+      'title': title,
+      'when': when,
+      'starts_at': '2026-10-06T03:30:00',
+      'timezone': timezone,
+    };
+    calendarEvents.add(event);
+    return event;
   }
 }

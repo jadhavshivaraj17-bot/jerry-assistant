@@ -14,6 +14,7 @@ from app.api.privacy import router as privacy_router
 from app.api.identity import router as identity_router
 from app.api.onboarding import router as onboarding_router
 from app.api.relay import router as relay_router
+from app.api.schedule import router as schedule_router
 from app.api.sync import router as sync_router
 from app.api.voice import router as voice_router
 from app.db import make_engine, upgrade_database
@@ -96,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(household_router)
     app.include_router(privacy_router)
     app.include_router(chat_router)
+    app.include_router(schedule_router)
     return app
 
 

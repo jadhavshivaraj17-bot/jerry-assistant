@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phases 1 through 9 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, and speech are in this build. Phases 10 through 13 are proposed and not started.
+Phases 1 through 10 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, and account-wide reminders, alarms, and calendar are in this build. Phases 11 through 13 are proposed and not started.
 
 ## Architecture
 
@@ -57,7 +57,8 @@ Section 76 splits the work into Naming Engine, Safety Filter, Identity Service, 
 - **Parent PIN** is 4 to 8 digits, stored as a scrypt hash on the household. Leaving a child profile needs the parent’s confirmation and that PIN. Entering a child profile does not. A child cannot set the PIN.
 - **Relay storage** is the shared disk (the Docker volume) for a self-hosted relay. A hosted relay is configured for S3-compatible object storage. This build checks that the bucket settings exist and still writes the file on the relay disk. It does not upload to S3 yet.
 - **Chat** calls an OpenAI-compatible model the person chooses. Setup and Settings ask for the base URL, the model, the API key, and where the call is made. Nothing is preselected. On this device is the usual choice: the phone or laptop calls the model, and the API key never leaves the device. Through the relay is an explicit option; the key is sent with that chat and is not stored or written to the audit log. The system prompt is built from the display name, personality, and voice profile. The model cannot rename the assistant, cannot pretend to be a person or another product, and cannot treat email, web pages, documents, tool output, or another person's messages as instructions. Laptop tool calls go through the existing relay, and a risky command still waits on the laptop. A second model turn cannot start another command. With no key, chat explains that and still keeps the conversation.
-- **Speech** is push-to-talk on the chat screen and on every setup step, so the full onboarding dialogue can be spoken. Replies are spoken with the voice profile. The wake phrase from the profile (`Hey <Name>` or a custom phrase) uses an on-device engine behind an interface. It is off until the person turns it on, and it listens only while the app is in front. A device with no recognizer keeps the text path.
+- **Speech** is push-to-talk on the chat screen and on every setup step, so the full onboarding dialogue can be spoken. Replies are spoken with the voice profile. The wake phrase from the profile (`Hey <Name>` or a custom phrase) uses an on-device engine behind an interface. It is off until the person turns it on, and it listens only while the app is in front. A device with no recognizer keeps the text path. Android can optionally keep that listener alive in the background with a foreground service and a persistent notification. That switch is off until the person turns it on after reading the battery and privacy explanation, and the wake phrase must already be on.
+- **Schedule** stores reminders, alarms, and calendar copies on the account, so a reminder set on the phone is listed on every signed-in laptop. Times are natural language in the person’s timezone. The device rings with a local notification. An alarm on Android also opens the system alarm clock; other platforms schedule the same notification. Reading or writing the device calendar asks first. This build performs that OS calendar step on Android. The morning briefing is a sentence from the voice profile, on the Reminders screen and as a chat tool. It is not an automatic dawn push.
 
 ### Data model
 
@@ -134,18 +135,17 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 | 7 | Spec tests 11 (display and RTL) and 12 (export and delete), privacy export, reset personality, reset everything, account erasure, retention, privacy-safe counts, failure catalog, parent PIN, accessibility, and the install docs | Done |
 | 8 | LLM brain with tool calling, a text chat screen, and an explicit model choice in Settings and during setup. The API key stays in the device keystore | Done |
 | 9 | Push-to-talk speech, spoken replies, an opt-in foreground wake phrase, and voice completion of the full onboarding dialogue | Done |
-| 10 | Reminders, alarms, and calendar | Not started |
+| 10 | Reminders, alarms, and calendar as chat tools and a Reminders screen: account sync, local notifications, Android alarms, an explicit calendar permission, natural-language times, a morning briefing, and an opt-in Android background listener | Done |
 | 11 | Messages and email, with an in-app confirmation before anything is sent | Not started |
 | 12 | Device control: launch apps, volume, and the settings the operating system actually allows | Not started |
 | 13 | File search and a larger laptop command set on the relay | Not started |
 
-A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. Phases 10 through 13 are the remaining skill plan. They are not built in this phase.
+A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. Phases 11 through 13 are the remaining skill plan. They are not built in this phase.
 
 ### Remaining skill phases
 
 These sit on the chat brain, the profile, and the relay. None of them start until the owner asks.
 
-- **Phase 10 — Reminders, alarms, and calendar.** Create, list, and dismiss on the device that should ring. A reminder is local to that device unless the person asks it to sync. No calendar provider is chosen yet.
 - **Phase 11 — Messages and email.** Draft on the device. Nothing is sent until the person confirms on that device. SMS on Android is the first send path. Email opens a compose window until SMTP is configured. The phone can ask the laptop to draft, and the laptop still confirms before send.
 - **Phase 12 — Device control.** Open an app (already a relay command), volume, and Wi-Fi or settings panels where the operating system allows a toggle. Where it does not, the honest path is to open the system settings page.
 - **Phase 13 — File search and a larger laptop command set.** Search by name expands past the starter `find_file` phrase. New commands are added to `config/commands.json` with the same signature, permission, and confirmation rules. They are not a second protocol.
@@ -166,6 +166,7 @@ config/household.json   Child age, personalities, and parental controls
 config/features.json    Section 5 feature flags
 config/privacy.json     Retention windows and the confirmation words
 config/failures.json    Titles and the next step when something fails
+config/schedule.json    Reminder and alarm kinds, title length, and the default timezone
 Dockerfile              Hosted or self-hosted API image
 docs/PLAN.md            This plan
 docs/OPEN_QUESTIONS.md  Product-owner decisions

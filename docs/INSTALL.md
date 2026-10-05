@@ -129,4 +129,4 @@ Without those four S3 variables, a hosted relay refuses to store a file. With th
 
 ## What this install does not include
 
-The language model, speech-to-text, the wake-word spotter, reminders, messages, and device control are proposed in `docs/PLAN.md` as Phases 8 through 13. They are not in this install. No API key is compiled into the app.
+Chat, speech, the wake phrase, and reminders are in this install (Phases 8 through 10). Messages, device control, and file search are still proposed as Phases 11 through 13. No API key is compiled into the app.

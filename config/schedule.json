@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "description": "Reminders and alarms belong to the account, so a phone and a laptop show the same list. The device calendar is read or written only after an explicit permission.",
+  "kinds": ["reminder", "alarm"],
+  "default_timezone": "UTC",
+  "title_max": 120,
+  "when_max": 80
+}

@@ -225,10 +225,15 @@ abstract class SpeechSettingsStore {
   Future<bool> readWake();
 
   Future<void> writeWake(bool enabled);
+
+  Future<bool> readAlwaysListening();
+
+  Future<void> writeAlwaysListening(bool enabled);
 }
 
 class MemorySpeechSettings implements SpeechSettingsStore {
   var wake = false;
+  var alwaysListening = false;
 
   @override
   Future<bool> readWake() async => wake;
@@ -237,12 +242,21 @@ class MemorySpeechSettings implements SpeechSettingsStore {
   Future<void> writeWake(bool enabled) async {
     wake = enabled;
   }
+
+  @override
+  Future<bool> readAlwaysListening() async => alwaysListening;
+
+  @override
+  Future<void> writeAlwaysListening(bool enabled) async {
+    alwaysListening = enabled;
+  }
 }
 
 class SecureSpeechSettings implements SpeechSettingsStore {
   SecureSpeechSettings({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
 
   static const key = 'jerry.wake-enabled';
+  static const alwaysKey = 'jerry.always-listening';
   final FlutterSecureStorage _storage;
 
   @override
@@ -251,6 +265,14 @@ class SecureSpeechSettings implements SpeechSettingsStore {
   @override
   Future<void> writeWake(bool enabled) {
     return _storage.write(key: key, value: enabled ? 'on' : 'off');
+  }
+
+  @override
+  Future<bool> readAlwaysListening() async => await _storage.read(key: alwaysKey) == 'on';
+
+  @override
+  Future<void> writeAlwaysListening(bool enabled) {
+    return _storage.write(key: alwaysKey, value: enabled ? 'on' : 'off');
   }
 }
 

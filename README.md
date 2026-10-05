@@ -2,7 +2,7 @@
 
 JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
 
-Phases 1 through 9 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, device seats, privacy, text chat, and speech. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Resetting everything keeps the assistant id. Deleting the account removes personal data.
+Phases 1 through 10 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, device seats, privacy, text chat, speech, and reminders, alarms, and calendar. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Resetting everything keeps the assistant id. Deleting the account removes personal data.
 
 The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). The owner’s install (relay on one laptop, two laptops, one Android phone) is in [docs/INSTALL.md](docs/INSTALL.md). Setup is diagrammed in [docs/ONBOARDING.md](docs/ONBOARDING.md). Tables are in [docs/DATA_MODEL.md](docs/DATA_MODEL.md). Flags are in [docs/FLAGS.md](docs/FLAGS.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
@@ -25,8 +25,9 @@ The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). The own
 | Retention | Name history 24 months, audit log 12 months. Erasure removes both for that person immediately. Counts have no email, name, or utterance. |
 | Display | An Arabic name is shown right to left and does not reverse the English sentence around it. |
 | Chat | Text or push-to-talk after sign-in. Setup and Settings ask for the base URL, model, API key, and where the call is made. On this device keeps the key on the device. Through the relay is the other choice. Nothing is preselected. No key is in the repo. |
-| Speech | Tap Talk on setup or in chat. Replies are spoken in the voice profile. The wake phrase is off until you turn it on, and it listens only while the app is open. |
-| LLM skills still ahead | Reminders, messages, device control, and file search are Phases 10 through 13. Not started. |
+| Speech | Tap Talk on setup or in chat. Replies are spoken in the voice profile. The wake phrase is off until you turn it on. It listens while the app is open. Android can keep listening in the background only after you turn on Always listening. |
+| Reminders, alarms, calendar | Create, edit, and delete on the Reminders screen or by asking in chat. A reminder saved on the phone shows on every signed-in laptop. Times can be phrases such as “tomorrow at 8” in your timezone. The morning briefing follows the voice profile. The device calendar is asked for before anything is read or added. |
+| LLM skills still ahead | Messages, device control, and file search are Phases 11 through 13. Not started. |
 
 ## Requirements
 
@@ -146,10 +147,11 @@ Platform notes:
 
 | Feature | Windows / macOS | Android | iOS |
 | --- | --- | --- | --- |
-| Push-to-talk and spoken replies | Platform speech recognition and TTS while the app is open. Web keeps the text path if the browser has no recognizer. | Same, with the microphone permission. No background microphone service. | Same. Not in CI. No background audio mode. |
-| “Hey &lt;Name&gt;” | Opt-in, and only while the app is in front. The built-in engine is the platform recognizer, not a licensed keyword model. | Same. Android will not keep a microphone open after the app leaves the foreground without a foreground service and a notification, and this build does not add one. | Same. Background audio is not declared. |
+| Push-to-talk and spoken replies | Platform speech recognition and TTS while the app is open. Web keeps the text path if the browser has no recognizer. | Same, with the microphone permission. | Same. Not in CI. No background audio mode. |
+| “Hey &lt;Name&gt;” | Opt-in, and only while the app is in front. The built-in engine is the platform recognizer, not a licensed keyword model. | Same by default. Always listening is a separate opt-in: a foreground service and a notification that stays up, so the wake phrase can work with the app in the background. | Same as desktop. Background audio is not declared. |
 | Launch apps, volume, Wi-Fi | Process / OS settings, where the OS allows | Intents. Wi-Fi toggle is mostly forbidden; a settings panel is the honest path | More restricted |
-| Reminders | Local notifications | Local notifications plus alarm intents | Local notifications |
+| Reminders and alarms | Local notifications. An alarm is that same notification. Web has no system notification. | Local notifications, plus the system alarm clock. Scheduled notifications are inexact so the app does not ask for exact alarms. | Local notifications. The system calendar is not written in this build. |
+| Calendar | The account copy only. No desktop calendar provider. | Read and add after an in-app permission prompt. | Usage strings only. EventKit is not wired. |
 | SMS | Not available | Read, and send only after an in-app confirmation | No |
 | Email | Compose window, unless SMTP is configured later | Same | Same |
 | Files | Name and recent search | Storage permission or the system picker | Sandbox |

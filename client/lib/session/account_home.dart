@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../api/jerry_api.dart';
+import '../schedule/engines.dart';
+import '../schedule/prompts.dart';
+import '../schedule/schedule_screen.dart';
 import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
 import 'chat_screen.dart';
@@ -20,6 +23,12 @@ class AccountHome extends StatefulWidget {
     this.speechToText,
     this.wakeWord,
     this.wakeEnabled = false,
+    this.alwaysListening = false,
+    this.onAlwaysListening,
+    this.backgroundWake,
+    this.notifier,
+    this.alarms,
+    this.calendar,
     this.wakePhrase,
     this.speed = 1,
     this.pitch = 1,
@@ -34,6 +43,12 @@ class AccountHome extends StatefulWidget {
   final SpeechToTextEngine? speechToText;
   final WakeWordEngine? wakeWord;
   final bool wakeEnabled;
+  final bool alwaysListening;
+  final ValueChanged<bool>? onAlwaysListening;
+  final BackgroundWake? backgroundWake;
+  final LocalNotifier? notifier;
+  final AlarmScheduler? alarms;
+  final DeviceCalendar? calendar;
   final String? wakePhrase;
   final double speed;
   final double pitch;
@@ -71,7 +86,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _armWake();
-    } else {
+    } else if (!widget.alwaysListening) {
       widget.wakeWord?.stop();
     }
   }
@@ -121,6 +136,9 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       wakePhrase: widget.wakePhrase,
       targetDeviceId: _laptopValue(),
       initialText: initialText,
+      notifier: widget.notifier,
+      alarms: widget.alarms,
+      calendar: widget.calendar,
     );
   }
 
@@ -171,6 +189,38 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                     );
                   },
                   child: const Text('Chat'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('open-reminders'),
+                  onPressed: () {
+                    final notifier = widget.notifier;
+                    final alarms = widget.alarms;
+                    final calendar = widget.calendar;
+                    if (notifier == null || alarms == null || calendar == null) {
+                      return;
+                    }
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ScheduleScreen(
+                          api: widget.api,
+                          session: widget.session,
+                          notifier: notifier,
+                          alarms: alarms,
+                          calendar: calendar,
+                          speech: widget.speech,
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Reminders'),
+                ),
+                const SizedBox(height: 8),
+                AlwaysListeningSwitch(
+                  enabled: widget.alwaysListening,
+                  wakeEnabled: widget.wakeEnabled,
+                  supported: widget.backgroundWake?.supported ?? false,
+                  onChanged: widget.onAlwaysListening ?? (_) {},
                 ),
                 const SizedBox(height: 16),
                 Text('Devices', style: text.titleMedium),

@@ -415,6 +415,45 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class ScheduleItem(Base):
+    """A reminder or alarm on the account. Every paired device sees the same row."""
+
+    __tablename__ = "schedule_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    assistant_id: Mapped[str] = mapped_column(ForeignKey("assistant_profiles.assistant_id", ondelete="RESTRICT"))
+    kind: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(120))
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    when_text: Mapped[str] = mapped_column(String(80))
+    due_at: Mapped[datetime] = mapped_column(DateTime)
+    timezone: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16))
+    important: Mapped[bool] = mapped_column(Boolean, default=True)
+    source_device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class CalendarEvent(Base):
+    """An event saved on the account. The device calendar is a separate permission."""
+
+    __tablename__ = "calendar_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    assistant_id: Mapped[str] = mapped_column(ForeignKey("assistant_profiles.assistant_id", ondelete="RESTRICT"))
+    title: Mapped[str] = mapped_column(String(120))
+    when_text: Mapped[str] = mapped_column(String(80))
+    starts_at: Mapped[datetime] = mapped_column(DateTime)
+    timezone: Mapped[str] = mapped_column(String(64))
+    source_device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class AnalyticsDaily(Base):
     """A count for one event on one UTC day. No user, no name, no utterance."""
 

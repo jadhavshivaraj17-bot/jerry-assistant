@@ -1,4 +1,5 @@
 import '../api/jerry_api.dart';
+import '../schedule/engines.dart';
 import 'device_llm.dart';
 import 'token_store.dart';
 
@@ -7,10 +8,25 @@ const routeRequired =
 
 /// Sends a chat turn. The device path never puts the API key in a JERRY request.
 class ChatCoordinator {
-  ChatCoordinator({required this.api, DeviceLlm? deviceLlm}) : deviceLlm = deviceLlm ?? HttpDeviceLlm();
+  ChatCoordinator({
+    required this.api,
+    DeviceLlm? deviceLlm,
+    this.notifier,
+    this.alarms,
+    this.calendar,
+    this.timezone,
+  }) : deviceLlm = deviceLlm ?? HttpDeviceLlm();
 
   final JerryApi api;
   final DeviceLlm deviceLlm;
+  final LocalNotifier? notifier;
+  final AlarmScheduler? alarms;
+  final DeviceCalendar? calendar;
+  final String? timezone;
+
+  Future<void> _apply(List<Map<String, dynamic>> tools) {
+    return applyScheduleTools(tools, notifier: notifier, alarms: alarms, calendar: calendar);
+  }
 
   Future<String> send(
     AccountSession session, {
@@ -19,7 +35,8 @@ class ChatCoordinator {
     String? targetDeviceId,
   }) async {
     if (model == null || !model.connected) {
-      final reply = await api.sendChat(session, text: text, targetDeviceId: targetDeviceId);
+      final reply = await api.sendChat(session, text: text, targetDeviceId: targetDeviceId, timezone: timezone);
+      await _apply(reply.tools);
       return reply.reply;
     }
     if (model.route == 'relay') {
@@ -28,7 +45,9 @@ class ChatCoordinator {
         text: text,
         model: model.relayBody,
         targetDeviceId: targetDeviceId,
+        timezone: timezone,
       );
+      await _apply(reply.tools);
       return reply.reply;
     }
     if (model.route != 'device') {
@@ -56,6 +75,7 @@ class ChatCoordinator {
         targetDeviceId: targetDeviceId,
       );
       tools = round.tools;
+      await _apply(tools);
       final second = await deviceLlm.complete(
         baseUrl: model.baseUrl,
         apiKey: model.apiKey,

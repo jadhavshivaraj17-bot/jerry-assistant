@@ -28,6 +28,7 @@ from app.models import (
     DeviceFile,
     DeviceProfile,
     DeviceSync,
+    CalendarEvent,
     ChatMessage,
     HouseholdMember,
     HouseholdNote,
@@ -37,6 +38,7 @@ from app.models import (
     PairingCode,
     PrivacyPermit,
     RelayCommand,
+    ScheduleItem,
     SpeakerEnrollment,
     Subscription,
     User,
@@ -90,6 +92,18 @@ class PrivacyService:
             .order_by(ChatMessage.created_at.asc())
             .all()
         )
+        schedule = (
+            session.query(ScheduleItem)
+            .filter(ScheduleItem.user_id == user_id)
+            .order_by(ScheduleItem.due_at.asc())
+            .all()
+        )
+        calendar = (
+            session.query(CalendarEvent)
+            .filter(CalendarEvent.user_id == user_id)
+            .order_by(CalendarEvent.starts_at.asc())
+            .all()
+        )
         self._count(session, "export_requested", now)
         return {
             "exported_at": now.isoformat(timespec="seconds"),
@@ -111,6 +125,14 @@ class PrivacyService:
             "conversation": [
                 {"role": row.role, "content": row.content, "created_at": row.created_at.isoformat(timespec="seconds")}
                 for row in conversation
+            ],
+            "schedule": [
+                {"id": row.id, "kind": row.kind, "title": row.title, "due_at": row.due_at.isoformat(timespec="seconds")}
+                for row in schedule
+            ],
+            "calendar": [
+                {"id": row.id, "title": row.title, "starts_at": row.starts_at.isoformat(timespec="seconds")}
+                for row in calendar
             ],
         }
 
@@ -173,6 +195,8 @@ class PrivacyService:
             )
         removed = session.query(Memory).filter(Memory.user_id == user_id).delete(synchronize_session=False)
         session.query(ChatMessage).filter(ChatMessage.user_id == user_id).delete(synchronize_session=False)
+        session.query(ScheduleItem).filter(ScheduleItem.user_id == user_id).delete(synchronize_session=False)
+        session.query(CalendarEvent).filter(CalendarEvent.user_id == user_id).delete(synchronize_session=False)
         self._audit(session, profile, user_id, now, "identity_reset", f"memories:{removed}")
         self._count(session, "reset_everything", now)
         session.flush()
@@ -293,6 +317,8 @@ class PrivacyService:
         device_ids = [row.id for row in session.query(Device.id).filter(Device.user_id == user_id).all()]
         session.query(Memory).filter(Memory.user_id == user_id).delete(synchronize_session=False)
         session.query(ChatMessage).filter(ChatMessage.user_id == user_id).delete(synchronize_session=False)
+        session.query(ScheduleItem).filter(ScheduleItem.user_id == user_id).delete(synchronize_session=False)
+        session.query(CalendarEvent).filter(CalendarEvent.user_id == user_id).delete(synchronize_session=False)
         session.query(RelayCommand).filter(RelayCommand.user_id == user_id).delete(synchronize_session=False)
         if device_ids:
             session.query(DeviceFile).filter(DeviceFile.device_id.in_(device_ids)).delete(synchronize_session=False)

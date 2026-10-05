@@ -1,6 +1,6 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 6, 9 through 12, 17, 18, and 22 through 36 are decided for now. Item 8 is decided for retention periods and still open for which region the disks sit in.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 5, 6, 9 through 12, 17, 18, and 22 through 36, and 39 through 41 are decided for now. Item 8 is decided for retention periods and still open for which region the disks sit in.
 
 1. **Who runs the relay?** Decided: the installer and the first screen always ask. The person chooses the JERRY cloud or a relay on their own machine. The app does not assume either one. Your own account uses the relay on your laptop. The hosted option stays available for everyone else. The hosted address in `config/relay.json` is `https://relay.jerry.app`. The same Docker image is what a hosted deploy and a laptop deploy run.
 
@@ -10,7 +10,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 4. **What is a bulk change that needs a fresh sign-in?** Phase 1 treats two or more personalization fields on a sensitive device as bulk. A single rename does not. Should every rename on the laptop require re-auth?
 
-5. **Wake word engine.** Decided for this phase: an on-device engine behind an interface, off until the person opts in, and only while the app is in front. The built-in engine uses the platform speech recognizer with on-device recognition where the system allows it. It is not a licensed keyword model, and it does not run in the background. A licensed spotter can replace it later without changing chat or setup.
+5. **Wake word engine.** Decided: an on-device engine behind an interface, off until the person opts in. While the app is in front it listens on every platform that has a recognizer. The built-in engine uses the platform speech recognizer with on-device recognition where the system allows it. It is not a licensed keyword model. Android can also keep listening after the app leaves the screen, only if the person turns on Always listening. That mode is a foreground service with a notification that does not go away, and the explanation covers battery and the open microphone. It is off by default, and it stays off if the wake phrase itself is off. Windows, macOS, Linux, iOS, and web listen only while the app is open. A licensed spotter can replace the engine later without changing chat or setup.
 
 6. **Which laptop commands need a second confirmation on the laptop?** Decided for the starter set: opening an app, opening a URL, and sending a file stop and ask on the laptop. Finding a file by name and reporting it does not. A later messaging command still confirms.
 
@@ -79,3 +79,9 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 38. **A lost or broken device.** Replacing a phone or a laptop lapses the old seat and asks for a transfer fee before the new device can pair. Should a lost or broken device have a grace period where the replacement is free?
 
 39. **Where the model is called.** Decided: by default the device calls the model, and the API key never leaves the device. Through the relay remains an option the person picks in setup or Settings. Setup asks; neither path is preselected. The relay still does not store the key.
+
+40. **Do reminders sync?** Decided: yes. A reminder or alarm belongs to the account, so a reminder set on the phone is listed on every signed-in laptop. Each device schedules its own local notification from that shared row. This replaces the earlier plan that a reminder stayed on one device unless the person asked to sync it.
+
+41. **Device calendar.** Decided: reading and adding events ask on that device first. The account stores a copy either way, so other devices can see the title and time. This build writes the operating-system calendar on Android only. iOS has the usage strings and no EventKit client yet. Desktop and web keep the account copy and do not open a system calendar.
+
+42. **When is the morning briefing spoken?** The Reminders screen shows it, and chat can ask for it. It is not pushed at dawn unless the person sets an alarm or a reminder. Should it be spoken on its own at a chosen hour?

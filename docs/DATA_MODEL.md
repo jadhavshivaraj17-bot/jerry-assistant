@@ -58,6 +58,8 @@ Self-hosted files use the shared disk (`JERRY_RELAY_DIR`, the Docker volume). Ho
 | `privacy_permits` | A short-lived row. Scope `erasure` allows deleting one user’s name history and audit rows. Scope `retention` allows deleting rows older than `expires_before`. The permit is removed in the same transaction. |
 | `analytics_daily` | One count per event per UTC day. Columns are `day`, `event`, and `count`. There is no user, email, name, assistant id, or utterance. |
 | `chat_messages` | Conversation turns for one `user_id` and `assistant_id`. Role, content, channel, and time. There is no API key column. Reset everything and account erasure delete these rows. |
+| `schedule_items` | Reminders and alarms for the account. Title, natural-language time, UTC `due_at`, timezone, kind, importance, the device that created it, and a version. A phone and a laptop on the same account see the same rows. Delete removes the row. |
+| `calendar_events` | A copy of an event the person added, owned by the account. The device calendar is written only after that device allows it. | |
 
 Allowed events: `app_opened`, `setup_finished`, `sign_in`, `relay_chosen`, `command_failed`, `export_requested`, `reset_personality`, `reset_everything`, `erase_requested`. A value that looks like an email, or a detail longer than 40 characters, is rejected.
 
@@ -69,6 +71,7 @@ Allowed events: `app_opened`, `setup_finished`, `sign_in`, `relay_chosen`, `comm
 | Audit log | 365 days (12 months) | That user’s rows are deleted immediately. One new row is appended: `user_id` null, actor `privacy`, action `account_erased`, detail `personal data removed`. That row then follows the 12-month window. |
 | Relay files | 24 hours | Not part of the account export |
 | Memories, devices, tokens, credentials | Until the person deletes the account or resets | Reset personality keeps memories. Reset everything deletes memories and clears the name, voice, and wake phrase. The assistant id stays. |
+| Reminders, alarms, calendar copies | Until the person deletes them, or deletes the account | Reset everything and account erasure delete these rows. They are included in the account export. |
 
 UPDATE on `audit_log` and `name_history` is always rejected. DELETE is rejected unless a matching `privacy_permits` row is visible. The Audit Service still has no delete method. Only `PrivacyService` inserts a permit.
 

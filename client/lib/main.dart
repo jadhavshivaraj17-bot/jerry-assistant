@@ -5,6 +5,9 @@ import 'onboarding/controller.dart';
 import 'onboarding/flow.dart';
 import 'onboarding/summary_card.dart';
 import 'product.dart';
+import 'schedule/engines.dart';
+import 'schedule/local_notifications.dart';
+import 'schedule/prompts.dart';
 import 'session/account_home.dart';
 import 'session/model_panel.dart';
 import 'session/sign_in_screen.dart';
@@ -19,6 +22,8 @@ import 'theme.dart';
 
 void main() {
   final speechToText = PlatformSpeechToText();
+  final presence = WakePresence();
+  final notifications = PlatformLocalNotifier();
   runApp(
     JerryApp(
       tokenStore: SecureTokenStore(),
@@ -27,13 +32,12 @@ void main() {
       speechSettings: SecureSpeechSettings(),
       speech: PlatformSpeech(),
       speechToText: speechToText,
-      wakeWord: OnDeviceWakeWord(
-        speechToText,
-        isInFront: () {
-          final state = WidgetsBinding.instance.lifecycleState;
-          return state == null || state == AppLifecycleState.resumed;
-        },
-      ),
+      wakeWord: OnDeviceWakeWord(speechToText, isInFront: presence.call),
+      wakePresence: presence,
+      notifier: notifications,
+      alarms: PlatformAlarmScheduler(notifications),
+      calendar: PlatformDeviceCalendar(),
+      backgroundWake: PlatformBackgroundWake(),
     ),
   );
 }
@@ -51,6 +55,11 @@ class JerryApp extends StatefulWidget {
     this.deviceLlm,
     this.speechToText,
     this.wakeWord,
+    this.wakePresence,
+    this.notifier,
+    this.alarms,
+    this.calendar,
+    this.backgroundWake,
   });
 
   final SpeechPreview? speech;
@@ -63,6 +72,11 @@ class JerryApp extends StatefulWidget {
   final DeviceLlm? deviceLlm;
   final SpeechToTextEngine? speechToText;
   final WakeWordEngine? wakeWord;
+  final WakePresence? wakePresence;
+  final LocalNotifier? notifier;
+  final AlarmScheduler? alarms;
+  final DeviceCalendar? calendar;
+  final BackgroundWake? backgroundWake;
 
   @override
   State<JerryApp> createState() => _JerryAppState();
@@ -78,6 +92,7 @@ class _JerryAppState extends State<JerryApp> {
   AccountSession? _session;
   String? _chosenVoice;
   var _wakeEnabled = false;
+  var _alwaysListening = false;
 
   @override
   void initState() {
@@ -94,6 +109,7 @@ class _JerryAppState extends State<JerryApp> {
     final relay = await widget.relayStore?.read();
     final model = await widget.modelStore?.read();
     final wake = await widget.speechSettings?.readWake() ?? false;
+    final always = await widget.speechSettings?.readAlwaysListening() ?? false;
     if (!mounted) {
       return;
     }
@@ -116,8 +132,26 @@ class _JerryAppState extends State<JerryApp> {
     setState(() {
       _session = session;
       _wakeEnabled = wake;
+      _alwaysListening = always && (widget.backgroundWake?.supported ?? false);
       _restoring = false;
     });
+    widget.wakePresence?.alwaysListening = _alwaysListening;
+    if (_alwaysListening) {
+      await widget.backgroundWake?.start();
+    }
+  }
+
+  Future<void> _rememberAlways(bool enabled) async {
+    await widget.speechSettings?.writeAlwaysListening(enabled);
+    if (enabled) {
+      await widget.backgroundWake?.start();
+    } else {
+      await widget.backgroundWake?.stop();
+    }
+    widget.wakePresence?.alwaysListening = enabled;
+    if (mounted) {
+      setState(() => _alwaysListening = enabled);
+    }
   }
 
   void _rememberModel(ModelChoice choice) {
@@ -187,6 +221,12 @@ class _JerryAppState extends State<JerryApp> {
               speechToText: widget.speechToText,
               wakeWord: widget.wakeWord,
               wakeEnabled: _wakeEnabled,
+              alwaysListening: _alwaysListening,
+              onAlwaysListening: _rememberAlways,
+              backgroundWake: widget.backgroundWake,
+              notifier: widget.notifier,
+              alarms: widget.alarms,
+              calendar: widget.calendar,
               wakePhrase: _onboarding.snapshot.wakePhrase,
               speed: _onboarding.snapshot.speed,
               pitch: _onboarding.snapshot.pitch,
@@ -221,6 +261,9 @@ class _JerryAppState extends State<JerryApp> {
                       onRoute: (route) => _rememberRoute(route),
                       wakeEnabled: _wakeEnabled,
                       onWake: (enabled) => _rememberWake(enabled),
+                      alwaysListening: _alwaysListening,
+                      onAlwaysListening: _rememberAlways,
+                      backgroundSupported: widget.backgroundWake?.supported ?? false,
                     )
                   : OnboardingFlow(
                       controller: _onboarding,
@@ -250,6 +293,9 @@ class HomeShell extends StatefulWidget {
     this.onRoute,
     this.wakeEnabled = false,
     this.onWake,
+    this.alwaysListening = false,
+    this.onAlwaysListening,
+    this.backgroundSupported = false,
   });
 
   final ThemeMode themeMode;
@@ -264,6 +310,9 @@ class HomeShell extends StatefulWidget {
   final ValueChanged<String>? onRoute;
   final bool wakeEnabled;
   final ValueChanged<bool>? onWake;
+  final bool alwaysListening;
+  final ValueChanged<bool>? onAlwaysListening;
+  final bool backgroundSupported;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -291,6 +340,9 @@ class _HomeShellState extends State<HomeShell> {
               onRoute: widget.onRoute,
               wakeEnabled: widget.wakeEnabled,
               onWake: widget.onWake,
+              alwaysListening: widget.alwaysListening,
+              onAlwaysListening: widget.onAlwaysListening,
+              backgroundSupported: widget.backgroundSupported,
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -365,6 +417,9 @@ class SettingsPage extends StatelessWidget {
     this.onRoute,
     this.wakeEnabled = false,
     this.onWake,
+    this.alwaysListening = false,
+    this.onAlwaysListening,
+    this.backgroundSupported = false,
   });
 
   final ThemeMode themeMode;
@@ -379,6 +434,9 @@ class SettingsPage extends StatelessWidget {
   final ValueChanged<String>? onRoute;
   final bool wakeEnabled;
   final ValueChanged<bool>? onWake;
+  final bool alwaysListening;
+  final ValueChanged<bool>? onAlwaysListening;
+  final bool backgroundSupported;
 
   @override
   Widget build(BuildContext context) {
@@ -448,6 +506,12 @@ class SettingsPage extends StatelessWidget {
           ),
           value: wakeEnabled,
           onChanged: onWake,
+        ),
+        AlwaysListeningSwitch(
+          enabled: alwaysListening,
+          wakeEnabled: wakeEnabled,
+          supported: backgroundSupported,
+          onChanged: onAlwaysListening ?? (_) {},
         ),
         const SizedBox(height: 20),
         _InfoCard(

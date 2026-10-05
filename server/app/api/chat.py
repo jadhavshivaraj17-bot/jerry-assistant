@@ -45,6 +45,7 @@ class ToolsIn(BaseModel):
 
     calls: list[ToolCallIn]
     target_device_id: str | None = None
+    timezone: str = "UTC"
 
 
 class FinishIn(BaseModel):
@@ -60,6 +61,7 @@ class ChatIn(BaseModel):
     text: str
     channel: str = "user_text"
     target_device_id: str | None = None
+    timezone: str = "UTC"
     model: ModelIn | None = None
 
 
@@ -110,6 +112,7 @@ def tools(
         calls=[ToolCall(id=item.id, name=item.name, arguments=item.arguments) for item in body.calls],
         now=utcnow(),
         target_device_id=body.target_device_id,
+        timezone=body.timezone,
     )
 
 
@@ -150,4 +153,5 @@ def reply(
         now=utcnow(),
         model=model,
         target_device_id=body.target_device_id,
+        timezone=body.timezone,
     )

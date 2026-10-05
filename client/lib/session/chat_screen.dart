@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
+import '../schedule/engines.dart';
 import '../speech/mic_prompt.dart';
 import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
@@ -24,6 +25,9 @@ class ChatScreen extends StatefulWidget {
     this.pitch = 1,
     this.wakePhrase,
     this.initialText,
+    this.notifier,
+    this.alarms,
+    this.calendar,
   });
 
   final JerryApi api;
@@ -37,6 +41,9 @@ class ChatScreen extends StatefulWidget {
   final double pitch;
   final String? wakePhrase;
   final String? initialText;
+  final LocalNotifier? notifier;
+  final AlarmScheduler? alarms;
+  final DeviceCalendar? calendar;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -221,7 +228,14 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     try {
       final stored = await widget.modelStore?.read();
-      final reply = await ChatCoordinator(api: widget.api, deviceLlm: widget.deviceLlm).send(
+      final reply = await ChatCoordinator(
+        api: widget.api,
+        deviceLlm: widget.deviceLlm,
+        notifier: widget.notifier,
+        alarms: widget.alarms,
+        calendar: widget.calendar,
+        timezone: deviceTimezoneOffset(),
+      ).send(
         widget.session,
         text: text,
         model: stored,
