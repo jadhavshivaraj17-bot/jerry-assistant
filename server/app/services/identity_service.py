@@ -13,8 +13,10 @@ from app.errors import IdentityError
 from app.models import Account, AssistantProfile, Device, NameHistory, User
 from app.services.assistant_id import generate_assistant_id
 from app.services.audit_service import AuditService
-from app.services.name_text import derive_wake_phrase, load_name_rules, normalize_display_name
+from app.services.name_text import derive_wake_phrase
+from app.services.naming_engine import NamingEngine, _english_list
 from app.services.rename_commands import parse_direct_rename
+from app.services.safety_filter import NameVerdict
 
 
 @dataclass
@@ -26,6 +28,9 @@ class MutationResult:
     name_source: str | None
     version: int | None
     reason: str | None = None
+    message: str | None = None
+    alternatives: list[str] | None = None
+    category: str | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -36,6 +41,9 @@ class MutationResult:
             "wake_phrase": self.wake_phrase,
             "name_source": self.name_source,
             "version": self.version,
+            "message": self.message,
+            "alternatives": list(self.alternatives or []),
+            "category": self.category,
         }
 
 
@@ -67,9 +75,9 @@ def profile_view(profile: AssistantProfile) -> dict:
 
 
 class IdentityService:
-    """Profile persistence and rename invariants.
+    """Profile persistence, rename invariants, and the naming engine.
 
-    Name suggestion, the safety blocklist, and onboarding belong to later phases.
+    Onboarding stays in Phase 3. Every name written here goes through the safety filter.
     """
 
     def __init__(
@@ -78,11 +86,13 @@ class IdentityService:
         rate_limit_per_day: int = 10,
         undo_window: timedelta = timedelta(minutes=10),
         audit: AuditService | None = None,
+        namer: NamingEngine | None = None,
     ) -> None:
         self.rate_limit_per_day = rate_limit_per_day
         self.undo_window = undo_window
         self.audit = audit or AuditService()
-        self.rules = load_name_rules()
+        self.namer = namer or NamingEngine()
+        self.rules = self.namer.rules
 
     def create_profile(
         self,
@@ -107,7 +117,10 @@ class IdentityService:
 
         normalized = None
         if display_name is not None:
-            normalized = normalize_display_name(display_name, self.rules)
+            verdict = self.namer.evaluate(display_name, locale="en")
+            if not verdict.ok:
+                return self._verdict_result(verdict)
+            normalized = verdict.name
             if name_source not in {item.value for item in NameSource}:
                 raise IdentityError("invalid_name", "name_source is required when setting a display name.")
 
@@ -225,9 +238,13 @@ class IdentityService:
         if refusal is not None:
             session.flush()
             return refusal
-        try:
-            normalized = normalize_display_name(new_name, self.rules)
-        except IdentityError as exc:
+        verdict = self.namer.evaluate(
+            new_name,
+            personalities=list(profile.personality or []),
+            locale=profile.language,
+            current=profile.display_name,
+        )
+        if not verdict.ok:
             self._audit_rejection(
                 session,
                 profile=profile,
@@ -235,12 +252,21 @@ class IdentityService:
                 device_id=device_id,
                 channel=channel,
                 now=now,
-                reason=exc.code,
+                reason=verdict.reason or "invalid_name",
                 attempted=new_name,
+                detail=_verdict_detail(verdict),
             )
             session.flush()
-            return self._result(profile, status="rejected", reason=exc.code)
-        if profile.display_name and profile.display_name.casefold() == normalized.casefold():
+            return self._result(
+                profile,
+                status="rejected",
+                reason=verdict.reason,
+                message=verdict.message,
+                alternatives=list(verdict.alternatives),
+                category=verdict.category,
+            )
+        normalized = verdict.name
+        if profile.display_name and normalized and profile.display_name.casefold() == normalized.casefold():
             return self._result(profile, status="unchanged", reason="same_name")
         if self._applies_today(session, profile.assistant_id, now) >= self.rate_limit_per_day:
             self._audit_rejection(
@@ -267,7 +293,7 @@ class IdentityService:
             now=now,
         )
         session.flush()
-        return self._result(profile, status="applied")
+        return self._result(profile, status="applied", message=_applied_message(profile))
 
     def undo_last_rename(self, session: Session, **kwargs) -> MutationResult:
         return self._restore(session, change_kind="undo", **kwargs)
@@ -341,6 +367,57 @@ class IdentityService:
     def get_profile(self, session: Session, *, user_id: str) -> AssistantProfile:
         return self._require_profile(session, user_id)
 
+    def find_profile(self, session: Session, *, user_id: str) -> AssistantProfile | None:
+        return self._find_profile(session, user_id)
+
+    def validate_name(
+        self,
+        raw: str,
+        *,
+        personalities: list[str] | None = None,
+        locale: str | None = None,
+        rejected: list[str] | None = None,
+        current: str | None = None,
+    ) -> NameVerdict:
+        return self.namer.evaluate(
+            raw,
+            personalities=personalities,
+            locale=locale,
+            rejected=rejected,
+            current=current,
+        )
+
+    def suggest_names(
+        self,
+        *,
+        personalities: list[str] | None = None,
+        locale: str | None = None,
+        rejected: list[str] | None = None,
+        previous: str | None = None,
+        current: str | None = None,
+        count: int = 1,
+    ) -> dict:
+        names = self.namer.suggest_many(
+            personalities=personalities,
+            locale=locale,
+            rejected=rejected,
+            previous=previous,
+            current=current,
+            count=count,
+        )
+        if not names:
+            raise IdentityError("no_name_available", "I don't have another name to offer from this pool.")
+        if len(names) == 1:
+            message = f"How about {names[0]}?"
+        else:
+            message = f"How about {_english_list(names)}?"
+        return {
+            "status": "suggested",
+            "names": names,
+            "message": message,
+            "config": self.namer.catalog.versions(),
+        }
+
     def list_name_history(self, session: Session, *, user_id: str) -> list[NameHistory]:
         profile = self._require_profile(session, user_id)
         return (
@@ -392,7 +469,7 @@ class IdentityService:
             now=now,
         )
         session.flush()
-        return self._result(profile, status="applied")
+        return self._result(profile, status="applied", message=_applied_message(profile))
 
     def _write_name(
         self,
@@ -534,6 +611,7 @@ class IdentityService:
         now: datetime,
         reason: str,
         attempted: str,
+        detail: str | None = None,
     ) -> None:
         account_id, tenant_id = self._owner_ids(session, profile.user_id)
         self.audit.append(
@@ -550,7 +628,7 @@ class IdentityService:
                 {"display_name": profile.display_name, "wake_phrase": profile.wake_phrase}
             ),
             new_value=_dump({"display_name": attempted}),
-            detail=reason,
+            detail=detail or reason,
             created_at=now,
         )
 
@@ -598,7 +676,30 @@ class IdentityService:
             raise IdentityError("profile_missing", "Unknown account.")
         return account.id, account.tenant_id
 
-    def _result(self, profile: AssistantProfile, *, status: str, reason: str | None = None) -> MutationResult:
+    def _verdict_result(self, verdict: NameVerdict) -> MutationResult:
+        return MutationResult(
+            status="rejected",
+            reason=verdict.reason,
+            assistant_id=None,
+            display_name=None,
+            wake_phrase=None,
+            name_source=None,
+            version=None,
+            message=verdict.message,
+            alternatives=list(verdict.alternatives),
+            category=verdict.category,
+        )
+
+    def _result(
+        self,
+        profile: AssistantProfile,
+        *,
+        status: str,
+        reason: str | None = None,
+        message: str | None = None,
+        alternatives: list[str] | None = None,
+        category: str | None = None,
+    ) -> MutationResult:
         return MutationResult(
             status=status,
             reason=reason,
@@ -607,7 +708,22 @@ class IdentityService:
             wake_phrase=profile.wake_phrase,
             name_source=profile.name_source,
             version=profile.version,
+            message=message,
+            alternatives=alternatives,
+            category=category,
         )
+
+
+def _applied_message(profile: AssistantProfile) -> str | None:
+    if profile.display_name:
+        return f"Done. From now on, I'm {profile.display_name}."
+    return None
+
+
+def _verdict_detail(verdict: NameVerdict) -> str:
+    if verdict.category:
+        return f"{verdict.reason}:{verdict.category}"
+    return verdict.reason or "invalid_name"
 
 
 def _source_for(channel: InputChannel) -> str:

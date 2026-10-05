@@ -1,7 +1,8 @@
 {
-  "version": 1,
+  "version": 2,
   "applied_in_phase": 2,
-  "description": "Safety filter rules. The identity service does not apply this file until the naming engine lands.",
+  "enforced": true,
+  "description": "Safety filter. The naming engine rejects these names on every suggest, validate, create, and rename path.",
   "trademark_confusing": [
     "Alexa",
     "Siri",

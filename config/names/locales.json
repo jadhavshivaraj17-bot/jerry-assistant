@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "bonus": 3,
+  "description": "Locale overlays added to the seed pool. Names are suggestions, not a required script. Review with a native speaker before a public launch.",
+  "overlays": {
+    "ar": ["نور", "ليان", "سما"],
+    "ar-AE": ["نور", "ليان", "سما"],
+    "hi": ["नवा", "किरण"],
+    "ta": ["அருள்", "தினா"],
+    "kn": ["ಕಿರಣ", "ನವ"]
+  }
+}

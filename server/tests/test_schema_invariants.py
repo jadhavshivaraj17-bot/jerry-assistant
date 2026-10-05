@@ -1,6 +1,5 @@
 """assistant_id immutability, and the rule that a display name is not a key."""
 
-import inspect
 from datetime import timedelta
 
 import pytest
@@ -10,7 +9,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.domain import InputChannel
 from app.errors import IdentityError
-from app.services import identity_service as identity_module
 from app.services.assistant_id import ASSISTANT_ID_RE
 from tests.snapshots import security_bytes
 
@@ -196,11 +194,5 @@ def test_unicode_letters_store_and_emoji_is_rejected(world):
     )
     assert rejected.status == "rejected"
     assert rejected.reason == "invalid_name"
+    assert rejected.category == "characters"
     assert rejected.display_name == "मीरा"
-
-
-def test_phase2_blocklist_is_not_wired_into_the_identity_service():
-    source = inspect.getsource(identity_module)
-    assert "config/names/blocklist.json" not in source
-    assert "trademark_confusing" not in source
-    assert "Alexa" not in source

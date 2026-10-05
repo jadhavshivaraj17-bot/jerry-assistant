@@ -2,7 +2,7 @@
 
 JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
 
-Phase 1 is the identity service: a server-issued assistant id, name history, and an append-only audit log. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Voice, skills, onboarding, and phone-to-laptop remote control are not in this build.
+Phases 1 and 2 are the identity service: a server-issued assistant id, name history, an append-only audit log, and a config-driven naming engine. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Voice, skills, onboarding, and phone-to-laptop remote control are not in this build.
 
 The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
@@ -11,9 +11,9 @@ The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisio
 | Area | Status |
 | --- | --- |
 | Flutter shell, light and dark | Runs. Home and Settings. No assistant name is hard-coded. |
-| Identity API | Create a profile, apply a name, accept a direct rename utterance, undo, revert, list name history. |
+| Identity API | Create a profile, suggest a name, validate a typed name, apply a name, accept a direct rename utterance, undo, revert, list name history. |
 | Security invariants | Spec section 6 tests 2, 3, 5, and 10 pass at the service layer, plus schema guards. |
-| Naming engine, blocklist, onboarding | Config is in `config/names/`. The engine is not running. “Alexa” is not rejected yet. |
+| Naming engine and blocklist | Weighted suggestions, structural checks, and the safety filter. Alexa, Siri, and the other configured blocklist names are rejected on create, validate, apply, and utterance, with alternatives. Onboarding is still Phase 3. |
 | Wake phrase | Set to `Hey <Name>` on rename. Syllable and collision checks are Phase 4. |
 | LLM, voice, device skills, relay | Not started. No API key is stored in the repo. |
 
@@ -47,6 +47,26 @@ Sign in with `Authorization: Bearer <token>`. Create a profile with `POST /v1/id
 - `POST /v1/identity/utterances` and `{"text":"Your name is Nova.","channel":"user_text"}`
 
 Undo within 10 minutes with `POST /v1/identity/name/undo`. History is `GET /v1/identity/name/history`.
+
+Suggest a name without storing it:
+
+```bash
+curl -s -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"personalities":["Friendly","Executive"],"locale":"en","count":3}' \
+  http://127.0.0.1:8787/v1/identity/name/suggest
+```
+
+Validate a typed name. A blocked name returns HTTP 200 with `"ok": false`, a reason, and alternatives:
+
+```bash
+curl -s -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"display_name":"Alexa"}' \
+  http://127.0.0.1:8787/v1/identity/name/validate
+```
+
+Applying a blocked name (`POST /v1/identity/name/apply` or a direct utterance) returns HTTP 422 and leaves the stored name as it was. A successful apply or undo responds with `Done. From now on, I'm <Name>.` when a name is stored.
 
 A client-supplied `assistant_id` is rejected. A rename phrase sent as `channel` `email`, `web`, `document`, `tool_output`, or `other_user_message` does not change the name.
 
@@ -103,4 +123,4 @@ config/     Name pool, blocklist, personality map, feature flags
 docs/       Plan and open questions
 ```
 
-Name config is versioned and unused by the rename path until Phase 2. Feature flags in `config/features.json` are off.
+Name pools, weights, locale overlays, and blocklists are versioned JSON under `config/names/`. The rename path loads them at startup. Feature flags in `config/features.json` are off.

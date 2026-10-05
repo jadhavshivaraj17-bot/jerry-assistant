@@ -21,6 +21,8 @@ _ERROR_STATUS = {
     "nothing_to_undo": 409,
     "profile_missing": 404,
     "invalid_name": 422,
+    "blocked_name": 422,
+    "no_name_available": 409,
 }
 
 

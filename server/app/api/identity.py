@@ -43,11 +43,33 @@ class DeviceIn(BaseModel):
     device_id: str | None = None
 
 
+class SuggestNameIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    personalities: list[str] | None = None
+    locale: str | None = None
+    rejected: list[str] | None = None
+    previous: str | None = None
+    current: str | None = None
+    count: int = 1
+
+
+class ValidateNameIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str
+    personalities: list[str] | None = None
+    locale: str | None = None
+    rejected: list[str] | None = None
+    current: str | None = None
+
+
 def respond(result: MutationResult) -> JSONResponse:
     if result.status == "rejected":
         code = {
             "rate_limited": 429,
             "invalid_name": 422,
+            "blocked_name": 422,
             "not_authenticated": 401,
             "untrusted_channel": 403,
             "profile_exists": 409,
@@ -84,6 +106,38 @@ def create_profile(
         device_id=body.device_id,
     )
     return respond(result)
+
+
+@router.post("/name/suggest")
+def suggest_name(
+    body: SuggestNameIn,
+    _user: User = Depends(current_user),
+    identity: IdentityService = Depends(get_identity),
+) -> dict:
+    return identity.suggest_names(
+        personalities=body.personalities,
+        locale=body.locale,
+        rejected=body.rejected,
+        previous=body.previous,
+        current=body.current,
+        count=body.count,
+    )
+
+
+@router.post("/name/validate")
+def validate_name(
+    body: ValidateNameIn,
+    _user: User = Depends(current_user),
+    identity: IdentityService = Depends(get_identity),
+) -> dict:
+    verdict = identity.validate_name(
+        body.display_name,
+        personalities=body.personalities,
+        locale=body.locale,
+        rejected=body.rejected,
+        current=body.current,
+    )
+    return verdict.as_dict()
 
 
 @router.post("/name/apply")

@@ -1,6 +1,6 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what Phase 1 uses until you say otherwise.
+These are product decisions. The assumptions in `docs/PLAN.md` are what Phases 1 and 2 use until you say otherwise.
 
 1. **Who runs the relay?** The plan is one service the user can self-host or that we host, with device tokens and an audit row for every laptop command. Do you want a JERRY-operated cloud only, self-host only, or both?
 
@@ -36,8 +36,14 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what Phase 1 
 
 17. **Custom wake phrase vs `Hey <Name>`.** Phase 1 always regenerates `Hey <Name>` unless `wake_phrase_custom` is already set. There is no UI to set that flag yet. Should a custom phrase survive a rename forever, or be cleared when the name changes?
 
-18. **Names outside the seed pool.** The spec allows a typed name. Phase 2 will run it through the same filter as a suggested name. Confirm a person may pick any name that passes the filter, not only the 16 seed names.
+18. **Names outside the seed pool.** Phase 2 accepts any typed name that passes the structural rules and the safety filter, including names that are not in the seed pool. Say if the pool should be a closed list instead.
 
 19. **Offline first run.** `assistant_id` is server-generated, so the first profile needs the service. If the phone is offline, do we block setup, or queue it and refuse renames until the id exists?
 
 20. **Direct messages from the phone to the laptop while the relay is down.** Is “try the LAN, then the relay” acceptable, or must every command go through the relay so the audit log stays complete?
+
+21. **Locale overlay review.** `config/names/locales.json` adds a few Arabic, Hindi, Tamil, and Kannada suggestions with a weight bonus. A native speaker should review that list before a public launch. Should any of those names be removed or replaced?
+
+22. **Do rejected names spend a daily rename?** Phase 2 does not count a blocked or structurally invalid attempt toward the 10 applies per UTC day. Confirm that a person can try “Alexa” and still have the full allowance left.
+
+23. **When does “choose another” stick?** Suggest returns the next name and leaves the stored name unchanged. The profile changes only on apply, including the existing utterance path. Confirm that onboarding should keep those as two steps.
