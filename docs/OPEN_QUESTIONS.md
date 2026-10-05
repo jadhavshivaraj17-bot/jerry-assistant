@@ -1,10 +1,10 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 12, 17, 18, and 22 through 27 are decided for now.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 2, 6, 12, 17, 18, and 22 through 30 are decided for now.
 
 1. **Who runs the relay?** The plan is one service the user can self-host or that we host, with device tokens and an audit row for every laptop command. Do you want a JERRY-operated cloud only, self-host only, or both?
 
-2. **How does a person sign in?** Phase 1 has a bearer token and a SHA-256 dev secret. Before any real account: password, magic link, or SSO? Password storage needs a real KDF (argon2 or bcrypt), not SHA-256.
+2. **How does a person sign in?** Decided: email and password. Passwords are stored with scrypt. The seeded dev bearer token is still a random token hash, not a password. Magic link and SSO are later. A second device joins with a one-time pairing code, not with the password alone.
 
 3. **Is 10 renames per UTC day, and a 10-minute undo, the right policy?** Undo does not consume a slot and does not reset the counter. A capitalization-only change is ignored. Should fixing “nova” to “Nova” count as a rename?
 
@@ -12,7 +12,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 5. **Wake word engine.** Continuous speech-to-text while the app is in front of the user, or an on-device spotter (those usually need a license)? Phones will not keep listening in the background the way a laptop can. Which failure is acceptable?
 
-6. **Which laptop commands need a second confirmation on the laptop?** Sending a message already needs a confirmation in the spec. Opening an app, reading a file, and sending a file to the phone may not. What must stop and ask when the user is away?
+6. **Which laptop commands need a second confirmation on the laptop?** Decided for the starter set: opening an app, opening a URL, and sending a file stop and ask on the laptop. Finding a file by name and reporting it does not. A later messaging command still confirms.
 
 7. **Model hosting.** Bring-your-own OpenAI-compatible key only, or a JERRY-hosted model as well? The key will live in the device keystore either way. Nothing is hard-coded.
 
@@ -56,8 +56,14 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 27. **The setup screens and the API.** Decided: wait for a real sign-in. That sign-in is its own slice, and it has to land before the client goes live. The setup screens stay on the device until then. Do not add a token field as a stand-in.
 
-28. **Pronunciation length.** A pronunciation uses the assistant-name rules, so it is 2–20 characters. A longer phonetic hint is rejected. Should a pronunciation be allowed to run longer than the display name?
+28. **Pronunciation length.** Decided: a phonetic hint may be 2–40 characters. The other structural rules stay. The stored display name is still 2–20.
 
-29. **Voice labels and the system voice.** Clear, Warm, and Bright choose the wording’s tone settings and a label. The preview uses the device’s current speech voice, with speed and pitch applied. Which installed voice each label should select is still open.
+29. **Voice labels and the system voice.** Decided: Clear, Warm, and Bright map to the best-matching installed voice on that platform, and fall back to the device default when nothing matches. Settings can pick a specific installed voice instead.
 
-30. **A device with no speech engine.** The preview sentence is still shown. Speaking is best-effort. Should setup refuse to finish on a device that cannot speak, or is the written sentence enough?
+30. **A device with no speech engine.** Decided: the written sentence is enough. Setup can finish without audio.
+
+31. **Where does the device token live?** This build keeps it in memory for the signed-in session. Should the next client slice put it in the platform keystore before a public install?
+
+32. **How large a file can the laptop send?** The starter relay indexes a named file up to 64 KB and returns that text to the phone. A real document send needs a size and a retention rule.
+
+33. **Two devices edit the same fields offline.** The higher version wins. If both claim the same version, the edit that syncs last wins and the version moves one step ahead. Is that the tie-break you want to keep?

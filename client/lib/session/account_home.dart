@@ -1,0 +1,192 @@
+import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../api/jerry_api.dart';
+
+class AccountHome extends StatefulWidget {
+  const AccountHome({super.key, required this.api, required this.session, required this.onSignedOut});
+
+  final JerryApi api;
+  final AccountSession session;
+  final VoidCallback onSignedOut;
+
+  @override
+  State<AccountHome> createState() => _AccountHomeState();
+}
+
+class _AccountHomeState extends State<AccountHome> {
+  PairingTicket? _ticket;
+  final _pairCode = TextEditingController();
+  final _laptopId = TextEditingController();
+  final _command = TextEditingController(text: 'Find budget.pdf on my laptop.');
+  String? _status;
+  String? _error;
+
+  @override
+  void dispose() {
+    _pairCode.dispose();
+    _laptopId.dispose();
+    _command.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final session = widget.session;
+    return Scaffold(
+      appBar: AppBar(title: const Text('JERRY')),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: ListView(
+              key: const Key('account-home-list'),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+              children: [
+                Text('Signed in', style: text.headlineSmall),
+                const SizedBox(height: 8),
+                Text(session.email, style: text.bodyLarge),
+                const SizedBox(height: 8),
+                Text(
+                  'Assistant ${session.assistantId ?? 'not issued yet'}. The same identity follows this account onto every paired device.',
+                  style: text.bodyLarge,
+                ),
+                const SizedBox(height: 16),
+                FilledButton(onPressed: _showCode, child: const Text('Show pairing code')),
+                if (_ticket != null) ...[
+                  const SizedBox(height: 12),
+                  Text(_ticket!.code, key: const Key('pairing-code'), style: text.displaySmall),
+                  const SizedBox(height: 8),
+                  Center(
+                    child: QrImageView(
+                      data: _ticket!.qrPayload,
+                      size: 180,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(_ticket!.qrPayload),
+                ],
+                const SizedBox(height: 20),
+                Text('Pair this device', style: text.titleMedium),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('pair-code-field'),
+                  controller: _pairCode,
+                  decoration: const InputDecoration(labelText: 'Pairing code', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(onPressed: _pair, child: const Text('Pair laptop')),
+                const SizedBox(height: 20),
+                Text('Ask the laptop', style: text.titleMedium),
+                const SizedBox(height: 8),
+                Text(
+                  'The phone sends a signed command through the relay. The laptop confirms anything risky, runs it, and the result comes back here, including when you are away from home.',
+                  style: text.bodyMedium,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('laptop-device-field'),
+                  controller: _laptopId,
+                  decoration: const InputDecoration(labelText: 'Laptop device id', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('laptop-command-field'),
+                  controller: _command,
+                  decoration: const InputDecoration(labelText: 'Command', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(onPressed: _send, child: const Text('Send to laptop')),
+                if (_status != null) ...[
+                  const SizedBox(height: 12),
+                  Text(_status!, key: const Key('relay-status'), style: text.bodyLarge),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(_error!, style: text.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.error)),
+                ],
+                const SizedBox(height: 16),
+                TextButton(onPressed: widget.onSignedOut, child: const Text('Sign out')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCode() async {
+    try {
+      final ticket = await widget.api.createPairingCode(widget.session);
+      setState(() {
+        _ticket = ticket;
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _pair() async {
+    try {
+      await widget.api.pair(code: _pairCode.text.trim(), deviceName: 'Laptop', platform: 'macos');
+      setState(() {
+        _status = 'Laptop paired. It now shares this account.';
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _send() async {
+    final parsed = _parse(_command.text.trim());
+    if (parsed == null) {
+      setState(() => _error = 'Say a direct command, such as “Find budget.pdf on my laptop.”');
+      return;
+    }
+    try {
+      final sent = await widget.api.sendCommand(
+        session: widget.session,
+        targetDeviceId: _laptopId.text.trim(),
+        name: parsed.$1,
+        args: parsed.$2,
+        utterance: _command.text.trim(),
+      );
+      final done = await widget.api.fetchCommand(widget.session, sent.commandId);
+      setState(() {
+        _status = done.result ?? 'The laptop has the command (${sent.status}).';
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  (String, Map<String, String>)? _parse(String text) {
+    final openApp = RegExp(r'^open ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,40}) on my laptop\.?$', caseSensitive: false);
+    final openUrl = RegExp(r'^open (https?://\S+) on my laptop\.?$', caseSensitive: false);
+    final find = RegExp(r'^find (?:the file )?([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) on my laptop\.?$', caseSensitive: false);
+    final send = RegExp(r'^send ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) to my phone\.?$', caseSensitive: false);
+    final app = openApp.firstMatch(text);
+    if (app != null) {
+      return ('open_app', {'name': app.group(1)!.trim()});
+    }
+    final url = openUrl.firstMatch(text);
+    if (url != null) {
+      return ('open_url', {'url': url.group(1)!.trim()});
+    }
+    final found = find.firstMatch(text);
+    if (found != null) {
+      return ('find_file', {'name': found.group(1)!.trim()});
+    }
+    final sent = send.firstMatch(text);
+    if (sent != null) {
+      return ('send_file', {'name': sent.group(1)!.trim()});
+    }
+    return null;
+  }
+}

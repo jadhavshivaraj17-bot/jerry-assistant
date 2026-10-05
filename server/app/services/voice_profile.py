@@ -14,7 +14,7 @@ from app.domain import InputChannel
 from app.errors import IdentityError
 from app.models import AssistantProfile
 from app.services.identity_service import IdentityService
-from app.services.name_text import derive_wake_phrase, normalize_display_name
+from app.services.name_text import NameRules, derive_wake_phrase, load_name_rules, normalize_display_name
 from app.services.wake_phrase import WakePhraseService
 
 _AGAIN = {"say it again", "say that again", "again"}
@@ -239,7 +239,18 @@ def _sentence(config: dict, profile: AssistantProfile, spoken_name: str) -> str:
 
 
 def _normalize_pronunciation(raw: str) -> str:
-    return normalize_display_name(raw)
+    rules = load_name_rules()
+    data = load_json("config/voice.json")
+    limit = int(data.get("pronunciation_max_length") or 40)
+    return normalize_display_name(
+        raw,
+        NameRules(
+            min_length=rules.min_length,
+            max_length=limit,
+            reject_urls=rules.reject_urls,
+            extra_chars=rules.extra_chars,
+        ),
+    )
 
 
 def _needs_pronunciation(name: str | None, pronunciation: str | None) -> bool:

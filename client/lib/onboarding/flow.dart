@@ -10,11 +10,13 @@ class OnboardingFlow extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onHome,
+    this.onSignIn,
     this.speech,
   });
 
   final DemoOnboarding controller;
   final VoidCallback onHome;
+  final VoidCallback? onSignIn;
   final SpeechPreview? speech;
 
   @override
@@ -91,6 +93,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   speech: _speech,
                   onChanged: _refresh,
                   onHome: widget.onHome,
+                  onSignIn: widget.onSignIn,
                 ),
               ],
             ),
@@ -110,6 +113,7 @@ class _StepBody extends StatelessWidget {
     required this.speech,
     required this.onChanged,
     required this.onHome,
+    this.onSignIn,
   });
 
   final OnboardingSnapshot snapshot;
@@ -119,12 +123,13 @@ class _StepBody extends StatelessWidget {
   final SpeechPreview speech;
   final VoidCallback onChanged;
   final VoidCallback onHome;
+  final VoidCallback? onSignIn;
 
   @override
   Widget build(BuildContext context) {
     switch (snapshot.step) {
       case 'welcome':
-        return _Welcome(controller: controller, onChanged: onChanged);
+        return _Welcome(controller: controller, onChanged: onChanged, onSignIn: onSignIn);
       case 'personality':
         return _Personality(controller: controller, snapshot: snapshot, onChanged: onChanged);
       case 'ai_name_proposal':
@@ -159,10 +164,11 @@ class _StepBody extends StatelessWidget {
 }
 
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.controller, required this.onChanged});
+  const _Welcome({required this.controller, required this.onChanged, this.onSignIn});
 
   final DemoOnboarding controller;
   final VoidCallback onChanged;
+  final VoidCallback? onSignIn;
 
   @override
   Widget build(BuildContext context) {
@@ -170,10 +176,15 @@ class _Welcome extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'You can answer in text. On the voice step, this device can say a short preview out loud.',
+          'You can answer in text. On the voice step, this device can say a short preview out loud. Setup can finish if it stays quiet.',
           style: Theme.of(context).textTheme.bodyLarge,
         ),
         const SizedBox(height: 16),
+        if (onSignIn != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _Primary(label: 'Sign in', onPressed: onSignIn!),
+          ),
         _Primary(
           label: 'Set up step by step',
           onPressed: () {
@@ -555,6 +566,11 @@ class _VoiceState extends State<_Voice> {
             ),
         ],
         const SizedBox(height: 16),
+        Text(
+          'You can continue if this device stays quiet. The written sentence is enough.',
+          style: text.bodyMedium,
+        ),
+        const SizedBox(height: 8),
         Text('If I say the name wrong', style: text.titleMedium),
         const SizedBox(height: 8),
         TextField(

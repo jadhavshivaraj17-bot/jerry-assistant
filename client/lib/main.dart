@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'api/jerry_api.dart';
 import 'onboarding/controller.dart';
 import 'onboarding/flow.dart';
 import 'onboarding/summary_card.dart';
 import 'product.dart';
+import 'session/account_home.dart';
+import 'session/sign_in_screen.dart';
 import 'speech/speech_preview.dart';
+import 'speech/voice_match.dart';
 import 'theme.dart';
 
 void main() {
@@ -12,9 +16,11 @@ void main() {
 }
 
 class JerryApp extends StatefulWidget {
-  const JerryApp({super.key, this.speech});
+  const JerryApp({super.key, this.speech, this.api, this.installedVoices = const []});
 
   final SpeechPreview? speech;
+  final JerryApi? api;
+  final List<InstalledVoice> installedVoices;
 
   @override
   State<JerryApp> createState() => _JerryAppState();
@@ -22,8 +28,12 @@ class JerryApp extends StatefulWidget {
 
 class _JerryAppState extends State<JerryApp> {
   final DemoOnboarding _onboarding = DemoOnboarding();
+  late final JerryApi _api = widget.api ?? HttpJerryApi();
   ThemeMode _themeMode = ThemeMode.system;
   bool _atHome = false;
+  bool _signingIn = false;
+  AccountSession? _session;
+  String? _chosenVoice;
 
   @override
   Widget build(BuildContext context) {
@@ -33,17 +43,36 @@ class _JerryAppState extends State<JerryApp> {
       theme: jerryTheme(Brightness.light),
       darkTheme: jerryTheme(Brightness.dark),
       themeMode: _themeMode,
-      home: _atHome
-          ? HomeShell(
-              themeMode: _themeMode,
-              onThemeMode: (mode) => setState(() => _themeMode = mode),
-              setup: _onboarding.snapshot,
+      home: _session != null
+          ? AccountHome(
+              api: _api,
+              session: _session!,
+              onSignedOut: () => setState(() => _session = null),
             )
-          : OnboardingFlow(
-              controller: _onboarding,
-              speech: widget.speech,
-              onHome: () => setState(() => _atHome = true),
-            ),
+          : _signingIn
+              ? SignInScreen(
+                  api: _api,
+                  onSignedIn: (session) => setState(() {
+                    _session = session;
+                    _signingIn = false;
+                  }),
+                  onBack: () => setState(() => _signingIn = false),
+                )
+              : _atHome
+                  ? HomeShell(
+                      themeMode: _themeMode,
+                      onThemeMode: (mode) => setState(() => _themeMode = mode),
+                      setup: _onboarding.snapshot,
+                      installedVoices: widget.installedVoices,
+                      chosenVoice: _chosenVoice,
+                      onChooseVoice: (name) => setState(() => _chosenVoice = name),
+                    )
+                  : OnboardingFlow(
+                      controller: _onboarding,
+                      speech: widget.speech,
+                      onSignIn: () => setState(() => _signingIn = true),
+                      onHome: () => setState(() => _atHome = true),
+                    ),
     );
   }
 }
@@ -54,11 +83,17 @@ class HomeShell extends StatefulWidget {
     required this.themeMode,
     required this.onThemeMode,
     required this.setup,
+    this.installedVoices = const [],
+    this.chosenVoice,
+    this.onChooseVoice,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeMode;
   final OnboardingSnapshot setup;
+  final List<InstalledVoice> installedVoices;
+  final String? chosenVoice;
+  final ValueChanged<String?>? onChooseVoice;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -77,6 +112,9 @@ class _HomeShellState extends State<HomeShell> {
               themeMode: widget.themeMode,
               onThemeMode: widget.onThemeMode,
               setup: widget.setup,
+              installedVoices: widget.installedVoices,
+              chosenVoice: widget.chosenVoice,
+              onChooseVoice: widget.onChooseVoice,
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -122,7 +160,7 @@ class HomePage extends StatelessWidget {
         const _InfoCard(
           title: 'This build',
           body:
-              'Setup can play a short preview on this device. The service remembers the step you reached, including names you turned down. Chat, device skills, and phone-to-laptop remote control come later.',
+              'Setup can play a short preview on this device, and it can finish if the device stays quiet. Sign in to pair a laptop and send it a command through the relay.',
         ),
       ],
     );
@@ -135,11 +173,17 @@ class SettingsPage extends StatelessWidget {
     required this.themeMode,
     required this.onThemeMode,
     required this.setup,
+    this.installedVoices = const [],
+    this.chosenVoice,
+    this.onChooseVoice,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeMode;
   final OnboardingSnapshot setup;
+  final List<InstalledVoice> installedVoices;
+  final String? chosenVoice;
+  final ValueChanged<String?>? onChooseVoice;
 
   @override
   Widget build(BuildContext context) {
@@ -162,6 +206,26 @@ class SettingsPage extends StatelessWidget {
           onSelectionChanged: (selection) => onThemeMode(selection.first),
         ),
         const SizedBox(height: 20),
+        Text('Installed voice', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Text(
+          'Clear, Warm, and Bright use the closest installed voice, and fall back to the device default. Pick a specific voice when you want one.',
+          style: text.bodyMedium,
+        ),
+        const SizedBox(height: 8),
+        DropdownButton<String?>(
+          key: const Key('installed-voice'),
+          isExpanded: true,
+          value: chosenVoice,
+          hint: Text(matchInstalledVoice(setup.voiceId, installedVoices) ?? 'Device default'),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('Match the voice label')),
+            for (final voice in installedVoices)
+              DropdownMenuItem<String?>(value: voice.name, child: Text(voice.name)),
+          ],
+          onChanged: onChooseVoice,
+        ),
+        const SizedBox(height: 20),
         const _InfoCard(
           title: 'Language model',
           body:
@@ -170,7 +234,7 @@ class SettingsPage extends StatelessWidget {
         _InfoCard(
           title: 'Identity',
           body:
-              '$name is the display name from setup. The wake phrase and pronunciation are on the summary. This screen does not rename the assistant.',
+              '$name is the display name from setup. The wake phrase and pronunciation are on the summary. Sign in on the welcome screen to pair devices and use the relay.',
         ),
         const _InfoCard(
           title: 'Laptop and phone',

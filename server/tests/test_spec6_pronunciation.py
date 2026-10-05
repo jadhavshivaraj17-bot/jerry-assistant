@@ -98,6 +98,29 @@ def test_spec6_11_pronunciation_override_and_correction(world):
     assert security_bytes(world.db) == before
 
 
+def test_pronunciation_hint_may_be_forty_characters(world):
+    voices = VoiceProfileService(world.svc)
+    hint = "ah" + ("a" * 38)
+    updated = voices.pronunciation(
+        world.db,
+        user_id=world.seed.user_id,
+        actor=world.seed.user_id,
+        now=NOW,
+        pronunciation=hint,
+        device_id=world.seed.phone_device_id,
+    )
+    assert updated["pronunciation"] == hint
+    with pytest.raises(IdentityError):
+        voices.pronunciation(
+            world.db,
+            user_id=world.seed.user_id,
+            actor=world.seed.user_id,
+            now=NOW,
+            pronunciation="a" * 41,
+            device_id=world.seed.phone_device_id,
+        )
+
+
 def test_voice_profile_phrases_replies_and_rejects_an_unnatural_speed(world):
     voices = VoiceProfileService(world.svc)
     with pytest.raises(IdentityError) as exc:

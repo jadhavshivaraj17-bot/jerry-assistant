@@ -1,0 +1,349 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+class AccountSession {
+  const AccountSession({
+    required this.token,
+    required this.userId,
+    required this.email,
+    this.deviceId,
+    this.assistantId,
+    this.role,
+    this.platform,
+    this.deviceName,
+  });
+
+  final String token;
+  final String userId;
+  final String email;
+  final String? deviceId;
+  final String? assistantId;
+  final String? role;
+  final String? platform;
+  final String? deviceName;
+
+  factory AccountSession.fromJson(Map<String, dynamic> json, {required String email}) {
+    return AccountSession(
+      token: json['token'] as String,
+      userId: json['user_id'] as String,
+      email: (json['email'] as String?) ?? email,
+      deviceId: json['device_id'] as String?,
+      assistantId: json['assistant_id'] as String?,
+      role: json['role'] as String?,
+      platform: json['platform'] as String?,
+      deviceName: json['device_name'] as String?,
+    );
+  }
+}
+
+class PairingTicket {
+  const PairingTicket({required this.code, required this.qrPayload});
+
+  final String code;
+  final String qrPayload;
+}
+
+class RelayView {
+  const RelayView({
+    required this.commandId,
+    required this.status,
+    this.result,
+    this.name,
+  });
+
+  final String commandId;
+  final String status;
+  final String? result;
+  final String? name;
+}
+
+abstract class JerryApi {
+  Future<AccountSession> register({
+    required String email,
+    required String password,
+    required String deviceName,
+    required String platform,
+  });
+
+  Future<AccountSession> signIn({
+    required String email,
+    required String password,
+    String? deviceId,
+  });
+
+  Future<PairingTicket> createPairingCode(AccountSession session);
+
+  Future<AccountSession> pair({
+    required String code,
+    required String deviceName,
+    required String platform,
+  });
+
+  Future<void> revokeDevice(AccountSession session, String deviceId);
+
+  Future<RelayView> sendCommand({
+    required AccountSession session,
+    required String targetDeviceId,
+    required String name,
+    required Map<String, String> args,
+    String? utterance,
+  });
+
+  Future<RelayView> fetchCommand(AccountSession session, String commandId);
+}
+
+class ApiException implements Exception {
+  ApiException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class HttpJerryApi implements JerryApi {
+  HttpJerryApi({this.baseUrl = 'http://127.0.0.1:8787', http.Client? client}) : _client = client ?? http.Client();
+
+  final String baseUrl;
+  final http.Client _client;
+
+  @override
+  Future<AccountSession> register({
+    required String email,
+    required String password,
+    required String deviceName,
+    required String platform,
+  }) {
+    return _session('POST', '/v1/auth/register', email: email, body: {
+      'email': email,
+      'password': password,
+      'device_name': deviceName,
+      'platform': platform,
+    });
+  }
+
+  @override
+  Future<AccountSession> signIn({
+    required String email,
+    required String password,
+    String? deviceId,
+  }) {
+    return _session('POST', '/v1/auth/sign-in', email: email, body: {
+      'email': email,
+      'password': password,
+      'device_id': ?deviceId,
+    });
+  }
+
+  @override
+  Future<PairingTicket> createPairingCode(AccountSession session) async {
+    final json = await _json('POST', '/v1/auth/pairing-codes', token: session.token);
+    return PairingTicket(code: json['code'] as String, qrPayload: json['qr_payload'] as String);
+  }
+
+  @override
+  Future<AccountSession> pair({
+    required String code,
+    required String deviceName,
+    required String platform,
+  }) {
+    return _session('POST', '/v1/auth/pair', email: '', body: {
+      'code': code,
+      'device_name': deviceName,
+      'platform': platform,
+    });
+  }
+
+  @override
+  Future<void> revokeDevice(AccountSession session, String deviceId) async {
+    await _json('POST', '/v1/auth/devices/revoke', token: session.token, body: {'device_id': deviceId});
+  }
+
+  @override
+  Future<RelayView> sendCommand({
+    required AccountSession session,
+    required String targetDeviceId,
+    required String name,
+    required Map<String, String> args,
+    String? utterance,
+  }) async {
+    final source = session.deviceId;
+    if (source == null) {
+      throw ApiException('This sign-in is not paired to a device.');
+    }
+    final commandId = 'cmd-${DateTime.now().microsecondsSinceEpoch}';
+    final nonce = 'nonce-${DateTime.now().microsecondsSinceEpoch}';
+    final issuedAt = DateTime.now().toUtc().toIso8601String().split('.').first;
+    final body = <String, dynamic>{
+      'command_id': commandId,
+      'name': name,
+      'args': args,
+      'source_device_id': source,
+      'target_device_id': targetDeviceId,
+      'channel': 'user_text',
+      'nonce': nonce,
+      'issued_at': issuedAt,
+      'utterance': utterance,
+    };
+    body['signature'] = signEnvelope(session.token, body);
+    final json = await _json('POST', '/v1/relay/commands', token: session.token, body: body);
+    return _relay(json);
+  }
+
+  @override
+  Future<RelayView> fetchCommand(AccountSession session, String commandId) async {
+    final json = await _json('GET', '/v1/relay/commands/$commandId', token: session.token);
+    return _relay(json);
+  }
+
+  Future<AccountSession> _session(String method, String path, {required String email, Map<String, dynamic>? body}) async {
+    final json = await _json(method, path, body: body);
+    return AccountSession.fromJson(json, email: email);
+  }
+
+  Future<Map<String, dynamic>> _json(String method, String path, {String? token, Map<String, dynamic>? body}) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final headers = {
+      'Content-Type': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
+    final encoded = body == null ? null : jsonEncode(body);
+    late http.Response response;
+    try {
+      response = await switch (method) {
+        'POST' => _client.post(uri, headers: headers, body: encoded),
+        'GET' => _client.get(uri, headers: headers),
+        _ => throw ApiException('Unsupported method.'),
+      };
+    } catch (error) {
+      if (error is ApiException) {
+        rethrow;
+      }
+      throw ApiException('The JERRY service is not reachable at $baseUrl.');
+    }
+    final decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw ApiException('The service returned an unexpected response.');
+    }
+    if (response.statusCode >= 400) {
+      throw ApiException((decoded['message'] as String?) ?? 'The service rejected that request.');
+    }
+    return decoded;
+  }
+}
+
+String encodeArgs(Map<String, dynamic> args) {
+  final keys = args.keys.map((key) => key.toString()).toList()..sort();
+  final parts = keys.map((key) => '${jsonEncode(key)}:${jsonEncode(args[key])}');
+  return '{${parts.join(',')}}';
+}
+
+String signEnvelope(String token, Map<String, dynamic> body) {
+  final canonical = [
+    body['command_id'] ?? '',
+    body['name'] ?? '',
+    encodeArgs((body['args'] as Map?)?.cast<String, dynamic>() ?? {}),
+    body['source_device_id'] ?? '',
+    body['target_device_id'] ?? '',
+    body['channel'] ?? '',
+    body['nonce'] ?? '',
+    body['issued_at'] ?? '',
+    body['utterance'] ?? '',
+  ].join('|');
+  final mac = Hmac(sha256, utf8.encode(token));
+  return mac.convert(utf8.encode(canonical)).toString();
+}
+
+RelayView _relay(Map<String, dynamic> json) {
+  return RelayView(
+    commandId: json['command_id'] as String,
+    status: json['status'] as String,
+    result: json['result'] as String?,
+    name: json['name'] as String?,
+  );
+}
+
+class MemoryJerryApi implements JerryApi {
+  AccountSession? last;
+  PairingTicket ticket = const PairingTicket(code: 'AB12CD34', qrPayload: 'jerry://pair?code=AB12CD34');
+  RelayView? lastCommand;
+
+  @override
+  Future<AccountSession> register({
+    required String email,
+    required String password,
+    required String deviceName,
+    required String platform,
+  }) async {
+    if (password.length < 8) {
+      throw ApiException('Use a password of at least 8 characters.');
+    }
+    last = AccountSession(
+      token: 'memory-token',
+      userId: 'user-1',
+      email: email,
+      deviceId: 'phone-1',
+      assistantId: 'JRY-1234-ABCD',
+      role: platform == 'android' || platform == 'ios' ? 'phone' : 'laptop',
+      platform: platform,
+      deviceName: deviceName,
+    );
+    return last!;
+  }
+
+  @override
+  Future<AccountSession> signIn({
+    required String email,
+    required String password,
+    String? deviceId,
+  }) async {
+    return register(email: email, password: password, deviceName: 'Phone', platform: 'android');
+  }
+
+  @override
+  Future<PairingTicket> createPairingCode(AccountSession session) async => ticket;
+
+  @override
+  Future<AccountSession> pair({
+    required String code,
+    required String deviceName,
+    required String platform,
+  }) async {
+    if (code != ticket.code) {
+      throw ApiException('That pairing code is not valid.');
+    }
+    last = AccountSession(
+      token: 'laptop-token',
+      userId: 'user-1',
+      email: last?.email ?? '',
+      deviceId: 'laptop-1',
+      assistantId: 'JRY-1234-ABCD',
+      role: 'laptop',
+      platform: platform,
+      deviceName: deviceName,
+    );
+    return last!;
+  }
+
+  @override
+  Future<void> revokeDevice(AccountSession session, String deviceId) async {}
+
+  @override
+  Future<RelayView> sendCommand({
+    required AccountSession session,
+    required String targetDeviceId,
+    required String name,
+    required Map<String, String> args,
+    String? utterance,
+  }) async {
+    lastCommand = RelayView(commandId: 'cmd-1', status: 'queued', name: name, result: null);
+    return lastCommand!;
+  }
+
+  @override
+  Future<RelayView> fetchCommand(AccountSession session, String commandId) async {
+    return RelayView(commandId: commandId, status: 'completed', result: 'Found budget.pdf on the laptop.', name: 'find_file');
+  }
+}

@@ -130,6 +130,8 @@ class OnboardingCopy {
 
   static String? normalizePerson(String raw) => _normalize(raw, 60);
 
+  static String? normalizePronunciation(String raw) => _normalize(raw, 40);
+
   static String? _normalize(String raw, int maxLength) {
     var name = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (name.length >= 2 && "\"'“”‘".contains(name[0]) && "\"'“”’".contains(name[name.length - 1])) {

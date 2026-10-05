@@ -2,7 +2,7 @@
 
 JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
 
-Phases 1 through 4 cover identity, the naming engine, onboarding, wake phrases, and the voice profile. The assistant’s display name is chosen during setup. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. The setup screens stay on the device until a real sign-in exists. Skills and phone-to-laptop remote control are not in this build.
+Phases 1 through 5 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, and the phone-to-laptop relay. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership.
 
 The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
@@ -17,8 +17,10 @@ The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisio
 | Onboarding | Server state machine with resume, quick setup, a 7-step shorter path, and a summary card. Quick setup asks what to call you and lets you skip. The Flutter screens follow the same lines and do not call the API yet. |
 | Wake phrase | `Hey <Name>` is the default. The name alone and a custom phrase are options. Short names, everyday words, and other assistants' wake words are checked. A custom phrase survives a rename. |
 | Voice and pronunciation | Speed, pitch, tone, formality, humor, and reply length choose the wording. The voice step plays a preview when the device can speak. “Say it again” replays it. “That’s wrong” saves a pronunciation without changing the display name. |
-| Sign-in | Not started. Required before the client goes live. |
-| LLM, device skills, relay | Not started. No API key is stored in the repo. |
+| Sign-in and pairing | Email and password (scrypt). A second device pairs with a one-time code. Each device has its own token, and a device can be revoked. |
+| Sync | One assistant identity per account. Device overrides inherit the base. Version last-write-wins, including an offline edit. Each device records the wake phrase it applied. |
+| Relay | A paired phone can ask the laptop to open an app, open a URL, find a file by name, or send that file back. Risky commands wait on the laptop. The result returns to the phone. |
+| LLM and the rest of the skills | Not started. No API key is stored in the repo. |
 
 ## Requirements
 
@@ -75,7 +77,11 @@ Start setup with `POST /v1/onboarding/start` and `{"variant":"full"}` or `"comme
 
 Check a wake phrase with `POST /v1/identity/wake/check` and `{"phrase":"Hey Nova"}`. Store one with `POST /v1/identity/wake` and `{"style":"hey_name"}`, `"name_only"`, or `"custom"` plus `phrase`. A blocked phrase returns HTTP 422. Set the voice with `POST /v1/identity/voice`. `GET /v1/identity/voice/preview` returns the sentence. `POST /v1/identity/voice/pronunciation` takes `{"utterance":"say it again"}`, `{"utterance":"that's wrong"}`, or `{"pronunciation":"Noor"}`.
 
-The app opens on those setup screens. Quick setup, the shorter 7-step path, and the step-by-step path all end on a summary card. The screens do not call the API until sign-in exists.
+Create an account with `POST /v1/auth/register` and `{"email":"you@example.com","password":"correct-horse","device_name":"Phone","platform":"android"}`. The response is a device token and the assistant id. Sign in again with `POST /v1/auth/sign-in`. `POST /v1/auth/pairing-codes` returns a code and a `jerry://pair?code=...` payload. The laptop posts that code to `POST /v1/auth/pair`. `POST /v1/auth/devices/revoke` retires a device.
+
+`POST /v1/sync` pulls the shared identity or sends a pending edit with `candidate_version`. `POST /v1/relay/commands` takes a signed envelope from the phone. The laptop lists `GET /v1/relay/inbox`, confirms a risky command, and posts the result with `POST /v1/relay/commands/{id}/execute`. The phone reads that result back.
+
+The app opens on the setup screens and can sign in from the welcome screen. Quick setup, the shorter 7-step path, and the step-by-step path still end on a summary card. After sign-in, the account screen shows the pairing code and a laptop command. The service listens on `http://127.0.0.1:8787`.
 
 A client-supplied `assistant_id` is rejected. A rename phrase sent as `channel` `email`, `web`, `document`, `tool_output`, or `other_user_message` does not change the name.
 

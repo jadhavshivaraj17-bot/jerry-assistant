@@ -427,9 +427,9 @@ class DemoOnboarding {
   }
 
   void savePronunciation(String raw) {
-    final name = OnboardingCopy.normalizeAssistant(raw);
+    final name = OnboardingCopy.normalizePronunciation(raw);
     if (name == null) {
-      snapshot = snapshot.copy(error: 'Pronunciations need 2–20 letters. No emoji or links.');
+      snapshot = snapshot.copy(error: 'Pronunciations need 2–40 letters. No emoji or links.');
       return;
     }
     snapshot = snapshot.copy(pronunciation: name, clearError: true);

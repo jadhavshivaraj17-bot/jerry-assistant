@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 from fastapi import Depends, Header, Request
 from sqlalchemy.orm import Session
 
 from app.errors import IdentityError
-from app.models import AuthToken, User
+from app.models import AuthToken, Device, User
 from app.security_hash import hash_token
 from app.services.identity_service import IdentityService
 
@@ -27,10 +28,17 @@ def get_identity(request: Request) -> IdentityService:
     return request.app.state.identity_service
 
 
-def current_user(
+@dataclass(frozen=True)
+class Access:
+    user: User
+    token: str
+    device: Device | None
+
+
+def get_access(
     authorization: str | None = Header(default=None),
     session: Session = Depends(get_session),
-) -> User:
+) -> Access:
     if authorization is None or not authorization.lower().startswith("bearer "):
         raise IdentityError("not_authenticated", "Sign in is required.")
     token = authorization.split(" ", 1)[1].strip()
@@ -42,4 +50,17 @@ def current_user(
     user = session.get(User, row.user_id)
     if user is None:
         raise IdentityError("not_authenticated", "Sign in is required.")
-    return user
+    device = None
+    if row.device_id:
+        device = session.get(Device, row.device_id)
+        if device is None or device.revoked_at is not None:
+            raise IdentityError("device_revoked", "This device was revoked.")
+        if not device.trusted:
+            raise IdentityError("device_unpaired", "Pair this device before using it.")
+    if row.revoked_at is not None:
+        raise IdentityError("not_authenticated", "Sign in is required.")
+    return Access(user=user, token=token, device=device)
+
+
+def current_user(access: Access = Depends(get_access)) -> User:
+    return access.user

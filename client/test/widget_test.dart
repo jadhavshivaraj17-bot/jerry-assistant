@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jerry/api/jerry_api.dart';
 import 'package:jerry/main.dart';
 import 'package:jerry/onboarding/controller.dart';
 import 'package:jerry/onboarding/onboarding_copy.dart';
 import 'package:jerry/onboarding/wake_check.dart';
 import 'package:jerry/product.dart';
 import 'package:jerry/speech/speech_preview.dart';
+import 'package:jerry/speech/voice_match.dart';
 
 void main() {
   test('the product name is not a hard-coded assistant name', () {
@@ -163,6 +165,8 @@ void main() {
 
   testWidgets('quick setup summary leads home and settings', (tester) async {
     await tester.pumpWidget(const JerryApp());
+    await tester.ensureVisible(find.text('Quick setup'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Quick setup'));
     await tester.pumpAndSettle();
 
@@ -198,6 +202,64 @@ void main() {
 
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.themeMode, ThemeMode.light);
+  });
+
+  test('a pronunciation hint may be 40 characters', () {
+    expect(OnboardingCopy.normalizePronunciation('a' * 40), 'a' * 40);
+    expect(OnboardingCopy.normalizePronunciation('a' * 41), isNull);
+  });
+
+  test('voice labels use an installed voice or the device default', () {
+    expect(matchInstalledVoice('warm', const []), isNull);
+    expect(
+      matchInstalledVoice('warm', const [InstalledVoice('Daniel'), InstalledVoice('Samantha')]),
+      'Daniel',
+    );
+    expect(matchInstalledVoice('default', const [InstalledVoice('Microsoft Aria')]), 'Microsoft Aria');
+  });
+
+  test('the phone signs a command the same way the service does', () {
+    final signature = signEnvelope('token', {
+      'command_id': 'cmd-1',
+      'name': 'find_file',
+      'args': {'name': 'budget.pdf'},
+      'source_device_id': 'phone',
+      'target_device_id': 'laptop',
+      'channel': 'user_text',
+      'nonce': 'nonce-1234',
+      'issued_at': '2026-10-05T08:00:00',
+      'utterance': 'Find budget.pdf on my laptop.',
+    });
+    expect(signature, '07905e0881b89ef52980f519d60c394c5edf6722bf4c2a7a100c6a6df079dd19');
+  });
+
+  testWidgets('sign in shows a pairing code and a laptop result', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = MemoryJerryApi();
+    await tester.pumpWidget(JerryApp(api: api));
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('account-email')), 'alex@example.com');
+    await tester.enterText(find.byKey(const Key('account-password')), 'correct-horse');
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('JRY-1234-ABCD'), findsOneWidget);
+    await tester.tap(find.text('Show pairing code'));
+    await tester.pumpAndSettle();
+    expect(find.text('AB12CD34'), findsWidgets);
+
+    await tester.ensureVisible(find.byKey(const Key('laptop-device-field')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('laptop-device-field')), 'laptop-1');
+    await tester.ensureVisible(find.text('Send to laptop'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send to laptop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Found budget.pdf on the laptop.'), findsOneWidget);
   });
 
   testWidgets('the voice step speaks a preview and accepts a pronunciation', (tester) async {

@@ -1,0 +1,294 @@
+"""Authenticated relay. The phone submits a signed command. The laptop confirms
+risky work, runs it, and the result is waiting on the phone. Nothing here
+opens a socket on the home network.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import datetime
+
+from sqlalchemy.orm import Session
+
+from app.config_loader import load_json
+from app.errors import IdentityError
+from app.models import AssistantProfile, Device, DeviceFile, Permission, RelayCommand, RelayNonce
+from app.services.command_envelope import (
+    issued_at_is_fresh,
+    parse_direct_command,
+    require_trusted_channel,
+    verify_envelope,
+)
+from app.services.identity_service import IdentityService
+
+_APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,40}$")
+_FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,80}$")
+_URL = re.compile(r"^https?://[^\s]+$")
+
+
+class RelayService:
+    def __init__(self, identity: IdentityService) -> None:
+        self.identity = identity
+        self.config = load_json("config/commands.json")
+        self.registry = {
+            "open_app": self._open_app,
+            "open_url": self._open_url,
+            "find_file": self._find_file,
+            "send_file": self._send_file,
+        }
+
+    def submit(
+        self,
+        session: Session,
+        *,
+        user_id: str,
+        token: str,
+        source: Device,
+        body: dict,
+        now: datetime,
+    ) -> dict:
+        self._require_live(source, role="phone")
+        verify_envelope(token, body)
+        issued_at_is_fresh(str(body.get("issued_at") or ""), now)
+        if body.get("source_device_id") != source.id:
+            raise IdentityError("invariant", "A device can only send commands as itself.")
+        channel = require_trusted_channel(str(body.get("channel") or ""))
+        name = str(body.get("name") or "")
+        spec = self.config["commands"].get(name)
+        if spec is None or name not in self.registry:
+            raise IdentityError("invalid_action", "That laptop command is not one I can run.")
+        args = body.get("args") if isinstance(body.get("args"), dict) else None
+        if args is None:
+            raise IdentityError("invalid_action", "The command needs its arguments.")
+        utterance = body.get("utterance")
+        if utterance is not None:
+            parsed = parse_direct_command(str(utterance))
+            if parsed is None:
+                raise IdentityError("invalid_action", "That sentence is not a direct laptop command.")
+            if parsed["name"] != name or parsed["args"] != args:
+                raise IdentityError("invalid_action", "The sentence and the command do not match.")
+        nonce = str(body.get("nonce") or "")
+        if len(nonce) < 8 or len(nonce) > 80:
+            raise IdentityError("invalid_action", "The command nonce is missing.")
+        if (
+            session.query(RelayNonce)
+            .filter(RelayNonce.device_id == source.id, RelayNonce.nonce == nonce)
+            .one_or_none()
+            is not None
+        ):
+            raise IdentityError("invalid_action", "That command was already sent.")
+        target = session.get(Device, str(body.get("target_device_id") or ""))
+        if target is None or target.user_id != user_id:
+            raise IdentityError("invariant", "That laptop is not on this account.")
+        self._require_live(target, role="laptop")
+        profile = self.identity.get_profile(session, user_id=user_id)
+        self._permission(session, user_id, profile, spec)
+        command_id = str(body.get("command_id") or uuid.uuid4())
+        if session.get(RelayCommand, command_id) is not None:
+            raise IdentityError("invalid_action", "That command id was already used.")
+        session.add(RelayNonce(id=str(uuid.uuid4()), device_id=source.id, nonce=nonce, created_at=now))
+        status = "awaiting_confirmation" if spec["risk"] == "confirm" else "queued"
+        command = RelayCommand(
+            id=command_id,
+            user_id=user_id,
+            source_device_id=source.id,
+            target_device_id=target.id,
+            name=name,
+            args=args,
+            channel=channel.value,
+            utterance=str(utterance) if utterance is not None else None,
+            nonce=nonce,
+            status=status,
+            result_text=None,
+            file_id=None,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(command)
+        self._audit(session, profile, source.id, now, "relay_command", f"{name}:queued")
+        session.flush()
+        return _command_view(command)
+
+    def inbox(self, session: Session, *, user_id: str, device: Device) -> dict:
+        self._require_live(device, role="laptop")
+        rows = (
+            session.query(RelayCommand)
+            .filter(
+                RelayCommand.user_id == user_id,
+                RelayCommand.target_device_id == device.id,
+                RelayCommand.status.in_(("awaiting_confirmation", "queued")),
+            )
+            .order_by(RelayCommand.created_at.asc())
+            .all()
+        )
+        return {"commands": [_command_view(row) for row in rows]}
+
+    def confirm(self, session: Session, *, user_id: str, device: Device, command_id: str, now: datetime) -> dict:
+        command = self._target_command(session, user_id, device, command_id)
+        if command.status != "awaiting_confirmation":
+            raise IdentityError("invalid_action", "This command is not waiting for a confirmation.")
+        command.status = "queued"
+        command.updated_at = now
+        session.flush()
+        return _command_view(command)
+
+    def execute(self, session: Session, *, user_id: str, device: Device, command_id: str, now: datetime) -> dict:
+        command = self._target_command(session, user_id, device, command_id)
+        if command.status == "awaiting_confirmation":
+            raise IdentityError("needs_confirmation", "Confirm this on the laptop before it runs.")
+        if command.status != "queued":
+            raise IdentityError("invalid_action", "This command is not waiting to run.")
+        handler = self.registry[command.name]
+        outcome = handler(session, command, now)
+        command.status = "completed"
+        command.result_text = outcome["result"]
+        command.file_id = outcome.get("file_id")
+        command.updated_at = now
+        profile = self.identity.get_profile(session, user_id=user_id)
+        self._audit(session, profile, device.id, now, "relay_command", f"{command.name}:completed")
+        session.flush()
+        return _command_view(command)
+
+    def get_command(self, session: Session, *, user_id: str, device: Device, command_id: str) -> dict:
+        command = session.get(RelayCommand, command_id)
+        if command is None or command.user_id != user_id:
+            raise IdentityError("profile_missing", "That command is not on this account.")
+        if device.id not in {command.source_device_id, command.target_device_id}:
+            raise IdentityError("invariant", "Only the phone or the laptop on this command can read it.")
+        return _command_view(command)
+
+    def index_file(self, session: Session, *, device: Device, name: str, content: str, now: datetime) -> dict:
+        self._require_live(device, role="laptop")
+        safe = _file_name(name)
+        if content is None or len(content) > 65536:
+            raise IdentityError("invalid_action", "Index a file of 64 KB or less.")
+        row = DeviceFile(
+            id=str(uuid.uuid4()),
+            device_id=device.id,
+            name=safe,
+            content=content,
+            created_at=now,
+        )
+        session.add(row)
+        session.flush()
+        return {"file_id": row.id, "name": row.name}
+
+    def read_file(self, session: Session, *, user_id: str, device: Device, file_id: str) -> dict:
+        row = session.get(DeviceFile, file_id)
+        if row is None:
+            raise IdentityError("profile_missing", "That file is not available.")
+        owner = session.get(Device, row.device_id)
+        if owner is None or owner.user_id != user_id:
+            raise IdentityError("invariant", "That file belongs to another account.")
+        allowed = (
+            session.query(RelayCommand)
+            .filter(RelayCommand.file_id == file_id, RelayCommand.user_id == user_id)
+            .all()
+        )
+        if not any(device.id in {item.source_device_id, item.target_device_id} for item in allowed):
+            raise IdentityError("invariant", "The laptop has not sent that file to this phone.")
+        return {"file_id": row.id, "name": row.name, "content": row.content}
+
+    def _open_app(self, session, command: RelayCommand, now: datetime) -> dict:
+        del session, now
+        name = str(command.args.get("name") or "")
+        if not _APP_NAME.fullmatch(name):
+            raise IdentityError("invalid_action", "Name the app. No paths or shell.")
+        return {"result": f"Opened {name.strip()} on the laptop."}
+
+    def _open_url(self, session, command: RelayCommand, now: datetime) -> dict:
+        del session, now
+        url = str(command.args.get("url") or "")
+        if not _URL.fullmatch(url):
+            raise IdentityError("invalid_action", "Only an http or https address can be opened.")
+        return {"result": f"Opened {url} on the laptop."}
+
+    def _find_file(self, session, command: RelayCommand, now: datetime) -> dict:
+        del now
+        name = _file_name(str(command.args.get("name") or ""))
+        row = (
+            session.query(DeviceFile)
+            .filter(DeviceFile.device_id == command.target_device_id, DeviceFile.name == name)
+            .one_or_none()
+        )
+        if row is None:
+            return {"result": f"No file named {name} is indexed on the laptop."}
+        return {"result": f"Found {row.name} on the laptop.", "file_id": row.id}
+
+    def _send_file(self, session, command: RelayCommand, now: datetime) -> dict:
+        del now
+        name = _file_name(str(command.args.get("name") or ""))
+        row = (
+            session.query(DeviceFile)
+            .filter(DeviceFile.device_id == command.target_device_id, DeviceFile.name == name)
+            .one_or_none()
+        )
+        if row is None:
+            raise IdentityError("invalid_action", "Find that file on the laptop before sending it.")
+        return {"result": f"Sent {row.name} to your phone.", "file_id": row.id}
+
+    def _permission(self, session, user_id: str, profile: AssistantProfile, spec: dict) -> None:
+        row = (
+            session.query(Permission)
+            .filter(Permission.user_id == user_id, Permission.resource == spec["permission"])
+            .one_or_none()
+        )
+        if row is not None and row.level == "deny":
+            raise IdentityError("invariant", "This account does not allow that command.")
+        modes = profile.modes if isinstance(profile.modes, dict) else {}
+        choices = modes.get("permissions") if isinstance(modes.get("permissions"), dict) else {}
+        if choices.get(spec["mode_key"]) == "deny":
+            raise IdentityError("invariant", "Setup denied that kind of command.")
+
+    def _target_command(self, session, user_id: str, device: Device, command_id: str) -> RelayCommand:
+        self._require_live(device, role="laptop")
+        command = session.get(RelayCommand, command_id)
+        if command is None or command.user_id != user_id or command.target_device_id != device.id:
+            raise IdentityError("profile_missing", "That command is not waiting on this laptop.")
+        return command
+
+    def _require_live(self, device: Device, *, role: str) -> None:
+        if device.revoked_at is not None:
+            raise IdentityError("device_revoked", "This device was revoked.")
+        if not device.trusted:
+            raise IdentityError("device_unpaired", "Pair this device before it can use the relay.")
+        if device.role != role:
+            raise IdentityError("invariant", f"This command has to { 'come from the phone' if role == 'phone' else 'run on the laptop' }.")
+
+    def _audit(self, session, profile, device_id: str, now: datetime, action: str, detail: str) -> None:
+        account_id, tenant_id = self.identity._owner_ids(session, profile.user_id)
+        self.identity.audit.append(
+            session,
+            tenant_id=tenant_id,
+            account_id=account_id,
+            user_id=profile.user_id,
+            assistant_id=profile.assistant_id,
+            actor=profile.user_id,
+            device_id=device_id,
+            action=action,
+            channel="user_text",
+            detail=detail,
+            created_at=now,
+        )
+
+
+def _command_view(command: RelayCommand) -> dict:
+    return {
+        "command_id": command.id,
+        "name": command.name,
+        "args": command.args,
+        "channel": command.channel,
+        "source_device_id": command.source_device_id,
+        "target_device_id": command.target_device_id,
+        "status": command.status,
+        "result": command.result_text,
+        "file_id": command.file_id,
+    }
+
+
+def _file_name(raw: str) -> str:
+    name = raw.strip()
+    if not _FILE_NAME.fullmatch(name) or "/" in name or "\\" in name or ".." in name:
+        raise IdentityError("invalid_action", "Use a file name, not a path.")
+    return name
