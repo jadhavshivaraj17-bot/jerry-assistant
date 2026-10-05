@@ -11,8 +11,9 @@ foreach ($name in @("py", "python")) {
     if ($cmd) { $Python = $cmd.Source; break }
 }
 if (-not $Python) {
-    Write-Host "Python 3.11 or newer is not installed."
-    Write-Host "Install it from https://www.python.org/downloads/ and tick Add python.exe to PATH. Then run this again."
+    Write-Host "Python 3.12 is not installed. JERRY needs Python 3.11 or newer on PATH."
+    Write-Host "Install it with this command, then run this file again:"
+    Write-Host "winget install Python.Python.3.12"
     exit 1
 }
 
