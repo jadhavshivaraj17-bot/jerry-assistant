@@ -16,6 +16,7 @@ import android.telephony.SmsManager
 import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -146,7 +147,7 @@ class MainActivity : FlutterActivity() {
         startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun deviceControl(call: MethodChannel.MethodCall, result: MethodChannel.Result) {
+    private fun deviceControl(call: MethodCall, result: MethodChannel.Result) {
         val name = call.argument<String>("name") ?: ""
         val state = call.argument<String>("state") ?: "on"
         when (name) {
