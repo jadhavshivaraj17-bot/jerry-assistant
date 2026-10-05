@@ -36,6 +36,13 @@ class SwitchIn(BaseModel):
     device_id: str
     user_id: str
     parent_confirmed: bool = False
+    parent_pin: str | None = None
+
+
+class PinIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pin: str
 
 
 class SharedIn(BaseModel):
@@ -126,8 +133,19 @@ def switch(
         device_id=body.device_id,
         member_user_id=body.user_id,
         parent_confirmed=body.parent_confirmed,
+        parent_pin=body.parent_pin,
         now=utcnow(),
     )
+
+
+@router.post("/parent-pin")
+def parent_pin(
+    body: PinIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    household: HouseholdService = Depends(get_household),
+) -> dict:
+    return household.set_parent_pin(session, actor_user_id=access.user.id, pin=body.pin, now=utcnow())
 
 
 @router.post("/shared")

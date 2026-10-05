@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
 from app.api.household import router as household_router
+from app.api.privacy import router as privacy_router
 from app.api.identity import router as identity_router
 from app.api.onboarding import router as onboarding_router
 from app.api.relay import router as relay_router
@@ -43,6 +44,7 @@ _ERROR_STATUS = {
     "child_restricted": 403,
     "naming_policy": 422,
     "plan_limit": 402,
+    "confirmation_required": 409,
 }
 
 
@@ -91,6 +93,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sync_router)
     app.include_router(relay_router)
     app.include_router(household_router)
+    app.include_router(privacy_router)
     return app
 
 

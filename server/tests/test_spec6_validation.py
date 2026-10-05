@@ -94,3 +94,12 @@ def test_spec6_11_non_latin_and_rtl_names_round_trip(world):
     assert any(unicodedata.bidirectional(ch) in {"R", "AL"} for ch in overlay)
     assert any(unicodedata.bidirectional(ch) in {"R", "AL"} for ch in "مريم")
     assert arabic.display_name == "مريم"
+    from app.services.identity_service import profile_view
+    from app.services.name_text import text_direction
+
+    assert text_direction("مريم") == "rtl"
+    assert text_direction("نور") == "rtl"
+    assert text_direction("किरण") == "ltr"
+    assert text_direction("Nova") == "ltr"
+    assert profile_view(arabic)["text_direction"] == "rtl"
+    assert profile_view(arabic)["display_name"] == "مريم"

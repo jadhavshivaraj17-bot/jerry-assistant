@@ -177,6 +177,12 @@ class RelayService:
             raise IdentityError("invariant", "Only the phone or the laptop on this command can read it.")
         return _command_view(command)
 
+    def _require_disk(self) -> None:
+        from app.services.file_store import require_hosted_bucket, storage_kind
+
+        if storage_kind() == "s3":
+            require_hosted_bucket()
+
     def index_file(self, session: Session, *, device: Device, name: str, content: str, now: datetime) -> dict:
         self._require_live(device, role="laptop")
         self.purge_expired(session, now)
@@ -198,6 +204,7 @@ class RelayService:
         return {"file_id": row.id, "name": row.name, "size_bytes": row.size_bytes, "expires_at": row.expires_at.isoformat()}
 
     def store_bytes(self, session: Session, *, device: Device, name: str, chunks: Iterable[bytes], now: datetime) -> dict:
+        self._require_disk()
         self._require_live(device, role="laptop")
         self.purge_expired(session, now)
         safe = _file_name(name)

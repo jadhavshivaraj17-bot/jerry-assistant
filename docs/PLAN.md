@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phases 1 through 6 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, and household profiles are in this build. Phase 7 has not been started.
+Phases 1 through 7 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, and privacy controls are in this build. Phases 8 through 13 are a proposed plan for the assistant skills. They are not started.
 
 ## Architecture
 
@@ -38,7 +38,7 @@ Away-from-home control is a relay, not a LAN-only socket. When both devices are 
 Section 76 splits the work into Naming Engine, Safety Filter, Identity Service, Wake Phrase Service, Voice Profile Service, and Audit Service. Phase 1 shipped Identity and Audit. Phase 2 adds the Naming Engine and Safety Filter.
 
 - **Identity Service** stores the profile, applies a direct rename from an authenticated channel, regenerates `Hey <Name>` unless a custom wake phrase is already flagged, records name history, and refuses changes that would touch account security.
-- **Audit Service** appends rows. It has no update or delete method. The database triggers reject UPDATE and DELETE on `audit_log` and `name_history`.
+- **Audit Service** appends rows. It has no update or delete method. The database triggers reject UPDATE and ordinary DELETE on `audit_log` and `name_history`. A privacy permit is the only way a retention purge or an account erasure can delete those rows.
 - **Naming Engine** draws weighted suggestions from `config/names/`. Pool names start at weight 1. Personality affinity and a locale overlay add to that. Calm and any personality without an affinity row use the whole pool at equal weight. There is no single default name. Onboarding stores the names turned down in this session, and the previous suggestion, on the onboarding row.
 - **Safety Filter** runs on suggest, validate, create, and rename. It normalizes to NFC, then rejects length outside 2–20, URLs, emoji, and other symbols. Blocklist matching is exact after compacting to letters and marks, so Alex is distinct from Alexa, and `chat gpt` matches ChatGPT. A blocked or invalid name comes back with a short explanation and up to three alternatives. Accepting a name is a separate apply. Undo and revert restore the stored previous name and do not consult the blocklist again. A rejected attempt does not use a daily rename slot.
 - **Onboarding** is the state machine in `config/onboarding.json`. The full path is welcome, personality, name proposal, name confirm, what to call the person, voice, devices, permissions, summary, ready. The commercial path is the same seven steps before ready, without the voice and device screens. Quick setup writes valid defaults, then asks “What would you like me to call you?” That question can be skipped. The summary card is next. Each step is saved, and the next visit resumes there.
@@ -52,7 +52,11 @@ Section 76 splits the work into Naming Engine, Safety Filter, Identity Service, 
 - **Relay files** stream to disk, up to the limit in `config/relay.json` (50 MB), and are removed 24 hours after they arrive. The same image can be hosted or run with Docker Compose.
 - **Relay choice** is asked on the first screen. The app does not pick the JERRY cloud or a machine on the person’s behalf. The owner’s own relay runs on his laptop. The commercial setup stays seven steps; the choice is not an extra step.
 - **Device seats** are checked when a device pairs. The owner plan has no limit. A customer’s base plan includes one phone and one laptop. An extra device or a replacement is recorded by the billing stub. A browser sign-in is not a phone or laptop seat. Removing a device lapses its seat.
-- **The LLM** is later. The Flutter shell does not call a model and does not ship an API key.
+- **Privacy** exports the account, resets personality while keeping memory, resets everything while keeping `assistant_id`, and erases the account. Reset asks for `RESET`. Erasure asks for `DELETE`. Name history is kept 24 months and the audit log 12 months (`config/privacy.json`). Erasure removes both immediately, then writes one anonymized `account_erased` row. Daily analytics counts have no user, email, name, assistant id, or utterance.
+- **Failure catalog** in `config/failures.json` is the title and the next step for an unreachable relay, a bad sign-in, a plan limit, a child restriction, a removed device, a missing microphone, a missing confirmation, and an action that does not belong on that step.
+- **Parent PIN** is 4 to 8 digits, stored as a scrypt hash on the household. Leaving a child profile needs the parent’s confirmation and that PIN. Entering a child profile does not. A child cannot set the PIN.
+- **Relay storage** is the shared disk (the Docker volume) for a self-hosted relay. A hosted relay is configured for S3-compatible object storage. This build checks that the bucket settings exist and still writes the file on the relay disk. It does not upload to S3 yet.
+- **The LLM** is Phase 8. The Flutter shell does not call a model and does not ship an API key.
 
 ### Data model
 
@@ -60,7 +64,7 @@ Security-bound rows and the presentational profile are different tables.
 
 - `tenants`, `accounts`, `users`, `credentials`, `auth_tokens`, `devices`, `subscriptions`, `permissions`, `security_policies` — ownership, auth, and policy. A rename does not write these.
 - `assistant_profiles` — one profile per user. `assistant_id` is the primary key and is immutable. `user_id` is immutable. `display_name` is nullable until a name is chosen. Also stored: `name_source`, personality, voice, language, tone, formality, humor, response length, proactivity, wake phrase, what to call the user, modes, device overrides, `version`, timestamps.
-- `name_history` — append-only. Previous name, new name, source, actor, device, channel, kind (`initial`, `apply`, `undo`, `revert`), time.
+- `name_history` — append-only for ordinary writes. Previous name, new name, source, actor, device, channel, kind (`initial`, `apply`, `undo`, `revert`, `reset`), time. A `reset` row does not consume a daily rename slot.
 - `memories` — owned by `user_id` and `assistant_id`. There is no name column and no foreign key on `display_name`.
 - `audit_log` — append-only and free of foreign keys, so a later retention rule can keep the log after a profile is deleted.
 
@@ -113,7 +117,8 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 - Feature flags in `config/features.json`: household multi-user, shared space, child profiles, and tenant naming policy are on. Speaker recognition, device-specific personalities, and advanced self-identity stay off.
 - A streamed relay file is at most 50 MB and is not kept longer than 24 hours. The device token is stored in the platform keystore. Offline sync still uses the version tie-break: the higher version wins, and an equal version goes to the edit that arrives last.
 - The first screen asks for the JERRY cloud or a relay on the person’s own machine, and that choice is remembered. It is never filled in by itself. The owner’s relay is the one on his laptop. `https://relay.jerry.app` is the hosted address in config. It is not a live host in this build.
-- A customer account includes one phone and one laptop. Another device needs an add-on, and replacing a device needs a transfer, both recorded by the billing stub. The owner plan is not limited. A newly paired device syncs the account identity immediately. The phone picks a laptop by name. The newest paired laptop is selected until the person picks another.
+- A customer account includes one phone and one laptop. Another device needs an add-on, and replacing a device needs a transfer, both recorded by the billing stub. The owner plan is not limited. The owner’s email is `JERRY_OWNER_EMAILS` at install time. It is not stored in the repo. A newly paired device syncs the account identity immediately. The phone picks a laptop by name. The newest paired laptop is selected until the person picks another.
+- Leaving a child profile requires a parent PIN of 4 to 8 digits. Speaker recognition stays off, and the engine is not chosen. A self-hosted relay keeps files on the shared disk. A hosted relay is meant to use S3-compatible storage. Name history is kept 24 months and the audit log 12 months. Which region those disks sit in is still open.
 
 ## Phases
 
@@ -125,9 +130,26 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 | 4 | Wake phrase quality checks, custom wake phrase, voice profile, TTS pronunciation, and the “say it again / that’s wrong” correction (spec tests 9 and the pronunciation part of test 11) | Done |
 | 5 | Sign-in, device pairing, per-device tokens, multi-device sync, offline reconcile, and the authenticated relay (spec test 6 and the relay cases) | Done |
 | 6 | Household separation, explicit profile switch, speaker-recognition scaffold, wake collisions, shared space, child profiles, tenant naming policy, the first-run relay choice, named laptops, and device-seat plans (spec test 7) | Done |
-| 7 | Remaining spec tests, privacy export/delete, retention, and docs hardening. A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. | Not started |
+| 7 | Spec tests 11 (display and RTL) and 12 (export and delete), privacy export, reset personality, reset everything, account erasure, retention, privacy-safe counts, failure catalog, parent PIN, accessibility, and the install docs | Done |
+| 8 | LLM brain with tool calling, and Settings for an OpenAI-compatible base URL, model, and API key stored in the device keystore | Not started |
+| 9 | Speech-to-text and the wake word, using the checks already stored for the phrase | Not started |
+| 10 | Reminders, alarms, and calendar | Not started |
+| 11 | Messages and email, with an in-app confirmation before anything is sent | Not started |
+| 12 | Device control: launch apps, volume, and the settings the operating system actually allows | Not started |
+| 13 | File search and a larger laptop command set on the relay | Not started |
 
-After the identity phases, the assistant skills (voice in and out, tool-calling LLM, apps and device control, reminders, messages with a confirmation step, file search) sit on this profile and on the relay. They are not part of Phase 2.
+A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. Phases 8 through 13 are the proposed plan for the skills in the base spec. They are not built in this phase.
+
+### Proposed skill phases
+
+These sit on the profile, the relay, and the keystore that Phases 1 through 7 already shipped. None of them start until the owner asks.
+
+- **Phase 8 — LLM brain.** One OpenAI-compatible chat client. The person enters the base URL, model name, and API key in Settings. The key stays in the device keystore and is never written to the repo or the audit log. The model can call the tools that already exist (the relay command registry) and later the tools from Phases 10 through 13. A tool that sends a message, opens an app, opens a URL, or sends a file still waits for confirmation. The model does not rename the assistant and does not see untrusted channel text as a command.
+- **Phase 9 — Speech in and the wake word.** Push-to-talk and, while the app is in front, listening for the stored wake phrase. The engine choice (continuous speech-to-text versus an on-device spotter) stays open. Background listening on a phone is limited by the operating system. A device with no microphone keeps the text path.
+- **Phase 10 — Reminders, alarms, and calendar.** Create, list, and dismiss on the device that should ring. A reminder is local to that device unless the person asks it to sync. No calendar provider is chosen yet.
+- **Phase 11 — Messages and email.** Draft on the device. Nothing is sent until the person confirms on that device. SMS on Android is the first send path. Email opens a compose window until SMTP is configured. The phone can ask the laptop to draft, and the laptop still confirms before send.
+- **Phase 12 — Device control.** Open an app (already a relay command), volume, and Wi-Fi or settings panels where the operating system allows a toggle. Where it does not, the honest path is to open the system settings page.
+- **Phase 13 — File search and a larger laptop command set.** Search by name expands past the starter `find_file` phrase. New commands are added to `config/commands.json` with the same signature, permission, and confirmation rules. They are not a second protocol.
 
 ## Repo
 
@@ -143,9 +165,15 @@ config/relay.json       Relay file size, retention, and the hosted and self-host
 config/billing.json     Plans, included phone and laptop slots, and the billing stub
 config/household.json   Child age, personalities, and parental controls
 config/features.json    Section 5 feature flags
+config/privacy.json     Retention windows and the confirmation words
+config/failures.json    Titles and the next step when something fails
 Dockerfile              Hosted or self-hosted API image
 docs/PLAN.md            This plan
 docs/OPEN_QUESTIONS.md  Product-owner decisions
+docs/ONBOARDING.md      Setup state machine
+docs/DATA_MODEL.md      Tables, retention, and what is not a key
+docs/FLAGS.md           Feature flags and what stays off
+docs/INSTALL.md         Owner install: one laptop relay, two laptops, one phone
 .github/workflows/ci.yml
 ```
 

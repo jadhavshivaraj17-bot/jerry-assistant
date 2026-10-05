@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../text/bidi.dart';
 import 'controller.dart';
 
 class SummaryCard extends StatelessWidget {
@@ -24,9 +25,21 @@ class SummaryCard extends StatelessWidget {
             children: [
               Text('Setup summary', style: text.titleLarge),
               const SizedBox(height: 12),
-              _Row(label: 'Assistant', value: name),
-              _Row(label: "What I'll call you", value: user == null || user.isEmpty ? 'You can add this later' : user),
-              _Row(label: 'Wake phrase', value: snapshot.wakePhrase ?? 'Hey $name'),
+              _Row(
+                label: 'Assistant',
+                value: name,
+                direction: textDirectionFor(name) == 'rtl' ? TextDirection.rtl : TextDirection.ltr,
+                valueKey: const Key('assistant-name'),
+              ),
+              _Row(
+                label: "What I'll call you",
+                value: user == null || user.isEmpty ? 'You can add this later' : user,
+                direction: user == null || user.isEmpty
+                    ? TextDirection.ltr
+                    : (textDirectionFor(user) == 'rtl' ? TextDirection.rtl : TextDirection.ltr),
+                valueKey: const Key('user-name-value'),
+              ),
+              _Row(label: 'Wake phrase', value: snapshot.wakePhrase ?? 'Hey ${isolateName(name)}'),
               if (snapshot.pronunciation != null && snapshot.pronunciation!.isNotEmpty)
                 _Row(label: 'Pronounced', value: snapshot.pronunciation!),
               _Row(
@@ -84,10 +97,12 @@ class SummaryCard extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.label, required this.value});
+  const _Row({required this.label, required this.value, this.direction, this.valueKey});
 
   final String label;
   final String value;
+  final TextDirection? direction;
+  final Key? valueKey;
 
   @override
   Widget build(BuildContext context) {
@@ -100,7 +115,9 @@ class _Row extends StatelessWidget {
             width: 132,
             child: Text(label, style: Theme.of(context).textTheme.labelLarge),
           ),
-          Expanded(child: Text(value)),
+          Expanded(
+            child: Text(value, key: valueKey, textDirection: direction),
+          ),
         ],
       ),
     );

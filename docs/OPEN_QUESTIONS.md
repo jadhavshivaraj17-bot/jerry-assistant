@@ -1,6 +1,6 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 6, 9 through 12, 17, 18, and 22 through 33 are decided for now.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 6, 9 through 12, 17, 18, and 22 through 36 are decided for now. Item 8 is decided for retention periods and still open for which region the disks sit in.
 
 1. **Who runs the relay?** Decided: the installer and the first screen always ask. The person chooses the JERRY cloud or a relay on their own machine. The app does not assume either one. Your own account uses the relay on your laptop. The hosted option stays available for everyone else. The hosted address in `config/relay.json` is `https://relay.jerry.app`. The same Docker image is what a hosted deploy and a laptop deploy run.
 
@@ -16,7 +16,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 7. **Model hosting.** Bring-your-own OpenAI-compatible key only, or a JERRY-hosted model as well? The key will live in the device keystore either way. Nothing is hard-coded.
 
-8. **Data residency.** One region, or separate EU and UAE clusters for GDPR and UAE PDPL? Name history and the audit log need a retention period you choose.
+8. **Data residency.** Retention is decided: name history is kept 24 months and the audit log 12 months (`config/privacy.json`), under GDPR storage limitation and the UAE PDPL rule that personal data is kept only as long as it is needed. Account erasure deletes both immediately. Still open: one region, or separate EU and UAE clusters.
 
 9. **Household identification.** Decided: a shared device switches profiles explicitly. Speaker recognition is scaffolded and off. Turning it on requires an explicit yes, and deleting the enrollment does not delete the profile or its memories.
 
@@ -68,11 +68,11 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 33. **Two devices edit the same fields offline.** Decided: the higher version wins. If both claim the same version, the edit that syncs last wins and the version moves one step ahead.
 
-34. **Leaving a child profile.** This build asks the signed-in parent to confirm. Do you want a separate parent PIN before the device can switch back?
+34. **Leaving a child profile.** Decided: a parent PIN of 4 to 8 digits is required, in addition to the parent confirming the switch. The PIN is stored as a scrypt hash and is not written to the audit log. Entering a child profile does not ask for it. A child cannot set it.
 
-35. **Speaker recognition engine.** The flag stores a placeholder reference, not audio and not a model. Which on-device engine should run when you turn the flag on?
+35. **Speaker recognition engine.** Decided for now: the `speaker_recognition` flag stays off. The row stores a placeholder reference, not audio and not a model. Which on-device engine should run when you turn the flag on is still open.
 
-36. **Relay file disk.** A single container keeps streamed files on its volume until the 24-hour purge. A hosted fleet with more than one machine needs a shared volume or object store. Which do you want for the JERRY cloud?
+36. **Relay file disk.** Decided: a self-hosted relay uses the shared disk (the Docker volume). A hosted relay uses S3-compatible object storage. This build refuses hosted uploads until `JERRY_S3_ENDPOINT`, `JERRY_S3_BUCKET`, `JERRY_S3_ACCESS_KEY`, and `JERRY_S3_SECRET_KEY` are set, and it still writes the bytes on the relay disk after that check. An S3 upload client is not wired yet. The owner’s laptop uses the shared disk, so that gap does not block the install.
 
 37. **Device fees and the payment provider.** The extra-device fee and the device-transfer fee have no amounts yet (`addon_fee_cents` and `transfer_fee_cents` are null). No card is charged. Which provider should collect them, and what should each fee be?
 

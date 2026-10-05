@@ -23,6 +23,15 @@ ThemeData jerryTheme(Brightness brightness) {
         TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: scheme.onSurface),
       ),
     ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+    ),
     cardTheme: CardThemeData(
       color: dark ? const Color(0xFF221E1A) : const Color(0xFFFFFBF5),
       elevation: 0,

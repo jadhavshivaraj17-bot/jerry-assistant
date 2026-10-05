@@ -48,7 +48,7 @@ def test_billing_config_is_the_base_plan_and_a_stub():
     assert billing["transfer_fee_cents"] is None
     assert billing["plans"]["base"]["slots"] == {"phone": 1, "laptop": 1}
     assert billing["plans"]["owner"]["unlimited"] is True
-    assert "alex@example.com" in billing["owner_emails"]
+    assert billing["owner_emails"] == []
     relay = load_json("config/relay.json")
     assert relay["hosted_base_url"] == "https://relay.jerry.app"
     assert relay["self_hosted_example"] == "http://127.0.0.1:8787"
@@ -135,7 +135,8 @@ def test_replacing_the_only_laptop_needs_a_transfer_fee(db):
     assert db.query(BillingEvent).filter(BillingEvent.kind == "transfer").one().provider == "stub"
 
 
-def test_owner_plan_pairs_two_laptops_without_a_fee_and_names_the_newest(db):
+def test_owner_plan_pairs_two_laptops_without_a_fee_and_names_the_newest(db, monkeypatch):
+    monkeypatch.setenv("JERRY_OWNER_EMAILS", "alex@example.com")
     identity = IdentityService()
     accounts = AccountService(identity)
     phone = accounts.register(

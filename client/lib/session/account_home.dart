@@ -17,8 +17,12 @@ class AccountHome extends StatefulWidget {
 class _AccountHomeState extends State<AccountHome> {
   PairingTicket? _ticket;
   final _pairCode = TextEditingController();
+  final _pairName = TextEditingController(text: 'Laptop');
+  String _pairPlatform = 'macos';
   final _command = TextEditingController(text: 'Find budget.pdf on my laptop.');
   final _householdName = TextEditingController(text: 'Home');
+  final _parentPin = TextEditingController();
+  final _privacyConfirmation = TextEditingController();
   final _rename = TextEditingController();
   String? _renameId;
   List<AccountDevice> _devices = const [];
@@ -36,8 +40,11 @@ class _AccountHomeState extends State<AccountHome> {
   @override
   void dispose() {
     _pairCode.dispose();
+    _pairName.dispose();
     _command.dispose();
     _householdName.dispose();
+    _parentPin.dispose();
+    _privacyConfirmation.dispose();
     _rename.dispose();
     super.dispose();
   }
@@ -131,6 +138,23 @@ class _AccountHomeState extends State<AccountHome> {
                   decoration: const InputDecoration(labelText: 'Pairing code', border: OutlineInputBorder()),
                 ),
                 const SizedBox(height: 8),
+                TextField(
+                  key: const Key('pair-name-field'),
+                  controller: _pairName,
+                  decoration: const InputDecoration(labelText: 'Name this laptop', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                DropdownButton<String>(
+                  key: const Key('pair-platform'),
+                  isExpanded: true,
+                  value: _pairPlatform,
+                  items: const [
+                    DropdownMenuItem(value: 'macos', child: Text('Mac')),
+                    DropdownMenuItem(value: 'windows', child: Text('Windows')),
+                  ],
+                  onChanged: (value) => setState(() => _pairPlatform = value ?? 'macos'),
+                ),
+                const SizedBox(height: 8),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _acceptFee,
@@ -189,6 +213,49 @@ class _AccountHomeState extends State<AccountHome> {
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton(onPressed: _createHousehold, child: const Text('Create household')),
+                const SizedBox(height: 12),
+                Text(
+                  'A parent PIN of 4 to 8 digits is required to leave a child profile. Entering a child profile does not ask for it.',
+                  style: text.bodyMedium,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('parent-pin'),
+                  controller: _parentPin,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Parent PIN', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(onPressed: _savePin, child: const Text('Set parent PIN')),
+                const SizedBox(height: 24),
+                Text('Your data', style: text.titleMedium),
+                const SizedBox(height: 8),
+                Text(
+                  'Export downloads what this account stores. Reset personality keeps memory. Reset everything clears the name, voice, and memories and keeps the assistant id. Delete removes the account. Type RESET or DELETE in the box, then press the matching button.',
+                  style: text.bodyMedium,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('privacy-confirmation'),
+                  controller: _privacyConfirmation,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Type RESET or DELETE',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(onPressed: _export, child: const Text('Export')),
+                    OutlinedButton(onPressed: _resetPersonality, child: const Text('Reset personality')),
+                    OutlinedButton(onPressed: _resetEverything, child: const Text('Reset everything')),
+                    FilledButton(onPressed: _erase, child: const Text('Delete account')),
+                  ],
+                ),
                 const SizedBox(height: 16),
                 TextButton(onPressed: widget.onSignedOut, child: const Text('Sign out')),
               ],
@@ -276,14 +343,78 @@ class _AccountHomeState extends State<AccountHome> {
     try {
       await widget.api.pair(
         code: _pairCode.text.trim(),
-        deviceName: 'Laptop',
-        platform: 'macos',
+        deviceName: _pairName.text.trim().isEmpty ? 'Laptop' : _pairName.text.trim(),
+        platform: _pairPlatform,
         acceptFee: _acceptFee,
       );
       setState(() {
         _status = 'Laptop paired. It now shares this account.';
         _error = null;
       });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _savePin() async {
+    try {
+      await widget.api.setParentPin(widget.session, _parentPin.text.trim());
+      setState(() {
+        _status = 'Parent PIN saved.';
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _export() async {
+    try {
+      final exported = await widget.api.exportAccount(widget.session);
+      final email = (exported['account'] as Map?)?['email'] ?? widget.session.email;
+      final memories = exported['memories'];
+      final count = memories is List ? memories.length : 0;
+      setState(() {
+        _status = 'Exported $email. $count ${count == 1 ? 'memory' : 'memories'} included. No password is in the file.';
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _resetPersonality() async {
+    try {
+      final message = await widget.api.resetPersonality(widget.session, _privacyConfirmation.text.trim());
+      setState(() {
+        _status = message;
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _resetEverything() async {
+    try {
+      final message = await widget.api.resetEverything(widget.session, _privacyConfirmation.text.trim());
+      setState(() {
+        _status = message;
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _erase() async {
+    try {
+      final message = await widget.api.eraseAccount(widget.session, _privacyConfirmation.text.trim());
+      if (!mounted) {
+        return;
+      }
+      setState(() => _status = message);
+      widget.onSignedOut();
     } on ApiException catch (error) {
       setState(() => _error = error.message);
     }

@@ -2,9 +2,9 @@
 
 JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
 
-Phases 1 through 6 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, and device seats. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership.
+Phases 1 through 7 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, device seats, and privacy. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Resetting everything keeps the assistant id. Deleting the account removes personal data.
 
-The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
+The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). The owner’s install (relay on one laptop, two laptops, one Android phone) is in [docs/INSTALL.md](docs/INSTALL.md). Setup is diagrammed in [docs/ONBOARDING.md](docs/ONBOARDING.md). Tables are in [docs/DATA_MODEL.md](docs/DATA_MODEL.md). Flags are in [docs/FLAGS.md](docs/FLAGS.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
 ## What works today
 
@@ -21,7 +21,10 @@ The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisio
 | Device seats | The owner plan has no device limit. A customer’s base plan includes one phone and one laptop. An extra device or a replacement is recorded by a billing stub and is not charged yet. |
 | Sync | One assistant identity per account. Device overrides inherit the base. Version last-write-wins, including an offline edit. Each device records the wake phrase it applied. |
 | Relay | A paired phone can ask the laptop to open an app, open a URL, find a file by name, or send that file back. Risky commands wait on the laptop. The result returns to the phone. |
-| LLM and the rest of the skills | Not started. No API key is stored in the repo. |
+| Privacy | Export, reset personality (memory stays), reset everything (assistant id stays), and delete the account. Each reset or delete asks for RESET or DELETE. |
+| Retention | Name history 24 months, audit log 12 months. Erasure removes both for that person immediately. Counts have no email, name, or utterance. |
+| Display | An Arabic name is shown right to left and does not reverse the English sentence around it. |
+| LLM and the rest of the skills | Proposed as Phases 8 through 13 in the plan. Not started. No API key is stored in the repo. |
 
 ## Requirements
 
@@ -98,7 +101,11 @@ That listens on port 8787 and keeps the database and relay files in a volume. Th
 
 `POST /v1/auth/pair` with `{"accept_fee": false}` refuses a second laptop or a replacement with HTTP 402. Send `accept_fee: true` to record the stub fee and pair. `POST /v1/auth/devices/rename` changes a live device’s name. `GET /v1/auth/devices` includes `default_target_id`, the newest paired laptop. `POST /v1/onboarding/step` with `{"action":"set_relay","value":{"mode":"self_hosted","url":"http://127.0.0.1:8787"}}` stores the choice. Finish refuses until that choice exists.
 
-`POST /v1/household` starts a household for the signed-in person. `POST /v1/household/members` adds an adult or a child. `POST /v1/household/switch` changes who the device is acting as. `POST /v1/household/shared` opts in to a shared note space. `POST /v1/household/naming-policy` sets a workspace name rule. Speaker enrollment is `POST /v1/household/speaker` and stays off unless `speaker_recognition` is turned on in `config/features.json`.
+`POST /v1/household` starts a household for the signed-in person. `POST /v1/household/members` adds an adult or a child. `POST /v1/household/switch` changes who the device is acting as. Leaving a child profile needs `parent_confirmed` and `parent_pin`. `POST /v1/household/parent-pin` sets that PIN (4 to 8 digits). `POST /v1/household/shared` opts in to a shared note space. `POST /v1/household/naming-policy` sets a workspace name rule. Speaker enrollment is `POST /v1/household/speaker` and stays off unless `speaker_recognition` is turned on in `config/features.json`.
+
+`GET /v1/privacy/export` returns the account, profile, name history, memories, and devices. `POST /v1/privacy/reset-personality` and `POST /v1/privacy/reset-everything` need `{"confirmation":"RESET"}`. `POST /v1/privacy/erase` needs `{"confirmation":"DELETE"}`. A wrong word is HTTP 409. `GET /v1/privacy/failures` is the failure catalog. `POST /v1/privacy/events` records a privacy-safe count and rejects an email or a long detail.
+
+The owner’s email is not in the repo. Set `JERRY_OWNER_EMAILS` when you install. See [docs/INSTALL.md](docs/INSTALL.md). `JERRY_RELAY_DEPLOYMENT=self_hosted` keeps relay files on the shared disk. Hosted mode expects S3-compatible settings and does not upload to a bucket yet.
 
 A laptop streams a file with `POST /v1/relay/files?name=note.txt` and a raw body. After `send_file` is confirmed and run, the phone reads `GET /v1/relay/files/{id}/stream`.
 
@@ -149,8 +156,8 @@ Platform notes for features that are not built yet:
 ```
 client/     Flutter app
 server/     API, migrations, tests
-config/     Name pool, blocklist, personality map, feature flags
-docs/       Plan and open questions
+config/     Name pool, blocklist, personality map, feature flags, privacy, failures
+docs/       Plan, onboarding, data model, flags, install, open questions
 ```
 
 Name pools, weights, locale overlays, and blocklists are versioned JSON under `config/names/`. The rename path loads them at startup. Household, shared space, child profiles, and tenant naming policy are on in `config/features.json`. Speaker recognition stays off.

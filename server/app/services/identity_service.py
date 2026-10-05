@@ -13,7 +13,7 @@ from app.errors import IdentityError
 from app.models import Account, AssistantProfile, Device, NameHistory, User
 from app.services.assistant_id import generate_assistant_id
 from app.services.audit_service import AuditService
-from app.services.name_text import derive_wake_phrase
+from app.services.name_text import derive_wake_phrase, text_direction
 from app.services.naming_engine import NamingEngine, _english_list
 from app.services.rename_commands import parse_direct_rename
 from app.services.safety_filter import NameVerdict
@@ -52,6 +52,7 @@ def profile_view(profile: AssistantProfile) -> dict:
         "assistant_id": profile.assistant_id,
         "user_id": profile.user_id,
         "display_name": profile.display_name,
+        "text_direction": text_direction(profile.display_name),
         "name_source": profile.name_source,
         "personality": profile.personality,
         "voice": profile.voice,

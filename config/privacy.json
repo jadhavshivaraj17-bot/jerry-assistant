@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "description": "Retention follows GDPR storage limitation and the UAE PDPL rule that personal data is kept only as long as it is needed. Name history is kept for 24 months. The audit log is kept for 12 months. Account erasure removes both immediately. Residency (which region the disks sit in) is still an open question.",
+  "name_history_days": 730,
+  "audit_days": 365,
+  "reset_confirmation": "RESET",
+  "erase_confirmation": "DELETE"
+}

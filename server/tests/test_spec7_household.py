@@ -264,6 +264,27 @@ def test_child_profile_blocks_restricted_personalities_and_risky_commands(db):
             parent_confirmed=False,
         )
     assert locked.value.code == "child_restricted"
+    with pytest.raises(IdentityError) as missing_pin:
+        household.switch_profile(
+            db,
+            actor_user_id=owner["user_id"],
+            device_id=owner["device_id"],
+            member_user_id=owner["user_id"],
+            now=NOW,
+            parent_confirmed=True,
+        )
+    assert missing_pin.value.code == "child_restricted"
+    household.set_parent_pin(db, actor_user_id=owner["user_id"], pin="2468", now=NOW)
+    with pytest.raises(IdentityError):
+        household.switch_profile(
+            db,
+            actor_user_id=owner["user_id"],
+            device_id=owner["device_id"],
+            member_user_id=owner["user_id"],
+            now=NOW,
+            parent_confirmed=True,
+            parent_pin="0000",
+        )
     back = household.switch_profile(
         db,
         actor_user_id=owner["user_id"],
@@ -271,6 +292,7 @@ def test_child_profile_blocks_restricted_personalities_and_risky_commands(db):
         member_user_id=owner["user_id"],
         now=NOW,
         parent_confirmed=True,
+        parent_pin="2468",
     )
     assert back["user_id"] == owner["user_id"]
 

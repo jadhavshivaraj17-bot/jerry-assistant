@@ -290,6 +290,7 @@ class Household(Base):
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="RESTRICT"), unique=True)
     name: Mapped[str] = mapped_column(String(80))
     shared_space: Mapped[bool] = mapped_column(Boolean, default=False)
+    pin_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -387,3 +388,26 @@ class DeviceEntitlement(Base):
     device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PrivacyPermit(Base):
+    """A short-lived grant so retention or erasure can delete append-only rows."""
+
+    __tablename__ = "privacy_permits"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(16))
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    expires_before: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AnalyticsDaily(Base):
+    """A count for one event on one UTC day. No user, no name, no utterance."""
+
+    __tablename__ = "analytics_daily"
+    __table_args__ = (UniqueConstraint("day", "event", name="uq_analytics_day_event"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    day: Mapped[str] = mapped_column(String(10))
+    event: Mapped[str] = mapped_column(String(40))
+    count: Mapped[int] = mapped_column(Integer, default=0)

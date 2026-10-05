@@ -6,6 +6,9 @@ services:
     environment:
       JERRY_DATABASE_URL: sqlite:////data/jerry.db
       JERRY_RELAY_DIR: /data/relay
+      JERRY_RELAY_DEPLOYMENT: self_hosted
+      # Owner plan. Export JERRY_OWNER_EMAILS, or set it in an uncommitted .env file.
+      JERRY_OWNER_EMAILS: ${JERRY_OWNER_EMAILS:-}
     volumes:
       - jerry-data:/data
 

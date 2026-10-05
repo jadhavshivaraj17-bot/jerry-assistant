@@ -159,6 +159,16 @@ abstract class JerryApi {
   Future<RelayView> fetchCommand(AccountSession session, String commandId);
 
   Future<HouseholdView> createHousehold(AccountSession session, String name);
+
+  Future<void> setParentPin(AccountSession session, String pin);
+
+  Future<Map<String, dynamic>> exportAccount(AccountSession session);
+
+  Future<String> resetPersonality(AccountSession session, String confirmation);
+
+  Future<String> resetEverything(AccountSession session, String confirmation);
+
+  Future<String> eraseAccount(AccountSession session, String confirmation);
 }
 
 class ApiException implements Exception {
@@ -306,6 +316,38 @@ class HttpJerryApi implements JerryApi {
       name: json['name'] as String,
       memberCount: members is List ? members.length : 1,
     );
+  }
+
+  @override
+  Future<void> setParentPin(AccountSession session, String pin) async {
+    await _json('POST', '/v1/household/parent-pin', token: session.token, body: {'pin': pin});
+  }
+
+  @override
+  Future<Map<String, dynamic>> exportAccount(AccountSession session) {
+    return _json('GET', '/v1/privacy/export', token: session.token);
+  }
+
+  @override
+  Future<String> resetPersonality(AccountSession session, String confirmation) async {
+    final json = await _json('POST', '/v1/privacy/reset-personality', token: session.token, body: {
+      'confirmation': confirmation,
+    });
+    return (json['message'] as String?) ?? 'Personality reset. Memories are unchanged.';
+  }
+
+  @override
+  Future<String> resetEverything(AccountSession session, String confirmation) async {
+    final json = await _json('POST', '/v1/privacy/reset-everything', token: session.token, body: {
+      'confirmation': confirmation,
+    });
+    return (json['message'] as String?) ?? 'The assistant was reset. The assistant id is unchanged.';
+  }
+
+  @override
+  Future<String> eraseAccount(AccountSession session, String confirmation) async {
+    final json = await _json('POST', '/v1/privacy/erase', token: session.token, body: {'confirmation': confirmation});
+    return (json['message'] as String?) ?? 'The account and its personal data were erased.';
   }
 
   Future<AccountSession> _session(String method, String path, {required String email, Map<String, dynamic>? body}) async {
@@ -488,5 +530,60 @@ class MemoryJerryApi implements JerryApi {
   @override
   Future<HouseholdView> createHousehold(AccountSession session, String name) async {
     return HouseholdView(id: 'house-1', name: name, memberCount: 1);
+  }
+
+  String? parentPin;
+  bool personalityReset = false;
+  bool everythingReset = false;
+  bool erased = false;
+
+  @override
+  Future<void> setParentPin(AccountSession session, String pin) async {
+    if (!RegExp(r'^\d{4,8}$').hasMatch(pin)) {
+      throw ApiException('Use a parent PIN of 4 to 8 digits.');
+    }
+    parentPin = pin;
+  }
+
+  @override
+  Future<Map<String, dynamic>> exportAccount(AccountSession session) async {
+    return {
+      'account': {'email': session.email},
+      'profile': {
+        'assistant_id': session.assistantId,
+        'display_name': 'Nova',
+        'text_direction': 'ltr',
+      },
+      'memories': [
+        {'id': 'mem-1', 'content': 'Keep the morning note.'},
+      ],
+    };
+  }
+
+  @override
+  Future<String> resetPersonality(AccountSession session, String confirmation) async {
+    if (confirmation != 'RESET') {
+      throw ApiException('Type RESET to confirm.');
+    }
+    personalityReset = true;
+    return 'Personality reset. Memories are unchanged.';
+  }
+
+  @override
+  Future<String> resetEverything(AccountSession session, String confirmation) async {
+    if (confirmation != 'RESET') {
+      throw ApiException('Type RESET to confirm.');
+    }
+    everythingReset = true;
+    return 'The assistant was reset. The assistant id is unchanged.';
+  }
+
+  @override
+  Future<String> eraseAccount(AccountSession session, String confirmation) async {
+    if (confirmation != 'DELETE') {
+      throw ApiException('Type DELETE to confirm.');
+    }
+    erased = true;
+    return 'The account and its personal data were erased.';
   }
 }

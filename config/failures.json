@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "description": "What the person sees when something fails, and the one next step. Analytics never includes these messages' free text.",
+  "states": {
+    "service_unreachable": {
+      "title": "JERRY can't reach the relay.",
+      "recovery": "Check the address you chose, or try again."
+    },
+    "not_authenticated": {
+      "title": "That email or password is wrong.",
+      "recovery": "Try again, or create the account if this is the first device."
+    },
+    "plan_limit": {
+      "title": "Your plan includes 1 phone and 1 laptop. Add another device for an extra fee.",
+      "recovery": "Accept the fee to add it, or remove a device you no longer use."
+    },
+    "child_restricted": {
+      "title": "A parent PIN is required.",
+      "recovery": "Enter the parent PIN to leave this child profile."
+    },
+    "device_revoked": {
+      "title": "This device was removed.",
+      "recovery": "Pair it again from a device you still trust."
+    },
+    "microphone_unavailable": {
+      "title": "This device has no microphone.",
+      "recovery": "You can keep going in text. Setup can finish without audio."
+    },
+    "confirmation_required": {
+      "title": "That needs a confirmation.",
+      "recovery": "Type RESET to reset, or DELETE to erase the account."
+    },
+    "invalid_action": {
+      "title": "That can't be done from here.",
+      "recovery": "Go back a step and try the action that belongs there."
+    }
+  }
+}

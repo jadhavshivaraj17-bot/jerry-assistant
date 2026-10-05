@@ -79,3 +79,14 @@ def normalize_display_name(raw: str, rules: NameRules | None = None) -> str:
             detail="characters",
         )
     return name
+
+
+def text_direction(value: str | None) -> str:
+    """First strong character wins. Arabic and Hebrew display right to left."""
+    for ch in value or "":
+        bidi = unicodedata.bidirectional(ch)
+        if bidi in {"R", "AL", "AN"}:
+            return "rtl"
+        if bidi == "L":
+            return "ltr"
+    return "ltr"

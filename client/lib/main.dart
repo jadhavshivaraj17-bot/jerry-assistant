@@ -10,6 +10,7 @@ import 'session/sign_in_screen.dart';
 import 'session/token_store.dart';
 import 'speech/speech_preview.dart';
 import 'speech/voice_match.dart';
+import 'text/bidi.dart';
 import 'theme.dart';
 
 void main() {
@@ -215,9 +216,16 @@ class HomePage extends StatelessWidget {
       children: [
         Text('Personal assistant', style: text.headlineMedium),
         const SizedBox(height: 8),
-        Text(
-          "One account, your laptop and your phone. $name is the name you chose — it is not preset.",
-          style: text.bodyLarge,
+        Text.rich(
+          TextSpan(
+            style: text.bodyLarge,
+            children: [
+              const TextSpan(text: 'One account, your laptop and your phone. '),
+              TextSpan(text: isolateName(name)),
+              const TextSpan(text: ' is the name you chose — it is not preset.'),
+            ],
+          ),
+          key: const Key('home-name-line'),
         ),
         const SizedBox(height: 20),
         SummaryCard(snapshot: setup),
@@ -303,7 +311,12 @@ class SettingsPage extends StatelessWidget {
         _InfoCard(
           title: 'Identity',
           body:
-              '$name is the display name from setup. The wake phrase and pronunciation are on the summary. Sign in on the welcome screen to pair devices and use the relay.',
+              '${isolateName(name)} is the display name from setup. The wake phrase and pronunciation are on the summary. Sign in on the welcome screen to pair devices and use the relay.',
+        ),
+        const _InfoCard(
+          title: 'Your data',
+          body:
+              'Sign in to export this account, reset the personality, reset everything, or delete it. Resetting the personality keeps memory. Resetting everything keeps the assistant id. Deleting the account removes personal data. Type RESET or DELETE when you are signed in.',
         ),
         const _InfoCard(
           title: 'Laptop and phone',

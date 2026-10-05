@@ -7,6 +7,7 @@ connected yet. An owner plan, or an email in owner_emails, is not limited.
 
 from __future__ import annotations
 
+import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,10 +34,18 @@ def load_billing() -> dict:
     return load_json("config/billing.json")
 
 
-def is_owner_email(email: str | None, config: dict | None = None) -> bool:
+def owner_emails(config: dict | None = None) -> set[str]:
+    """Addresses from config plus JERRY_OWNER_EMAILS. The install sets the env var."""
     config = config or load_billing()
+    found = {item.strip().lower() for item in config.get("owner_emails", []) if str(item).strip()}
+    raw = os.environ.get("JERRY_OWNER_EMAILS", "")
+    found.update(part.strip().lower() for part in raw.split(",") if part.strip())
+    return found
+
+
+def is_owner_email(email: str | None, config: dict | None = None) -> bool:
     normalized = (email or "").strip().lower()
-    return normalized in {item.strip().lower() for item in config.get("owner_emails", [])}
+    return bool(normalized) and normalized in owner_emails(config)
 
 
 def plan_name_for(email: str | None, config: dict | None = None) -> str:

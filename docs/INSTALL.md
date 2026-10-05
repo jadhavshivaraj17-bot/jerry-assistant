@@ -1,0 +1,132 @@
+# Install for the owner
+
+This is the setup for one person who has two laptops and one Android phone. The relay runs on one of the laptops. The phone chooses which laptop a command goes to. The owner’s email is not in the repository. You set it when you install.
+
+The app asks, on first launch, for the JERRY cloud or a relay on your own machine. For this setup, tap **On my own machine**. Do not leave that choice blank, and do not let an installer pick it.
+
+## 1. Pick the laptop that stays on
+
+Use the laptop that is usually at home and can stay awake. That machine runs the relay. The other laptop is only a client. Both laptops can still be commanded from the phone.
+
+Install Docker on the relay laptop. This repository’s image was not built in the development environment, so the first `docker compose up --build` on the laptop is the build that matters.
+
+## 2. Set the owner email
+
+In the directory that contains `docker-compose.yml`:
+
+```bash
+# Replace this with the real email. Do not commit the change.
+export JERRY_OWNER_EMAILS="you@example.com"
+```
+
+Or put that line in a `.env` file next to `docker-compose.yml` and do not commit the file. Compose reads `JERRY_OWNER_EMAILS` from the environment. An empty value means the account is a normal customer: one phone and one laptop. The owner plan, which pairs both laptops, exists only when this email matches the account you create in step 5.
+
+`JERRY_RELAY_DEPLOYMENT` stays `self_hosted`. Files then use the shared disk, which is the `jerry-data` volume mounted at `/data`.
+
+## 3. Start the relay
+
+```bash
+docker compose up --build
+```
+
+The API listens on port 8787. The database and relay files stay in the `jerry-data` volume. Check it:
+
+```bash
+curl -s http://127.0.0.1:8787/health
+```
+
+You want `{"status":"ok","service":"jerry"}`.
+
+Find the laptop’s address on your home network, for example `http://192.168.1.20:8787`. The phone and the second laptop need that address. `http://127.0.0.1:8787` works only on the relay laptop itself.
+
+If you develop without Docker:
+
+```bash
+cd server
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+export JERRY_OWNER_EMAILS="you@example.com"
+export JERRY_RELAY_DEPLOYMENT="self_hosted"
+uvicorn app.main:app --host 0.0.0.0 --port 8787
+```
+
+Binding to `0.0.0.0` is what lets the phone reach the laptop. The development default of `127.0.0.1` is only for the machine you are sitting at.
+
+## 4. Install the app on the phone and both laptops
+
+From `client/`:
+
+```bash
+flutter pub get
+flutter build apk --debug          # Android phone
+flutter build windows --debug      # Windows laptop
+flutter build macos --debug        # Mac laptop
+```
+
+Install the APK on the phone and the desktop build on each laptop. A browser build is only for a quick look. It is not a phone or a laptop seat:
+
+```bash
+flutter run -d web-server --web-hostname 127.0.0.1 --web-port 8791
+```
+
+## 5. First launch on the phone
+
+1. Open JERRY.
+2. Tap **On my own machine**. Do not tap **JERRY cloud** for this setup.
+3. The address to use is the relay laptop’s address from step 3, such as `http://192.168.1.20:8787`. The example `http://127.0.0.1:8787` is only correct when the app is running on the relay laptop.
+4. Tap **Sign in**, then **Create account**.
+5. Use the same email you put in `JERRY_OWNER_EMAILS`, and a password of at least 8 characters.
+6. The phone is the included phone. The response includes an assistant id like `JRY-XXXX-XXXX`. That id does not change if you rename the assistant later.
+
+## 6. Pair both laptops
+
+On the phone, open the account screen and tap **Add a device**. You get a short code and a `jerry://pair` QR image.
+
+On the first laptop:
+
+1. Open JERRY and tap **On my own machine**.
+2. Point it at the same relay address. On this laptop, `http://127.0.0.1:8787` is correct only if this is the machine running the relay. The second laptop uses the relay laptop’s network address.
+3. Tap **Sign in**, then **I already have an account**, and sign in with the same email and password. That sign-in does not use a laptop seat yet.
+4. On the account screen, enter the pairing code, name the laptop (for example `Home laptop`), choose **Mac** or **Windows**, and tap **Pair laptop**.
+
+On the second laptop, repeat with a different name such as `Office laptop` and the matching system. Because the account email is the owner plan, the second laptop is not an extra-fee device. A customer account without `JERRY_OWNER_EMAILS` would be stopped with: “Your plan includes 1 phone and 1 laptop. Add another device for an extra fee.”
+
+The phone lists both laptops. The newest paired laptop is selected until you pick the other one in the laptop menu. Each command goes to the laptop you picked.
+
+Removing a laptop (Remove) revokes it and lapses its seat. Pairing a replacement on a customer plan asks for a transfer. The owner plan does not.
+
+## 7. Household and a parent PIN
+
+On the phone, name the household and tap **Create household**. Add a child from a paired device with `POST /v1/household/members` (the account screen creates the household; adding a child is the members route).
+
+Set a parent PIN of 4 to 8 digits with **Set parent PIN**. Leaving a child profile requires that PIN. Opening a child profile does not. A child cannot set the PIN. The PIN is stored as a hash and is not written into the audit log.
+
+## 8. Export, reset, and delete
+
+On the signed-in account screen:
+
+- **Export** downloads the email, the profile, name history, memories, and devices. Passwords and tokens are not included.
+- **Reset personality** asks you to type `RESET`. Memory stays. The name stays.
+- **Reset everything** asks you to type `RESET`. The name, voice, wake phrase, and memories are cleared. The assistant id stays.
+- **Delete account** asks you to type `DELETE`. Personal data, including that user’s name history and audit rows, is removed. One anonymized “account erased” row remains for up to 12 months.
+
+Before sign-in, Settings says to sign in before any of those actions.
+
+## Hosted relay, for someone else
+
+`https://relay.jerry.app` is the address in `config/relay.json`. It is not a live host in this repository. A hosted deploy sets:
+
+```bash
+export JERRY_RELAY_DEPLOYMENT="hosted"
+export JERRY_S3_ENDPOINT="https://s3.example.com"
+export JERRY_S3_BUCKET="jerry-relay"
+export JERRY_S3_ACCESS_KEY="..."
+export JERRY_S3_SECRET_KEY="..."
+```
+
+Without those four S3 variables, a hosted relay refuses to store a file. With them, this build still writes the file on the relay disk after the check. It does not upload to the bucket yet. The owner’s laptop does not need any of those variables.
+
+## What this install does not include
+
+The language model, speech-to-text, the wake-word spotter, reminders, messages, and device control are proposed in `docs/PLAN.md` as Phases 8 through 13. They are not in this install. No API key is compiled into the app.

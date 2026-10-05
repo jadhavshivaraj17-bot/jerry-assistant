@@ -4,5 +4,9 @@
   "max_file_bytes": 52428800,
   "retention_hours": 24,
   "hosted_base_url": "https://relay.jerry.app",
-  "self_hosted_example": "http://127.0.0.1:8787"
+  "self_hosted_example": "http://127.0.0.1:8787",
+  "storage": {
+    "self_hosted": "shared_disk",
+    "hosted": "s3"
+  }
 }

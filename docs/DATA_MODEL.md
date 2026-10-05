@@ -1,0 +1,74 @@
+# Data model
+
+Security-bound rows and the presentational profile are different tables. `display_name` is not a foreign key and not an authentication factor. `assistant_id` is the profile’s primary key. It is immutable. The person can see it. It is not a password.
+
+## Account and security
+
+| Table | What it holds |
+| --- | --- |
+| `tenants` | One workspace. |
+| `accounts` | The subscription owner inside a tenant. |
+| `users` | A person. Email is unique when set. |
+| `credentials` | scrypt password hash. The seeded dev token is still SHA-256. |
+| `auth_tokens` | One hash per device session. Revoke sets `revoked_at`. |
+| `devices` | Name, platform, trust, role (`phone`, `laptop`, or `other`), and seat state (`active`, `lapsed`, `transferred`). A browser sign-in is `other` and is not a billed seat. |
+| `subscriptions` | Plan `base`, `owner`, or the seeded `personal`. |
+| `permissions` | Optional deny rows. Setup choices live on the profile until the skills layer turns them into grants. |
+| `security_policies` | Account policy strings. A rename does not write this table. |
+| `pairing_codes` | One-time code hash. Consumed when a device pairs. |
+| `billing_events` | A stub fee. No card is charged. Amounts in config are null. |
+| `device_entitlements` | An add-on seat that was granted and maybe consumed. |
+
+## Identity
+
+| Table | What it holds |
+| --- | --- |
+| `assistant_profiles` | One row per user. `assistant_id` and `user_id` do not change. Display name, personality, voice, wake phrase, pronunciation, what to call the person, modes, device overrides, and a version for sync. |
+| `name_history` | Append-only for ordinary writes. Kinds: `initial`, `apply`, `undo`, `revert`, `reset`. A `reset` does not use a daily rename slot. Stamp is `changed_at`. |
+| `memories` | Private to `user_id` and `assistant_id`. No name column. |
+| `audit_log` | Append-only for ordinary writes. No foreign keys, so a row can outlive a profile. Stamp is `created_at`. |
+| `onboarding_sessions` | The saved step, including `relay_mode` and `relay_url`. |
+| `device_sync` | The version and wake phrase a device last applied. |
+
+## Household
+
+| Table | What it holds |
+| --- | --- |
+| `households` | Name, whether the shared space is on, and `pin_hash` (scrypt, 4 to 8 digits). The PIN is never copied into the audit detail. |
+| `household_members` | `owner`, `adult`, or `child`. A person under 13 is a child even if someone asks for adult. One household per user. |
+| `device_profiles` | Which member a shared device is acting as. The device token stays with the signed-in person. |
+| `household_notes` | The opt-in shared space. Private memories stay in `memories`. |
+| `speaker_enrollments` | Scaffold. The flag is off. `voiceprint_ref` is a placeholder, not audio. Delete sets `deleted_at` and clears the reference. |
+| `tenant_naming_policies` | `unrestricted`, `blocklist`, `allowlist`, or `required_name`. The safety filter still runs first. |
+
+## Relay
+
+| Table | What it holds |
+| --- | --- |
+| `relay_commands` | A signed command, its status, and the result. |
+| `relay_nonces` | A nonce already used by a device. |
+| `device_files` | A streamed file. Content on disk, empty content column, `expires_at` 24 hours out, 50 MB max. |
+
+Self-hosted files use the shared disk (`JERRY_RELAY_DIR`, the Docker volume). Hosted mode is selected with `JERRY_RELAY_DEPLOYMENT=hosted` and expects S3-compatible settings. This build does not upload to S3. See `docs/INSTALL.md`.
+
+## Privacy
+
+| Table | What it holds |
+| --- | --- |
+| `privacy_permits` | A short-lived row. Scope `erasure` allows deleting one user’s name history and audit rows. Scope `retention` allows deleting rows older than `expires_before`. The permit is removed in the same transaction. |
+| `analytics_daily` | One count per event per UTC day. Columns are `day`, `event`, and `count`. There is no user, email, name, assistant id, or utterance. |
+
+Allowed events: `app_opened`, `setup_finished`, `sign_in`, `relay_chosen`, `command_failed`, `export_requested`, `reset_personality`, `reset_everything`, `erase_requested`. A value that looks like an email, or a detail longer than 40 characters, is rejected.
+
+## Retention
+
+| Data | How long | Erasure |
+| --- | --- | --- |
+| Name history | 730 days (24 months) | Deleted immediately for that user |
+| Audit log | 365 days (12 months) | That user’s rows are deleted immediately. One new row is appended: `user_id` null, actor `privacy`, action `account_erased`, detail `personal data removed`. That row then follows the 12-month window. |
+| Relay files | 24 hours | Not part of the account export |
+| Memories, devices, tokens, credentials | Until the person deletes the account or resets | Reset personality keeps memories. Reset everything deletes memories and clears the name, voice, and wake phrase. The assistant id stays. |
+
+UPDATE on `audit_log` and `name_history` is always rejected. DELETE is rejected unless a matching `privacy_permits` row is visible. The Audit Service still has no delete method. Only `PrivacyService` inserts a permit.
+
+Residency (which region the disks sit in) is still open. The windows above are the GDPR and UAE PDPL storage-limitation defaults.

@@ -7,6 +7,7 @@ it does not delete the profile or the memories.
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.config_loader import load_json
 from app.domain import PERSONALIZATION_FIELDS
 from app.errors import IdentityError
+from app.security_hash import hash_password, secrets_match
 from app.models import (
     Account,
     AssistantProfile,
@@ -138,6 +140,7 @@ class HouseholdService:
         member_user_id: str,
         now: datetime,
         parent_confirmed: bool = False,
+        parent_pin: str | None = None,
     ) -> dict:
         self._need("household_multi_user", "Household profiles are turned off on this service.")
         actor = self._require_member(session, actor_user_id)
@@ -150,11 +153,10 @@ class HouseholdService:
         current = session.get(DeviceProfile, device_id)
         if current is not None and current.user_id != member_user_id:
             active = self._require_member(session, current.user_id)
-            if active.role == "child" and not parent_confirmed:
-                raise IdentityError(
-                    "child_restricted",
-                    "A parent has to confirm before this device leaves the child profile.",
-                )
+            if active.role == "child":
+                if not parent_confirmed:
+                    raise IdentityError("child_restricted", "Enter the parent PIN to leave this child profile.")
+                self._require_parent_pin(session, actor.household_id, parent_pin)
         if current is None:
             current = DeviceProfile(
                 device_id=device_id,
@@ -176,6 +178,25 @@ class HouseholdService:
             "label": target.label,
             "role": target.role,
         }
+
+    def set_parent_pin(self, session: Session, *, actor_user_id: str, pin: str, now: datetime) -> dict:
+        member = self._require_member(session, actor_user_id)
+        if member.role == "child":
+            raise IdentityError("child_restricted", "A child can't set the parent PIN.")
+        if not re.fullmatch(r"\d{4,8}", pin or ""):
+            raise IdentityError("invalid_action", "Use a parent PIN of 4 to 8 digits.")
+        household = session.get(Household, member.household_id)
+        household.pin_hash = hash_password(pin)
+        self._audit(session, actor_user_id, None, now, "parent_pin_set", "updated")
+        session.flush()
+        return {"household_id": household.id, "pin_set": True}
+
+    def _require_parent_pin(self, session: Session, household_id: str, pin: str | None) -> None:
+        household = session.get(Household, household_id)
+        if household is None or not household.pin_hash:
+            raise IdentityError("child_restricted", "Set a parent PIN before leaving a child profile.")
+        if not pin or not secrets_match(household.pin_hash, pin):
+            raise IdentityError("child_restricted", "Enter the parent PIN to leave this child profile.")
 
     def active_user_id(self, session: Session, *, device_id: str | None, fallback_user_id: str) -> str:
         if not device_id or not self.flags.get("household_multi_user"):

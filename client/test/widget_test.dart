@@ -9,6 +9,7 @@ import 'package:jerry/product.dart';
 import 'package:jerry/session/token_store.dart';
 import 'package:jerry/speech/speech_preview.dart';
 import 'package:jerry/speech/voice_match.dart';
+import 'package:jerry/text/bidi.dart';
 
 Future<void> chooseOwnMachine(WidgetTester tester) async {
   await tester.ensureVisible(find.text('On my own machine'));
@@ -243,6 +244,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Language model'), findsOneWidget);
     expect(find.textContaining('No key is included'), findsOneWidget);
+    expect(find.textContaining('Sign in to export'), findsOneWidget);
     expect(find.text('Add a device'), findsOneWidget);
   });
 
@@ -308,7 +310,7 @@ void main() {
   });
 
   testWidgets('the device token is restored from the keystore and cleared on sign out', (tester) async {
-    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.physicalSize = const Size(800, 4200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -398,5 +400,111 @@ void main() {
     expect(speech.lines.last.text, contains('Noor'));
     expect(speech.lines.last.text.contains('Nova'), isFalse);
     expect(find.textContaining('Hey Nova'), findsWidgets);
+  });
+
+  test('arabic names stay isolated and hindi stays left to right', () {
+    expect(textDirectionFor('مريم'), 'rtl');
+    expect(textDirectionFor('نور'), 'rtl');
+    expect(textDirectionFor('किरण'), 'ltr');
+    expect(textDirectionFor('Nova'), 'ltr');
+    expect(isolateName('مريم'), '\u2067مريم\u2069');
+    expect(isolateName('Nova'), '\u2066Nova\u2069');
+  });
+
+  testWidgets('an arabic assistant name does not reverse the english sentence', (tester) async {
+    const snapshot = OnboardingSnapshot(
+      step: 'summary',
+      variant: 'full',
+      prompt: '',
+      steps: [],
+      stepIndex: 8,
+      stepCount: 9,
+      assistantName: 'مريم',
+      userName: 'Alex',
+    );
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: HomePage(setup: snapshot))));
+    final name = tester.widget<Text>(find.byKey(const Key('assistant-name')));
+    expect(name.data, 'مريم');
+    expect(name.textDirection, TextDirection.rtl);
+    final line = tester.widget<Text>(find.byKey(const Key('home-name-line')));
+    final sentence = line.textSpan!.toPlainText();
+    expect(sentence, startsWith('One account'));
+    expect(sentence, contains('\u2067مريم\u2069'));
+  });
+
+  testWidgets('large text still shows the relay choice', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const JerryApp());
+    await tester.pumpAndSettle();
+    expect(find.text('JERRY cloud'), findsOneWidget);
+    await tester.ensureVisible(find.text('On my own machine'));
+    await tester.pumpAndSettle();
+    expect(find.text('On my own machine'), findsOneWidget);
+    await tester.tap(find.text('On my own machine'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set up step by step'), findsOneWidget);
+  });
+
+  testWidgets('privacy actions require RESET or DELETE', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = MemoryJerryApi();
+    await tester.pumpWidget(JerryApp(api: api));
+    await chooseOwnMachine(tester);
+    await tester.ensureVisible(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('account-email')), 'owner@example.com');
+    await tester.enterText(find.byKey(const Key('account-password')), 'correct-horse');
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Reset personality'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reset personality'));
+    await tester.pumpAndSettle();
+    expect(find.text('Type RESET to confirm.'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('privacy-confirmation')), 'RESET');
+    await tester.ensureVisible(find.text('Reset personality'));
+    await tester.tap(find.text('Reset personality'));
+    await tester.pumpAndSettle();
+    expect(find.text('Personality reset. Memories are unchanged.'), findsOneWidget);
+    expect(api.personalityReset, isTrue);
+
+    await tester.ensureVisible(find.text('Reset everything'));
+    await tester.tap(find.text('Reset everything'));
+    await tester.pumpAndSettle();
+    expect(find.text('The assistant was reset. The assistant id is unchanged.'), findsOneWidget);
+    expect(api.everythingReset, isTrue);
+
+    await tester.ensureVisible(find.byKey(const Key('parent-pin')));
+    await tester.enterText(find.byKey(const Key('parent-pin')), '2468');
+    await tester.ensureVisible(find.text('Set parent PIN'));
+    await tester.tap(find.text('Set parent PIN'));
+    await tester.pumpAndSettle();
+    expect(api.parentPin, '2468');
+    expect(find.text('Parent PIN saved.'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Export'));
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Keep the morning note') , findsNothing);
+    expect(find.textContaining('Exported owner@example.com'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('privacy-confirmation')), 'DELETE');
+    await tester.ensureVisible(find.text('Delete account'));
+    await tester.tap(find.text('Delete account'));
+    await tester.pumpAndSettle();
+    expect(api.erased, isTrue);
+    expect(find.text('Sign in'), findsOneWidget);
   });
 }

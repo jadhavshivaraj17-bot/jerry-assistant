@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "description": "Device seats are enforced at pairing. Amounts stay unset until a provider is chosen. The stub records the fee and does not charge a card.",
+  "description": "Device seats are enforced at pairing. Amounts stay unset until a provider is chosen. The stub records the fee and does not charge a card. Owner addresses are not stored here. Set JERRY_OWNER_EMAILS when you install the relay.",
   "provider": "stub",
   "currency": "USD",
   "addon_fee_cents": null,
   "transfer_fee_cents": null,
   "transfer_fee_required": true,
-  "owner_emails": ["alex@example.com"],
+  "owner_emails": [],
   "plans": {
     "base": {
       "unlimited": false,
