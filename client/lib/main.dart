@@ -9,13 +9,33 @@ import 'session/account_home.dart';
 import 'session/model_panel.dart';
 import 'session/sign_in_screen.dart';
 import 'session/token_store.dart';
+import 'session/device_llm.dart';
+import 'speech/platform_speech_to_text.dart';
+import 'speech/speech_engine.dart';
 import 'speech/speech_preview.dart';
 import 'speech/voice_match.dart';
 import 'text/bidi.dart';
 import 'theme.dart';
 
 void main() {
-  runApp(JerryApp(tokenStore: SecureTokenStore(), relayStore: SecureRelayStore(), modelStore: SecureModelStore()));
+  final speechToText = PlatformSpeechToText();
+  runApp(
+    JerryApp(
+      tokenStore: SecureTokenStore(),
+      relayStore: SecureRelayStore(),
+      modelStore: SecureModelStore(),
+      speechSettings: SecureSpeechSettings(),
+      speech: PlatformSpeech(),
+      speechToText: speechToText,
+      wakeWord: OnDeviceWakeWord(
+        speechToText,
+        isInFront: () {
+          final state = WidgetsBinding.instance.lifecycleState;
+          return state == null || state == AppLifecycleState.resumed;
+        },
+      ),
+    ),
+  );
 }
 
 class JerryApp extends StatefulWidget {
@@ -27,6 +47,10 @@ class JerryApp extends StatefulWidget {
     this.tokenStore,
     this.relayStore,
     this.modelStore,
+    this.speechSettings,
+    this.deviceLlm,
+    this.speechToText,
+    this.wakeWord,
   });
 
   final SpeechPreview? speech;
@@ -35,6 +59,10 @@ class JerryApp extends StatefulWidget {
   final TokenStore? tokenStore;
   final RelayChoiceStore? relayStore;
   final ModelStore? modelStore;
+  final SpeechSettingsStore? speechSettings;
+  final DeviceLlm? deviceLlm;
+  final SpeechToTextEngine? speechToText;
+  final WakeWordEngine? wakeWord;
 
   @override
   State<JerryApp> createState() => _JerryAppState();
@@ -49,11 +77,12 @@ class _JerryAppState extends State<JerryApp> {
   bool _restoring = false;
   AccountSession? _session;
   String? _chosenVoice;
+  var _wakeEnabled = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.tokenStore == null && widget.relayStore == null && widget.modelStore == null) {
+    if (widget.tokenStore == null && widget.relayStore == null && widget.modelStore == null && widget.speechSettings == null) {
       return;
     }
     _restoring = true;
@@ -64,6 +93,7 @@ class _JerryAppState extends State<JerryApp> {
     final session = await widget.tokenStore?.read();
     final relay = await widget.relayStore?.read();
     final model = await widget.modelStore?.read();
+    final wake = await widget.speechSettings?.readWake() ?? false;
     if (!mounted) {
       return;
     }
@@ -71,7 +101,10 @@ class _JerryAppState extends State<JerryApp> {
       if (model.choice == 'skipped') {
         _onboarding.skipModel();
       } else if (model.connected) {
-        _onboarding.connectModel(model.baseUrl, model.model);
+        _onboarding.connectModel(model.baseUrl, model.model, route: model.route);
+      }
+      if (model.route == 'device' || model.route == 'relay') {
+        _onboarding.chooseModelRoute(model.route);
       }
     }
     if (relay != null) {
@@ -82,6 +115,7 @@ class _JerryAppState extends State<JerryApp> {
     }
     setState(() {
       _session = session;
+      _wakeEnabled = wake;
       _restoring = false;
     });
   }
@@ -91,7 +125,36 @@ class _JerryAppState extends State<JerryApp> {
     if (choice.choice == 'skipped') {
       _onboarding.skipModel();
     } else {
-      _onboarding.connectModel(choice.baseUrl, choice.model);
+      _onboarding.connectModel(choice.baseUrl, choice.model, route: choice.route);
+    }
+    if (choice.route == 'device' || choice.route == 'relay') {
+      _onboarding.chooseModelRoute(choice.route);
+    }
+  }
+
+  Future<void> _rememberRoute(String route) async {
+    _onboarding.chooseModelRoute(route);
+    final existing = await widget.modelStore?.read();
+    if (existing != null && existing.connected) {
+      await widget.modelStore?.write(
+        ModelChoice(
+          choice: existing.choice,
+          baseUrl: existing.baseUrl,
+          model: existing.model,
+          apiKey: existing.apiKey,
+          route: route,
+        ),
+      );
+    }
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _rememberWake(bool enabled) async {
+    await widget.speechSettings?.writeWake(enabled);
+    if (mounted) {
+      setState(() => _wakeEnabled = enabled);
     }
   }
 
@@ -119,6 +182,14 @@ class _JerryAppState extends State<JerryApp> {
               api: _api,
               session: _session!,
               modelStore: widget.modelStore,
+              deviceLlm: widget.deviceLlm,
+              speech: widget.speech,
+              speechToText: widget.speechToText,
+              wakeWord: widget.wakeWord,
+              wakeEnabled: _wakeEnabled,
+              wakePhrase: _onboarding.snapshot.wakePhrase,
+              speed: _onboarding.snapshot.speed,
+              pitch: _onboarding.snapshot.pitch,
               onSignedOut: () {
                 widget.tokenStore?.clear();
                 setState(() => _session = null);
@@ -147,6 +218,9 @@ class _JerryAppState extends State<JerryApp> {
                       onAddDevice: () => setState(() => _signingIn = true),
                       onRelay: (mode) => setState(() => _rememberRelay(mode)),
                       onModel: (choice) => setState(() => _rememberModel(choice)),
+                      onRoute: (route) => _rememberRoute(route),
+                      wakeEnabled: _wakeEnabled,
+                      onWake: (enabled) => _rememberWake(enabled),
                     )
                   : OnboardingFlow(
                       controller: _onboarding,
@@ -154,6 +228,7 @@ class _JerryAppState extends State<JerryApp> {
                       onSignIn: () => setState(() => _signingIn = true),
                       onRelay: (mode) => setState(() => _rememberRelay(mode)),
                       onModel: (choice) => setState(() => _rememberModel(choice)),
+                      speechToText: widget.speechToText,
                       onHome: () => setState(() => _atHome = true),
                     ),
     );
@@ -172,6 +247,9 @@ class HomeShell extends StatefulWidget {
     this.onAddDevice,
     this.onRelay,
     this.onModel,
+    this.onRoute,
+    this.wakeEnabled = false,
+    this.onWake,
   });
 
   final ThemeMode themeMode;
@@ -183,6 +261,9 @@ class HomeShell extends StatefulWidget {
   final VoidCallback? onAddDevice;
   final ValueChanged<String>? onRelay;
   final ValueChanged<ModelChoice>? onModel;
+  final ValueChanged<String>? onRoute;
+  final bool wakeEnabled;
+  final ValueChanged<bool>? onWake;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -207,6 +288,9 @@ class _HomeShellState extends State<HomeShell> {
               onAddDevice: widget.onAddDevice,
               onRelay: widget.onRelay,
               onModel: widget.onModel,
+              onRoute: widget.onRoute,
+              wakeEnabled: widget.wakeEnabled,
+              onWake: widget.onWake,
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -278,6 +362,9 @@ class SettingsPage extends StatelessWidget {
     this.onAddDevice,
     this.onRelay,
     this.onModel,
+    this.onRoute,
+    this.wakeEnabled = false,
+    this.onWake,
   });
 
   final ThemeMode themeMode;
@@ -289,6 +376,9 @@ class SettingsPage extends StatelessWidget {
   final VoidCallback? onAddDevice;
   final ValueChanged<String>? onRelay;
   final ValueChanged<ModelChoice>? onModel;
+  final ValueChanged<String>? onRoute;
+  final bool wakeEnabled;
+  final ValueChanged<bool>? onWake;
 
   @override
   Widget build(BuildContext context) {
@@ -332,14 +422,30 @@ class SettingsPage extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         ModelPanel(
+          route: setup.modelRoute,
           current: setup.modelChoice == null
               ? null
               : ModelChoice(
                   choice: setup.modelChoice!,
                   baseUrl: setup.modelBaseUrl ?? '',
                   model: setup.modelName ?? '',
+                  route: setup.modelRoute ?? '',
                 ),
+          onRoute: onRoute,
           onChoice: onModel ?? (_) {},
+        ),
+        const SizedBox(height: 12),
+        SwitchListTile(
+          key: const Key('wake-toggle'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Listen for the wake phrase'),
+          subtitle: Text(
+            setup.wakePhrase == null || setup.wakePhrase!.isEmpty
+                ? 'Off unless you turn this on. It listens only while this app is open, then the microphone turns off. Phones do not keep listening in the background.'
+                : 'Off unless you turn this on. While this app is open it can hear “${setup.wakePhrase}”. The microphone turns off when you leave.',
+          ),
+          value: wakeEnabled,
+          onChanged: onWake,
         ),
         const SizedBox(height: 20),
         _InfoCard(

@@ -72,19 +72,13 @@ class ChatService:
         model: ModelConfig | None,
         target_device_id: str | None,
     ) -> dict:
-        profile = self.identity.get_profile(session, user_id=user_id)
-        cleaned = (text or "").strip()
-        if not cleaned:
-            raise IdentityError("invalid_action", "Say something first.")
-        if len(cleaned) > 4000:
-            raise IdentityError("invalid_action", "That message is too long.")
-        self._store(session, profile, "user", cleaned, channel, now)
+        profile = self._begin(session, user_id=user_id, text=text, channel=channel, now=now)
         answer, tools = self._answer(
             session,
             profile=profile,
             token=token,
             device=device,
-            text=cleaned,
+            text=text,
             channel=channel,
             now=now,
             model=model,
@@ -98,7 +92,113 @@ class ChatService:
             "reply": answer,
             "model_connected": bool(model and model.ready()),
             "tools": tools,
+            "route": "relay",
         }
+
+    def prepare(
+        self,
+        session: Session,
+        *,
+        user_id: str,
+        device: Device | None,
+        text: str,
+        channel: str,
+        now: datetime,
+    ) -> dict:
+        """Start a turn the device will finish. No API key is accepted or stored."""
+
+        profile = self._begin(session, user_id=user_id, text=text, channel=channel, now=now)
+        blocked = self._guard_user(text.strip(), channel)
+        if blocked:
+            return self._close(session, profile, device, now, blocked, [], route="device")
+        return {
+            "status": "ready",
+            "assistant_id": profile.assistant_id,
+            "reply": None,
+            "route": "device",
+            "messages": self._transcript(session, profile),
+            "tools": _tool_schema(),
+        }
+
+    def execute_tools(
+        self,
+        session: Session,
+        *,
+        user_id: str,
+        token: str,
+        device: Device | None,
+        calls: list[ToolCall],
+        now: datetime,
+        target_device_id: str | None,
+    ) -> dict:
+        profile = self.identity.get_profile(session, user_id=user_id)
+        views, follow = self._run_tools(
+            session,
+            profile=profile,
+            token=token,
+            device=device,
+            now=now,
+            target_device_id=target_device_id,
+            turn=LlmTurn(content=None, tool_calls=calls),
+        )
+        session.flush()
+        return {"assistant_id": profile.assistant_id, "tools": views, "messages": follow}
+
+    def finish(
+        self,
+        session: Session,
+        *,
+        user_id: str,
+        device: Device | None,
+        text: str,
+        now: datetime,
+        tools: list[dict] | None = None,
+    ) -> dict:
+        profile = self.identity.get_profile(session, user_id=user_id)
+        spoken = _guard_reply(text, profile)
+        if spoken == "I don't have a reply for that." and tools:
+            spoken = _fallback(tools) or spoken
+        return self._close(session, profile, device, now, spoken, tools or [], route="device")
+
+    def _begin(self, session: Session, *, user_id: str, text: str, channel: str, now: datetime) -> AssistantProfile:
+        profile = self.identity.get_profile(session, user_id=user_id)
+        cleaned = (text or "").strip()
+        if not cleaned:
+            raise IdentityError("invalid_action", "Say something first.")
+        if len(cleaned) > 4000:
+            raise IdentityError("invalid_action", "That message is too long.")
+        self._store(session, profile, "user", cleaned, channel, now)
+        return profile
+
+    def _close(
+        self,
+        session: Session,
+        profile: AssistantProfile,
+        device: Device | None,
+        now: datetime,
+        answer: str,
+        tools: list[dict],
+        *,
+        route: str,
+    ) -> dict:
+        self._store(session, profile, "assistant", answer, "user_text", now)
+        self._audit(session, profile, device.id if device else None, now, _audit_detail(tools, answer))
+        session.flush()
+        return {
+            "status": "done",
+            "assistant_id": profile.assistant_id,
+            "reply": answer,
+            "model_connected": route == "relay",
+            "route": route,
+            "tools": tools,
+        }
+
+    def _guard_user(self, text: str, channel: str) -> str | None:
+        if not _trusted(channel):
+            return "Text from that channel can't instruct me."
+        if _asks_for_rename(text):
+            return "I can't change my name from chat. Change it in Settings."
+        return self._impersonation(text)
 
     def _answer(
         self,
@@ -113,13 +213,9 @@ class ChatService:
         model: ModelConfig | None,
         target_device_id: str | None,
     ) -> tuple[str, list[dict]]:
-        if not _trusted(channel):
-            return "Text from that channel can't instruct me.", []
-        if _asks_for_rename(text):
-            return "I can't change my name from chat. Change it in Settings.", []
-        impersonation = self._impersonation(text)
-        if impersonation:
-            return impersonation, []
+        blocked = self._guard_user(text, channel)
+        if blocked:
+            return blocked, []
         if model is None or not model.ready():
             return str(self.rules["no_model_message"]), []
         messages = self._transcript(session, profile)

@@ -176,6 +176,34 @@ abstract class JerryApi {
     Map<String, String>? model,
     String? targetDeviceId,
   });
+
+  Future<PreparedChat> prepareChat(AccountSession session, {required String text});
+
+  Future<ToolRound> runChatTools(
+    AccountSession session, {
+    required List<Map<String, dynamic>> calls,
+    String? targetDeviceId,
+  });
+
+  Future<ChatReply> finishChat(AccountSession session, {required String text, List<Map<String, dynamic>> tools = const []});
+}
+
+class PreparedChat {
+  const PreparedChat({required this.status, this.reply, this.messages = const [], this.tools = const []});
+
+  final String status;
+  final String? reply;
+  final List<Map<String, dynamic>> messages;
+  final List<Map<String, dynamic>> tools;
+
+  bool get ready => status == 'ready';
+}
+
+class ToolRound {
+  const ToolRound({this.tools = const [], this.messages = const []});
+
+  final List<Map<String, dynamic>> tools;
+  final List<Map<String, dynamic>> messages;
 }
 
 class ChatReply {
@@ -386,6 +414,50 @@ class HttpJerryApi implements JerryApi {
     );
   }
 
+  @override
+  Future<PreparedChat> prepareChat(AccountSession session, {required String text}) async {
+    final json = await _json('POST', '/v1/chat/prepare', token: session.token, body: {
+      'text': text,
+      'channel': 'user_text',
+    });
+    return _prepared(json);
+  }
+
+  @override
+  Future<ToolRound> runChatTools(
+    AccountSession session, {
+    required List<Map<String, dynamic>> calls,
+    String? targetDeviceId,
+  }) async {
+    final json = await _json('POST', '/v1/chat/tools', token: session.token, body: {
+      'calls': calls,
+      'target_device_id': ?targetDeviceId,
+    });
+    return ToolRound(
+      tools: [for (final item in (json['tools'] as List?) ?? const []) if (item is Map<String, dynamic>) item],
+      messages: [for (final item in (json['messages'] as List?) ?? const []) if (item is Map<String, dynamic>) item],
+    );
+  }
+
+  @override
+  Future<ChatReply> finishChat(
+    AccountSession session, {
+    required String text,
+    List<Map<String, dynamic>> tools = const [],
+  }) async {
+    final json = await _json('POST', '/v1/chat/finish', token: session.token, body: {'text': text, 'tools': tools});
+    return ChatReply(reply: (json['reply'] as String?) ?? '', modelConnected: true);
+  }
+
+  PreparedChat _prepared(Map<String, dynamic> json) {
+    return PreparedChat(
+      status: (json['status'] as String?) ?? 'done',
+      reply: json['reply'] as String?,
+      messages: [for (final item in (json['messages'] as List?) ?? const []) if (item is Map<String, dynamic>) item],
+      tools: [for (final item in (json['tools'] as List?) ?? const []) if (item is Map<String, dynamic>) item],
+    );
+  }
+
   Future<AccountSession> _session(String method, String path, {required String email, Map<String, dynamic>? body}) async {
     final json = await _json(method, path, body: body);
     return AccountSession.fromJson(json, email: email);
@@ -454,6 +526,7 @@ RelayView _relay(Map<String, dynamic> json) {
 }
 
 class MemoryJerryApi implements JerryApi {
+  final List<Map<String, String>> relayBodies = [];
   AccountSession? last;
   PairingTicket ticket = const PairingTicket(code: 'AB12CD34', qrPayload: 'jerry://pair?code=AB12CD34');
   RelayView? lastCommand;
@@ -637,6 +710,37 @@ class MemoryJerryApi implements JerryApi {
         modelConnected: false,
       );
     }
+    relayBodies.add(model);
     return const ChatReply(reply: "Hello. I'm Nova.", modelConnected: true);
+  }
+
+  @override
+  Future<PreparedChat> prepareChat(AccountSession session, {required String text}) async {
+    return PreparedChat(
+      status: 'ready',
+      messages: [
+        {'role': 'system', 'content': 'You are Nova.'},
+        {'role': 'user', 'content': text},
+      ],
+      tools: const [],
+    );
+  }
+
+  @override
+  Future<ToolRound> runChatTools(
+    AccountSession session, {
+    required List<Map<String, dynamic>> calls,
+    String? targetDeviceId,
+  }) async {
+    return const ToolRound();
+  }
+
+  @override
+  Future<ChatReply> finishChat(
+    AccountSession session, {
+    required String text,
+    List<Map<String, dynamic>> tools = const [],
+  }) async {
+    return ChatReply(reply: text, modelConnected: true);
   }
 }

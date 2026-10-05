@@ -2,7 +2,7 @@
 
 JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
 
-Phases 1 through 8 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, device seats, privacy, and text chat with a language model. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Resetting everything keeps the assistant id. Deleting the account removes personal data.
+Phases 1 through 9 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, device seats, privacy, text chat, and speech. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Resetting everything keeps the assistant id. Deleting the account removes personal data.
 
 The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). The owner’s install (relay on one laptop, two laptops, one Android phone) is in [docs/INSTALL.md](docs/INSTALL.md). Setup is diagrammed in [docs/ONBOARDING.md](docs/ONBOARDING.md). Tables are in [docs/DATA_MODEL.md](docs/DATA_MODEL.md). Flags are in [docs/FLAGS.md](docs/FLAGS.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
@@ -24,8 +24,9 @@ The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). The own
 | Privacy | Export, reset personality (memory stays), reset everything (assistant id stays), and delete the account. Each reset or delete asks for RESET or DELETE. |
 | Retention | Name history 24 months, audit log 12 months. Erasure removes both for that person immediately. Counts have no email, name, or utterance. |
 | Display | An Arabic name is shown right to left and does not reverse the English sentence around it. |
-| Chat | Text chat after sign-in. The model is whatever OpenAI-compatible base URL, model, and API key you enter. Setup and Settings ask. Neither is preselected. No key is in the repo. Without a key, chat says so. |
-| LLM skills still ahead | Speech, reminders, messages, device control, and file search are Phases 9 through 13. Not started. |
+| Chat | Text or push-to-talk after sign-in. Setup and Settings ask for the base URL, model, API key, and where the call is made. On this device keeps the key on the device. Through the relay is the other choice. Nothing is preselected. No key is in the repo. |
+| Speech | Tap Talk on setup or in chat. Replies are spoken in the voice profile. The wake phrase is off until you turn it on, and it listens only while the app is open. |
+| LLM skills still ahead | Reminders, messages, device control, and file search are Phases 10 through 13. Not started. |
 
 ## Requirements
 
@@ -129,7 +130,7 @@ A browser build for a quick look:
 flutter run -d web-server --web-hostname 127.0.0.1 --web-port 8791
 ```
 
-Settings explains where an OpenAI-compatible base URL, model, and API key will go. The key will be stored in the device keystore. You cannot enter one in this build, and none is compiled in.
+Settings stores an OpenAI-compatible base URL, model, and API key in the device keystore. Setup and Settings ask whether the device calls the model or the relay does. Neither path is preselected. No key is compiled in. Chat has a Talk button. Replies are spoken with the voice profile. Listening for the wake phrase is off until you turn it on, and it runs only while the app is in front.
 
 ### Install later
 
@@ -141,12 +142,12 @@ CI (`.github/workflows/ci.yml`) builds:
 
 This environment does not produce those desktop binaries. iOS is not in CI.
 
-Platform notes for features that are not built yet:
+Platform notes:
 
 | Feature | Windows / macOS | Android | iOS |
 | --- | --- | --- | --- |
-| Push-to-talk, text chat | Planned | Planned | Planned, not in CI |
-| “Hey &lt;Name&gt;” while the app is open | Planned | Planned, background listening is limited by the OS | Same |
+| Push-to-talk and spoken replies | Platform speech recognition and TTS while the app is open. Web keeps the text path if the browser has no recognizer. | Same, with the microphone permission. No background microphone service. | Same. Not in CI. No background audio mode. |
+| “Hey &lt;Name&gt;” | Opt-in, and only while the app is in front. The built-in engine is the platform recognizer, not a licensed keyword model. | Same. Android will not keep a microphone open after the app leaves the foreground without a foreground service and a notification, and this build does not add one. | Same. Background audio is not declared. |
 | Launch apps, volume, Wi-Fi | Process / OS settings, where the OS allows | Intents. Wi-Fi toggle is mostly forbidden; a settings panel is the honest path | More restricted |
 | Reminders | Local notifications | Local notifications plus alarm intents | Local notifications |
 | SMS | Not available | Read, and send only after an in-app confirmation | No |

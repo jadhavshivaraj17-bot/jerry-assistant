@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.clock import utcnow
 from app.services.chat_service import ChatService, ModelConfig
 from app.services.identity_service import IdentityService
-from app.services.llm_client import OpenAiCompatibleClient
+from app.services.llm_client import OpenAiCompatibleClient, ToolCall
 from app.services.relay_service import RelayService
 
 from .deps import Access, get_access, get_identity, get_session
@@ -23,6 +23,35 @@ class ModelIn(BaseModel):
     base_url: str
     model: str
     api_key: str
+
+
+class PrepareIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    channel: str = "user_text"
+
+
+class ToolCallIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+    arguments: dict
+
+
+class ToolsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    calls: list[ToolCallIn]
+    target_device_id: str | None = None
+
+
+class FinishIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    tools: list[dict] = []
 
 
 class ChatIn(BaseModel):
@@ -47,6 +76,58 @@ def history(
     chat: ChatService = Depends(get_chat),
 ) -> dict:
     return chat.history(session, user_id=access.user.id)
+
+
+@router.post("/prepare")
+def prepare(
+    body: PrepareIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    chat: ChatService = Depends(get_chat),
+) -> dict:
+    return chat.prepare(
+        session,
+        user_id=access.user.id,
+        device=access.device,
+        text=body.text,
+        channel=body.channel,
+        now=utcnow(),
+    )
+
+
+@router.post("/tools")
+def tools(
+    body: ToolsIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    chat: ChatService = Depends(get_chat),
+) -> dict:
+    return chat.execute_tools(
+        session,
+        user_id=access.user.id,
+        token=access.token,
+        device=access.device,
+        calls=[ToolCall(id=item.id, name=item.name, arguments=item.arguments) for item in body.calls],
+        now=utcnow(),
+        target_device_id=body.target_device_id,
+    )
+
+
+@router.post("/finish")
+def finish(
+    body: FinishIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    chat: ChatService = Depends(get_chat),
+) -> dict:
+    return chat.finish(
+        session,
+        user_id=access.user.id,
+        device=access.device,
+        text=body.text,
+        now=utcnow(),
+        tools=body.tools,
+    )
 
 
 @router.post("")

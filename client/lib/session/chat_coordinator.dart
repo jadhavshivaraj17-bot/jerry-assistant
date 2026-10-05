@@ -1,0 +1,70 @@
+import '../api/jerry_api.dart';
+import 'device_llm.dart';
+import 'token_store.dart';
+
+const routeRequired =
+    'Choose on this device or through the relay in Settings. Nothing is selected until you do, and the key stays here unless you pick the relay.';
+
+/// Sends a chat turn. The device path never puts the API key in a JERRY request.
+class ChatCoordinator {
+  ChatCoordinator({required this.api, DeviceLlm? deviceLlm}) : deviceLlm = deviceLlm ?? HttpDeviceLlm();
+
+  final JerryApi api;
+  final DeviceLlm deviceLlm;
+
+  Future<String> send(
+    AccountSession session, {
+    required String text,
+    ModelChoice? model,
+    String? targetDeviceId,
+  }) async {
+    if (model == null || !model.connected) {
+      final reply = await api.sendChat(session, text: text, targetDeviceId: targetDeviceId);
+      return reply.reply;
+    }
+    if (model.route == 'relay') {
+      final reply = await api.sendChat(
+        session,
+        text: text,
+        model: model.relayBody,
+        targetDeviceId: targetDeviceId,
+      );
+      return reply.reply;
+    }
+    if (model.route != 'device') {
+      return routeRequired;
+    }
+    final prepared = await api.prepareChat(session, text: text);
+    if (!prepared.ready) {
+      return prepared.reply ?? '';
+    }
+    final first = await deviceLlm.complete(
+      baseUrl: model.baseUrl,
+      apiKey: model.apiKey,
+      model: model.model,
+      messages: prepared.messages,
+      tools: prepared.tools,
+    );
+    var spoken = first.content ?? '';
+    var tools = const <Map<String, dynamic>>[];
+    if (first.toolCalls.isNotEmpty) {
+      final round = await api.runChatTools(
+        session,
+        calls: [
+          for (final call in first.toolCalls) {'id': call.id, 'name': call.name, 'arguments': call.arguments},
+        ],
+        targetDeviceId: targetDeviceId,
+      );
+      tools = round.tools;
+      final second = await deviceLlm.complete(
+        baseUrl: model.baseUrl,
+        apiKey: model.apiKey,
+        model: model.model,
+        messages: [...prepared.messages, ...round.messages],
+      );
+      spoken = second.content ?? '';
+    }
+    final finished = await api.finishChat(session, text: spoken, tools: tools);
+    return finished.reply;
+  }
+}

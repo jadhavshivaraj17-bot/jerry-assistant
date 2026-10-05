@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Used for push-to-talk and foreground wake-phrase listening. No background microphone service. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
         android:label="JERRY"
         android:name="${applicationName}"

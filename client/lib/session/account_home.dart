@@ -2,22 +2,47 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../api/jerry_api.dart';
+import '../speech/speech_engine.dart';
+import '../speech/speech_preview.dart';
 import 'chat_screen.dart';
+import 'device_llm.dart';
 import 'token_store.dart';
 
 class AccountHome extends StatefulWidget {
-  const AccountHome({super.key, required this.api, required this.session, required this.onSignedOut, this.modelStore});
+  const AccountHome({
+    super.key,
+    required this.api,
+    required this.session,
+    required this.onSignedOut,
+    this.modelStore,
+    this.deviceLlm,
+    this.speech,
+    this.speechToText,
+    this.wakeWord,
+    this.wakeEnabled = false,
+    this.wakePhrase,
+    this.speed = 1,
+    this.pitch = 1,
+  });
 
   final JerryApi api;
   final AccountSession session;
   final VoidCallback onSignedOut;
   final ModelStore? modelStore;
+  final DeviceLlm? deviceLlm;
+  final SpeechPreview? speech;
+  final SpeechToTextEngine? speechToText;
+  final WakeWordEngine? wakeWord;
+  final bool wakeEnabled;
+  final String? wakePhrase;
+  final double speed;
+  final double pitch;
 
   @override
   State<AccountHome> createState() => _AccountHomeState();
 }
 
-class _AccountHomeState extends State<AccountHome> {
+class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   PairingTicket? _ticket;
   final _pairCode = TextEditingController();
   final _pairName = TextEditingController(text: 'Laptop');
@@ -38,6 +63,65 @@ class _AccountHomeState extends State<AccountHome> {
   void initState() {
     super.initState();
     _loadDevices();
+    WidgetsBinding.instance.addObserver(this);
+    _armWake();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _armWake();
+    } else {
+      widget.wakeWord?.stop();
+    }
+  }
+
+  @override
+  void didUpdateWidget(AccountHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.wakeEnabled != widget.wakeEnabled || oldWidget.wakePhrase != widget.wakePhrase) {
+      _armWake();
+    }
+  }
+
+  void _armWake() {
+    final engine = widget.wakeWord;
+    final phrase = widget.wakePhrase;
+    if (engine == null || !widget.wakeEnabled || phrase == null || phrase.isEmpty) {
+      engine?.stop();
+      return;
+    }
+    engine.start(phrase: phrase, onWake: _onWake);
+  }
+
+  void _onWake(String command) {
+    if (!mounted) {
+      return;
+    }
+    widget.wakeWord?.stop();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => _chat(command.trim().isEmpty ? null : command.trim())),
+    ).then((_) {
+      if (mounted) {
+        _armWake();
+      }
+    });
+  }
+
+  ChatScreen _chat(String? initialText) {
+    return ChatScreen(
+      api: widget.api,
+      session: widget.session,
+      modelStore: widget.modelStore,
+      deviceLlm: widget.deviceLlm,
+      speech: widget.speech,
+      speechToText: widget.speechToText,
+      speed: widget.speed,
+      pitch: widget.pitch,
+      wakePhrase: widget.wakePhrase,
+      targetDeviceId: _laptopValue(),
+      initialText: initialText,
+    );
   }
 
   @override
@@ -49,6 +133,8 @@ class _AccountHomeState extends State<AccountHome> {
     _parentPin.dispose();
     _privacyConfirmation.dispose();
     _rename.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    widget.wakeWord?.stop();
     super.dispose();
   }
 
@@ -80,12 +166,7 @@ class _AccountHomeState extends State<AccountHome> {
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => ChatScreen(
-                          api: widget.api,
-                          session: widget.session,
-                          modelStore: widget.modelStore,
-                          targetDeviceId: _laptopValue(),
-                        ),
+                        builder: (_) => _chat(null),
                       ),
                     );
                   },

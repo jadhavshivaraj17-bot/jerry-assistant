@@ -121,6 +121,7 @@ class ModelChoice {
     this.baseUrl = '',
     this.model = '',
     this.apiKey = '',
+    this.route = '',
   });
 
   final String choice;
@@ -128,10 +129,17 @@ class ModelChoice {
   final String model;
   final String apiKey;
 
+  /// `device` calls the model from this device. `relay` sends the key with the chat.
+  /// Empty until the person picks one.
+  final String route;
+
   bool get connected => choice == 'connected' && baseUrl.trim().isNotEmpty && model.trim().isNotEmpty && apiKey.isNotEmpty;
 
-  Map<String, String>? get requestBody {
-    if (!connected) {
+  bool get onDevice => route == 'device';
+
+  /// Only the relay path may put the key in a request to the JERRY service.
+  Map<String, String>? get relayBody {
+    if (!connected || route != 'relay') {
       return null;
     }
     return {'base_url': baseUrl.trim(), 'model': model.trim(), 'api_key': apiKey};
@@ -184,11 +192,13 @@ class SecureModelStore implements ModelStore {
     if (choice != 'connected' && choice != 'skipped') {
       return null;
     }
+    final route = decoded['route'];
     return ModelChoice(
       choice: choice as String,
       baseUrl: (decoded['base_url'] as String?) ?? '',
       model: (decoded['model'] as String?) ?? '',
       apiKey: (decoded['api_key'] as String?) ?? '',
+      route: route == 'device' || route == 'relay' ? route as String : '',
     );
   }
 
@@ -201,12 +211,47 @@ class SecureModelStore implements ModelStore {
         'base_url': choice.baseUrl,
         'model': choice.model,
         'api_key': choice.apiKey,
+        'route': choice.route,
       }),
     );
   }
 
   @override
   Future<void> clear() => _storage.delete(key: key);
+}
+
+/// Wake-phrase listening. Off until the person turns it on.
+abstract class SpeechSettingsStore {
+  Future<bool> readWake();
+
+  Future<void> writeWake(bool enabled);
+}
+
+class MemorySpeechSettings implements SpeechSettingsStore {
+  var wake = false;
+
+  @override
+  Future<bool> readWake() async => wake;
+
+  @override
+  Future<void> writeWake(bool enabled) async {
+    wake = enabled;
+  }
+}
+
+class SecureSpeechSettings implements SpeechSettingsStore {
+  SecureSpeechSettings({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
+
+  static const key = 'jerry.wake-enabled';
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<bool> readWake() async => await _storage.read(key: key) == 'on';
+
+  @override
+  Future<void> writeWake(bool enabled) {
+    return _storage.write(key: key, value: enabled ? 'on' : 'off');
+  }
 }
 
 RelayChoice choiceFor(String mode) {

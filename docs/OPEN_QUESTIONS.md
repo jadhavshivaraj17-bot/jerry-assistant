@@ -10,7 +10,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 4. **What is a bulk change that needs a fresh sign-in?** Phase 1 treats two or more personalization fields on a sensitive device as bulk. A single rename does not. Should every rename on the laptop require re-auth?
 
-5. **Wake word engine.** Continuous speech-to-text while the app is in front of the user, or an on-device spotter (those usually need a license)? Phones will not keep listening in the background the way a laptop can. Which failure is acceptable?
+5. **Wake word engine.** Decided for this phase: an on-device engine behind an interface, off until the person opts in, and only while the app is in front. The built-in engine uses the platform speech recognizer with on-device recognition where the system allows it. It is not a licensed keyword model, and it does not run in the background. A licensed spotter can replace it later without changing chat or setup.
 
 6. **Which laptop commands need a second confirmation on the laptop?** Decided for the starter set: opening an app, opening a URL, and sending a file stop and ask on the laptop. Finding a file by name and reporting it does not. A later messaging command still confirms.
 
@@ -78,4 +78,4 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 38. **A lost or broken device.** Replacing a phone or a laptop lapses the old seat and asks for a transfer fee before the new device can pair. Should a lost or broken device have a grace period where the replacement is free?
 
-39. **Where the model is called.** Decided for this phase: the service calls the OpenAI-compatible URL the person entered. The API key is sent on that request and is not stored, logged, or written into chat history. The phone could call the model itself so the key never reaches the relay. Say if you want that instead.
+39. **Where the model is called.** Decided: by default the device calls the model, and the API key never leaves the device. Through the relay remains an option the person picks in setup or Settings. Setup asks; neither path is preselected. The relay still does not store the key.

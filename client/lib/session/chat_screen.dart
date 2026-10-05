@@ -1,15 +1,40 @@
 import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
+import '../speech/mic_prompt.dart';
+import '../speech/speech_engine.dart';
+import '../speech/speech_preview.dart';
+import 'chat_coordinator.dart';
+import 'device_llm.dart';
 import 'token_store.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.api, required this.session, this.modelStore, this.targetDeviceId});
+  const ChatScreen({
+    super.key,
+    required this.api,
+    required this.session,
+    this.modelStore,
+    this.targetDeviceId,
+    this.deviceLlm,
+    this.speech,
+    this.speechToText,
+    this.speed = 1,
+    this.pitch = 1,
+    this.wakePhrase,
+    this.initialText,
+  });
 
   final JerryApi api;
   final AccountSession session;
   final ModelStore? modelStore;
   final String? targetDeviceId;
+  final DeviceLlm? deviceLlm;
+  final SpeechPreview? speech;
+  final SpeechToTextEngine? speechToText;
+  final double speed;
+  final double pitch;
+  final String? wakePhrase;
+  final String? initialText;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -26,7 +51,22 @@ class _ChatScreenState extends State<ChatScreen> {
   final _text = TextEditingController();
   final _lines = <_ChatLine>[];
   var _sending = false;
+  var _explainedMic = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialText;
+    if (initial != null && initial.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _text.text = initial;
+          _send();
+        }
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -52,7 +92,9 @@ class _ChatScreenState extends State<ChatScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
                     children: [
                       Text(
-                        'Text for now. The reply follows the name, personality, and voice you chose. Without a model, chat says so instead of guessing.',
+                        widget.wakePhrase == null || widget.wakePhrase!.isEmpty
+                            ? 'Tap Talk and speak one phrase, or type. Replies use the voice you chose. The wake phrase stays off until you turn it on in Settings, and only while this app is open.'
+                            : 'Tap Talk and speak one phrase, or type. The wake phrase is ${widget.wakePhrase}. It stays off until you turn it on in Settings, and only while this app is open.',
                         style: text.bodyMedium,
                       ),
                       const SizedBox(height: 12),
@@ -106,6 +148,14 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
+                      if (widget.speechToText != null) ...[
+                        OutlinedButton(
+                          key: const Key('chat-talk'),
+                          onPressed: _sending ? null : _talk,
+                          child: const Text('Talk'),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       FilledButton(
                         onPressed: _sending ? null : _send,
                         child: Text(_sending ? 'Sending' : 'Send'),
@@ -121,6 +171,41 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Future<void> _talk() async {
+    final engine = widget.speechToText;
+    if (engine == null || _sending) {
+      return;
+    }
+    if (!engine.available) {
+      setState(() => _error = 'This device has no speech recognition. You can type.');
+      return;
+    }
+    if (!_explainedMic) {
+      final allowed = await confirmMicrophone(context);
+      if (!allowed || !mounted) {
+        return;
+      }
+      _explainedMic = true;
+    }
+    final permission = await engine.requestPermission();
+    if (!mounted) {
+      return;
+    }
+    if (permission != MicPermission.granted) {
+      setState(() => _error = 'The microphone stays off. You can type, and you can allow the microphone in system settings.');
+      return;
+    }
+    final heard = await engine.listenOnce();
+    if (!mounted || heard == null || heard.trim().isEmpty) {
+      if (mounted) {
+        setState(() => _error = "I didn't hear anything.");
+      }
+      return;
+    }
+    _text.text = heard;
+    await _send();
+  }
+
   Future<void> _send() async {
     final text = _text.text.trim();
     if (text.isEmpty || _sending) {
@@ -134,16 +219,20 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     try {
       final stored = await widget.modelStore?.read();
-      final reply = await widget.api.sendChat(
+      final reply = await ChatCoordinator(api: widget.api, deviceLlm: widget.deviceLlm).send(
         widget.session,
         text: text,
-        model: stored?.requestBody,
+        model: stored,
         targetDeviceId: widget.targetDeviceId,
       );
       if (!mounted) {
         return;
       }
-      setState(() => _lines.add(_ChatLine(role: 'assistant', text: reply.reply)));
+      setState(() => _lines.add(_ChatLine(role: 'assistant', text: reply)));
+      final voice = widget.speech;
+      if (voice != null && reply.isNotEmpty) {
+        await voice.speak(reply, speed: widget.speed, pitch: widget.pitch);
+      }
     } on ApiException catch (error) {
       if (mounted) {
         setState(() => _error = error.message);

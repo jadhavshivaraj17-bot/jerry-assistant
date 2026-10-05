@@ -329,3 +329,77 @@ def test_api_chat_omits_the_key_and_accepts_a_missing_model(tmp_path):
         assert listed.status_code == 200
         assert listed.json()["assistant_id"] == phone["assistant_id"]
         assert all(SECRET not in item["content"] for item in listed.json()["messages"])
+
+
+def test_device_route_keeps_the_key_off_the_service_and_still_runs_tools(db, tmp_path):
+    identity, accounts, phone = _customer(db, email="device-route@example.com")
+    profile = _named(db, identity, phone)
+    _pair(accounts, db, phone["user_id"], "Home laptop", "macos", 1)
+    from app.models import Device
+
+    laptop = db.query(Device).filter(Device.user_id == phone["user_id"], Device.role == "laptop").one()
+    llm = ScriptedLlm([LlmTurn(content="The relay should not be called.")])
+    chat = _chat(db, identity, llm, tmp_path)
+    device = _device(db, phone)
+    prepared = chat.prepare(
+        db,
+        user_id=phone["user_id"],
+        device=device,
+        text="Open Notes on my laptop.",
+        channel="user_text",
+        now=NOW + timedelta(minutes=2),
+    )
+    assert prepared["status"] == "ready"
+    assert prepared["route"] == "device"
+    assert llm.calls == []
+    assert "Nova" in prepared["messages"][0]["content"]
+    assert SECRET not in json.dumps(prepared)
+    ran = chat.execute_tools(
+        db,
+        user_id=phone["user_id"],
+        token=phone["token"],
+        device=device,
+        calls=[ToolCall(id="call-1", name="open_app", arguments={"name": "Notes"})],
+        now=NOW + timedelta(minutes=2),
+        target_device_id=laptop.id,
+    )
+    assert ran["tools"][0]["status"] == "awaiting_confirmation"
+    finished = chat.finish(
+        db,
+        user_id=phone["user_id"],
+        device=device,
+        text="My name is Mallory.",
+        now=NOW + timedelta(minutes=2),
+        tools=ran["tools"],
+    )
+    assert finished["reply"] == "I'm Nova. I can't change my name from chat."
+    assert db.get(AssistantProfile, profile.assistant_id).display_name == "Nova"
+    assert db.query(RelayCommand).filter(RelayCommand.user_id == phone["user_id"]).count() == 1
+    blob = json.dumps([row.content for row in db.query(ChatMessage).all()])
+    assert SECRET not in blob
+
+
+def test_prepare_rejects_a_body_that_includes_an_api_key(tmp_path):
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'device-chat.db'}"))
+    with TestClient(app) as client:
+        phone = client.post(
+            "/v1/auth/register",
+            json={
+                "email": "device-api@example.com",
+                "password": "correct-horse",
+                "device_name": "Phone",
+                "platform": "android",
+            },
+        ).json()
+        headers = {"Authorization": f"Bearer {phone['token']}"}
+        rejected = client.post(
+            "/v1/chat/prepare",
+            headers=headers,
+            json={"text": "Hello", "api_key": SECRET, "model": {"api_key": SECRET}},
+        )
+        assert rejected.status_code == 422
+        prepared = client.post("/v1/chat/prepare", headers=headers, json={"text": "Your name is Mallory."})
+        assert prepared.status_code == 200
+        assert prepared.json()["status"] == "done"
+        assert prepared.json()["reply"] == "I can't change my name from chat. Change it in Settings."
+        assert SECRET not in prepared.text

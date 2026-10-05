@@ -40,6 +40,7 @@ class OnboardingSnapshot {
     this.modelChoice,
     this.modelBaseUrl,
     this.modelName,
+    this.modelRoute,
   });
 
   final String step;
@@ -78,6 +79,7 @@ class OnboardingSnapshot {
   final String? modelChoice;
   final String? modelBaseUrl;
   final String? modelName;
+  final String? modelRoute;
 
   String get voiceLabel => OnboardingCopy.voiceLabels[voiceId] ?? 'Clear';
 
@@ -126,6 +128,7 @@ class OnboardingSnapshot {
     String? modelChoice,
     String? modelBaseUrl,
     String? modelName,
+    String? modelRoute,
     bool clearError = false,
     bool clearReply = false,
     bool clearUserName = false,
@@ -170,6 +173,7 @@ class OnboardingSnapshot {
       modelChoice: modelChoice ?? this.modelChoice,
       modelBaseUrl: modelBaseUrl ?? this.modelBaseUrl,
       modelName: modelName ?? this.modelName,
+      modelRoute: modelRoute ?? this.modelRoute,
     );
   }
 }
@@ -291,7 +295,6 @@ class DemoOnboarding {
       return;
     }
     if (snapshot.step != 'ai_name_proposal' && snapshot.step != 'name_confirm') {
-      snapshot = snapshot.copy(error: 'This step needs a button. Voice for every step comes later.');
       return;
     }
     if (OnboardingCopy.another.hasMatch(text)) {
@@ -509,11 +512,19 @@ class DemoOnboarding {
     snapshot = snapshot.copy(modelChoice: 'skipped', clearError: true);
   }
 
-  void connectModel(String baseUrl, String modelName) {
+  void chooseModelRoute(String route) {
+    if (route != 'device' && route != 'relay') {
+      return;
+    }
+    snapshot = snapshot.copy(modelRoute: route, clearError: true);
+  }
+
+  void connectModel(String baseUrl, String modelName, {String? route}) {
     snapshot = snapshot.copy(
       modelChoice: 'connected',
       modelBaseUrl: baseUrl.trim(),
       modelName: modelName.trim(),
+      modelRoute: route ?? snapshot.modelRoute,
       clearError: true,
     );
   }
@@ -525,6 +536,10 @@ class DemoOnboarding {
     }
     if (snapshot.modelChoice == null) {
       snapshot = snapshot.copy(error: "Choose a language model, or tap Not now, before finishing.");
+      return;
+    }
+    if (snapshot.modelChoice == 'connected' && snapshot.modelRoute != 'device' && snapshot.modelRoute != 'relay') {
+      snapshot = snapshot.copy(error: 'Choose on this device or through the relay before finishing.');
       return;
     }
     final name = snapshot.assistantName;

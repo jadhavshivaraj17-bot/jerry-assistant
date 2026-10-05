@@ -6,6 +6,7 @@ import 'package:jerry/onboarding/controller.dart';
 import 'package:jerry/onboarding/onboarding_copy.dart';
 import 'package:jerry/onboarding/wake_check.dart';
 import 'package:jerry/product.dart';
+import 'package:jerry/session/device_llm.dart';
 import 'package:jerry/session/token_store.dart';
 import 'package:jerry/speech/speech_preview.dart';
 import 'package:jerry/speech/voice_match.dart';
@@ -526,7 +527,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final store = MemoryModelStore();
     final api = MemoryJerryApi();
-    await tester.pumpWidget(JerryApp(api: api, modelStore: store));
+    final llm = ScriptedDeviceLlm([const LlmTurn(content: "Hello. I'm Nova.")]);
+    await tester.pumpWidget(JerryApp(api: api, modelStore: store, deviceLlm: llm));
     await tester.pumpAndSettle();
     await chooseOwnMachine(tester);
     await tester.ensureVisible(find.text('Quick setup'));
@@ -536,6 +538,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('will not pick one'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('model-route-device')));
+    await tester.tap(find.byKey(const Key('model-route-device')));
+    await tester.pumpAndSettle();
+    expect(find.text('On this device (chosen)'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('model-add')));
     await tester.tap(find.byKey(const Key('model-add')));
     await tester.pumpAndSettle();
@@ -551,6 +557,7 @@ void main() {
     );
     expect(find.textContaining('example-model'), findsWidgets);
     expect(store.choice?.apiKey, 'sk-test-secret');
+    expect(store.choice?.route, 'device');
     expect(store.choice?.connected, isTrue);
 
     await tester.ensureVisible(find.text('Looks right'));
@@ -578,5 +585,7 @@ void main() {
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
     expect(find.textContaining("I'm Nova"), findsOneWidget);
+    expect(api.relayBodies, isEmpty);
+    expect(llm.calls.single['api_key'], 'sk-test-secret');
   });
 }

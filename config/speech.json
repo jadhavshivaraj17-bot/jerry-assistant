@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "description": "Speech in and the wake phrase. Push-to-talk is the microphone path. The wake phrase is off until the person turns it on, and it listens only while the app is in front.",
+  "push_to_talk": true,
+  "wake_default": "off",
+  "foreground_only": true,
+  "background_listening": false,
+  "permission_prompt": "The microphone is used while you tap Talk, and while this app is open if you turn on the wake phrase. It turns off when you leave. This app does not listen in the background."
+}

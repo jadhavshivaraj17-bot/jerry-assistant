@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../session/model_panel.dart';
 import '../session/token_store.dart';
+import '../speech/mic_prompt.dart';
+import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
 import 'controller.dart';
+import 'voice_commands.dart';
 import 'onboarding_copy.dart';
 import 'summary_card.dart';
 
@@ -16,6 +19,7 @@ class OnboardingFlow extends StatefulWidget {
     this.onRelay,
     this.onModel,
     this.speech,
+    this.speechToText,
   });
 
   final DemoOnboarding controller;
@@ -24,6 +28,7 @@ class OnboardingFlow extends StatefulWidget {
   final ValueChanged<String>? onRelay;
   final ValueChanged<ModelChoice>? onModel;
   final SpeechPreview? speech;
+  final SpeechToTextEngine? speechToText;
 
   @override
   State<OnboardingFlow> createState() => _OnboardingFlowState();
@@ -33,6 +38,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   final _utterance = TextEditingController();
   final _userName = TextEditingController();
   SpeechPreview? _fallback;
+  String? _spokenFor;
+  var _explainedMic = false;
 
   SpeechPreview get _speech => widget.speech ?? (_fallback ??= PlatformSpeech());
 
@@ -45,9 +52,67 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   void _refresh() => setState(() {});
 
+  Future<void> _talk() async {
+    final engine = widget.speechToText;
+    if (engine == null) {
+      return;
+    }
+    if (!engine.available) {
+      widget.controller.snapshot = widget.controller.snapshot.copy(
+        error: 'This device has no speech recognition. You can tap the buttons.',
+      );
+      _refresh();
+      return;
+    }
+    if (!_explainedMic) {
+      final allowed = await confirmMicrophone(context);
+      if (!allowed || !mounted) {
+        return;
+      }
+      _explainedMic = true;
+    }
+    final permission = await engine.requestPermission();
+    if (!mounted) {
+      return;
+    }
+    if (permission != MicPermission.granted) {
+      widget.controller.snapshot = widget.controller.snapshot.copy(
+        error: 'The microphone stays off. You can tap the buttons, and you can allow the microphone in system settings.',
+      );
+      _refresh();
+      return;
+    }
+    final heard = await engine.listenOnce();
+    if (!mounted || heard == null || heard.trim().isEmpty) {
+      return;
+    }
+    final outcome = applySpoken(widget.controller, heard);
+    if (!outcome.handled) {
+      widget.controller.snapshot = widget.controller.snapshot.copy(
+        error: "I didn't catch a setup answer. The words on the buttons work.",
+      );
+    } else if (outcome.speak != null) {
+      await widget.speech?.speak(
+        outcome.speak!,
+        speed: widget.controller.snapshot.speed,
+        pitch: widget.controller.snapshot.pitch,
+      );
+    }
+    _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     final snapshot = widget.controller.snapshot;
+    if (widget.speech != null && widget.speechToText != null && _spokenFor != snapshot.step) {
+      _spokenFor = snapshot.step;
+      final prompt = snapshot.prompt;
+      final speed = snapshot.speed;
+      final pitch = snapshot.pitch;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.speech?.speak(prompt, speed: speed, pitch: pitch);
+      });
+    }
     final text = Theme.of(context).textTheme;
     final progress = snapshot.step == 'ready'
         ? 'All set'
@@ -103,6 +168,18 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   onRelay: widget.onRelay,
                   onModel: widget.onModel,
                 ),
+                if (widget.speechToText != null) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    key: const Key('onboarding-talk'),
+                    onPressed: _talk,
+                    child: const Text('Talk'),
+                  ),
+                  Text(
+                    'Tap Talk and speak the step. You can still use the buttons. The microphone is off in the background.',
+                    style: text.bodyMedium,
+                  ),
+                ],
               ],
             ),
           ),
@@ -956,18 +1033,24 @@ class _SummaryStep extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         ModelPanel(
+          route: snapshot.modelRoute,
           current: snapshot.modelChoice == null
               ? null
               : ModelChoice(
                   choice: snapshot.modelChoice!,
                   baseUrl: snapshot.modelBaseUrl ?? '',
                   model: snapshot.modelName ?? '',
+                  route: snapshot.modelRoute ?? '',
                 ),
+          onRoute: (route) {
+            controller.chooseModelRoute(route);
+            onChanged();
+          },
           onChoice: (choice) {
             if (choice.choice == 'skipped') {
               controller.skipModel();
             } else {
-              controller.connectModel(choice.baseUrl, choice.model);
+              controller.connectModel(choice.baseUrl, choice.model, route: choice.route);
             }
             onModel?.call(choice);
             onChanged();

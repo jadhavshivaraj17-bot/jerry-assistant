@@ -30,5 +30,9 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The microphone is used while you tap Talk, and while JERRY is open if you turn on the wake phrase. It turns off when you leave.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Speech recognition turns what you say into text while you tap Talk or while the wake phrase is on. It does not run in the background.</string>
 </dict>
 </plist>
