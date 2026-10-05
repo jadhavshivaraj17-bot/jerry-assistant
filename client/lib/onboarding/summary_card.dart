@@ -56,6 +56,14 @@ class SummaryCard extends StatelessWidget {
                 value: snapshot.devices.isEmpty ? 'None selected' : snapshot.devices.join(', '),
               ),
               _Row(
+                label: 'Language model',
+                value: snapshot.modelChoice == 'connected'
+                    ? '${snapshot.modelName ?? 'Connected'} at ${snapshot.modelBaseUrl ?? ''}'
+                    : snapshot.modelChoice == 'skipped'
+                    ? 'Not now'
+                    : 'Not chosen yet',
+              ),
+              _Row(
                 label: 'Relay',
                 value: snapshot.relayMode == 'hosted'
                     ? 'JERRY cloud'

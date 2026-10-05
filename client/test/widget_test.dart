@@ -91,6 +91,10 @@ void main() {
     setup.addDevice('Home laptop');
     expect(setup.snapshot.devices, contains('Home laptop'));
     setup.finish();
+    expect(setup.snapshot.ready, isFalse);
+    expect(setup.snapshot.error, contains('Not now'));
+    setup.skipModel();
+    setup.finish();
     expect(setup.snapshot.ready, isTrue);
     expect(setup.snapshot.relayMode, 'hosted');
   });
@@ -219,6 +223,13 @@ void main() {
     expect(find.text('Buddy'), findsWidgets);
     expect(find.text('Looks right'), findsOneWidget);
     expect(find.textContaining("I'm Jerry"), findsNothing);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Looks right')).onPressed, isNull);
+
+    await tester.ensureVisible(find.byKey(const Key('model-skip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('model-skip')));
+    await tester.pumpAndSettle();
+    expect(find.text('Not now'), findsWidgets);
 
     await tester.ensureVisible(find.text('Looks right'));
     await tester.pumpAndSettle();
@@ -506,5 +517,66 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.erased, isTrue);
     expect(find.text('Sign in'), findsOneWidget);
+  });
+
+  testWidgets('setup asks for a model and chat works without one', (tester) async {
+    tester.view.physicalSize = const Size(800, 3600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final store = MemoryModelStore();
+    final api = MemoryJerryApi();
+    await tester.pumpWidget(JerryApp(api: api, modelStore: store));
+    await tester.pumpAndSettle();
+    await chooseOwnMachine(tester);
+    await tester.ensureVisible(find.text('Quick setup'));
+    await tester.tap(find.text('Quick setup'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip for now'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('will not pick one'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('model-add')));
+    await tester.tap(find.byKey(const Key('model-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('model-base-url')), 'https://models.example/v1');
+    await tester.enterText(find.byKey(const Key('model-name')), 'example-model');
+    await tester.enterText(find.byKey(const Key('model-api-key')), 'sk-test-secret');
+    await tester.ensureVisible(find.text('Save model'));
+    await tester.tap(find.text('Save model'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byKey(const Key('summary-card')), matching: find.textContaining('sk-test-secret')),
+      findsNothing,
+    );
+    expect(find.textContaining('example-model'), findsWidgets);
+    expect(store.choice?.apiKey, 'sk-test-secret');
+    expect(store.choice?.connected, isTrue);
+
+    await tester.ensureVisible(find.text('Looks right'));
+    await tester.tap(find.text('Looks right'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Go to home'));
+    await tester.tap(find.text('Go to home'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Language model'), findsWidgets);
+    expect(find.textContaining('No key is included'), findsWidgets);
+    expect(find.textContaining('sk-test-secret'), findsNothing);
+
+    await tester.ensureVisible(find.text('Add a device'));
+    await tester.tap(find.text('Add a device'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('account-email')), 'owner@example.com');
+    await tester.enterText(find.byKey(const Key('account-password')), 'correct-horse');
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chat'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('chat-field')), 'Hello');
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("I'm Nova"), findsOneWidget);
   });
 }

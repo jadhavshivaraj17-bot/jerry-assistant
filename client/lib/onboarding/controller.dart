@@ -37,6 +37,9 @@ class OnboardingSnapshot {
     this.ready = false,
     this.relayMode,
     this.relayUrl,
+    this.modelChoice,
+    this.modelBaseUrl,
+    this.modelName,
   });
 
   final String step;
@@ -72,6 +75,9 @@ class OnboardingSnapshot {
   final bool ready;
   final String? relayMode;
   final String? relayUrl;
+  final String? modelChoice;
+  final String? modelBaseUrl;
+  final String? modelName;
 
   String get voiceLabel => OnboardingCopy.voiceLabels[voiceId] ?? 'Clear';
 
@@ -117,6 +123,9 @@ class OnboardingSnapshot {
     bool? ready,
     String? relayMode,
     String? relayUrl,
+    String? modelChoice,
+    String? modelBaseUrl,
+    String? modelName,
     bool clearError = false,
     bool clearReply = false,
     bool clearUserName = false,
@@ -158,6 +167,9 @@ class OnboardingSnapshot {
       ready: ready ?? this.ready,
       relayMode: relayMode ?? this.relayMode,
       relayUrl: relayUrl ?? this.relayUrl,
+      modelChoice: modelChoice ?? this.modelChoice,
+      modelBaseUrl: modelBaseUrl ?? this.modelBaseUrl,
+      modelName: modelName ?? this.modelName,
     );
   }
 }
@@ -493,9 +505,26 @@ class DemoOnboarding {
     _go('summary');
   }
 
+  void skipModel() {
+    snapshot = snapshot.copy(modelChoice: 'skipped', clearError: true);
+  }
+
+  void connectModel(String baseUrl, String modelName) {
+    snapshot = snapshot.copy(
+      modelChoice: 'connected',
+      modelBaseUrl: baseUrl.trim(),
+      modelName: modelName.trim(),
+      clearError: true,
+    );
+  }
+
   void finish() {
     if (snapshot.relayMode == null || snapshot.relayUrl == null) {
       snapshot = snapshot.copy(error: 'Choose the JERRY cloud or a relay on your own machine before finishing.');
+      return;
+    }
+    if (snapshot.modelChoice == null) {
+      snapshot = snapshot.copy(error: "Choose a language model, or tap Not now, before finishing.");
       return;
     }
     final name = snapshot.assistantName;

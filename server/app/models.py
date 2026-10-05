@@ -401,6 +401,20 @@ class PrivacyPermit(Base):
     expires_before: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class ChatMessage(Base):
+    """One turn of a conversation. The API key is not a column."""
+
+    __tablename__ = "chat_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    assistant_id: Mapped[str] = mapped_column(ForeignKey("assistant_profiles.assistant_id", ondelete="RESTRICT"))
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    channel: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class AnalyticsDaily(Base):
     """A count for one event on one UTC day. No user, no name, no utterance."""
 

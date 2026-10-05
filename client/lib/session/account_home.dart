@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../api/jerry_api.dart';
+import 'chat_screen.dart';
+import 'token_store.dart';
 
 class AccountHome extends StatefulWidget {
-  const AccountHome({super.key, required this.api, required this.session, required this.onSignedOut});
+  const AccountHome({super.key, required this.api, required this.session, required this.onSignedOut, this.modelStore});
 
   final JerryApi api;
   final AccountSession session;
   final VoidCallback onSignedOut;
+  final ModelStore? modelStore;
 
   @override
   State<AccountHome> createState() => _AccountHomeState();
@@ -71,6 +74,22 @@ class _AccountHomeState extends State<AccountHome> {
                 Text(
                   'Assistant ${session.assistantId ?? 'not issued yet'}. The same identity follows this account onto every paired device.',
                   style: text.bodyLarge,
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChatScreen(
+                          api: widget.api,
+                          session: widget.session,
+                          modelStore: widget.modelStore,
+                          targetDeviceId: _laptopValue(),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Chat'),
                 ),
                 const SizedBox(height: 16),
                 Text('Devices', style: text.titleMedium),

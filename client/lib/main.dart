@@ -6,6 +6,7 @@ import 'onboarding/flow.dart';
 import 'onboarding/summary_card.dart';
 import 'product.dart';
 import 'session/account_home.dart';
+import 'session/model_panel.dart';
 import 'session/sign_in_screen.dart';
 import 'session/token_store.dart';
 import 'speech/speech_preview.dart';
@@ -14,7 +15,7 @@ import 'text/bidi.dart';
 import 'theme.dart';
 
 void main() {
-  runApp(JerryApp(tokenStore: SecureTokenStore(), relayStore: SecureRelayStore()));
+  runApp(JerryApp(tokenStore: SecureTokenStore(), relayStore: SecureRelayStore(), modelStore: SecureModelStore()));
 }
 
 class JerryApp extends StatefulWidget {
@@ -25,6 +26,7 @@ class JerryApp extends StatefulWidget {
     this.installedVoices = const [],
     this.tokenStore,
     this.relayStore,
+    this.modelStore,
   });
 
   final SpeechPreview? speech;
@@ -32,6 +34,7 @@ class JerryApp extends StatefulWidget {
   final List<InstalledVoice> installedVoices;
   final TokenStore? tokenStore;
   final RelayChoiceStore? relayStore;
+  final ModelStore? modelStore;
 
   @override
   State<JerryApp> createState() => _JerryAppState();
@@ -50,7 +53,7 @@ class _JerryAppState extends State<JerryApp> {
   @override
   void initState() {
     super.initState();
-    if (widget.tokenStore == null && widget.relayStore == null) {
+    if (widget.tokenStore == null && widget.relayStore == null && widget.modelStore == null) {
       return;
     }
     _restoring = true;
@@ -60,8 +63,16 @@ class _JerryAppState extends State<JerryApp> {
   Future<void> _restore() async {
     final session = await widget.tokenStore?.read();
     final relay = await widget.relayStore?.read();
+    final model = await widget.modelStore?.read();
     if (!mounted) {
       return;
+    }
+    if (model != null) {
+      if (model.choice == 'skipped') {
+        _onboarding.skipModel();
+      } else if (model.connected) {
+        _onboarding.connectModel(model.baseUrl, model.model);
+      }
     }
     if (relay != null) {
       _onboarding.chooseRelay(relay.mode);
@@ -73,6 +84,15 @@ class _JerryAppState extends State<JerryApp> {
       _session = session;
       _restoring = false;
     });
+  }
+
+  void _rememberModel(ModelChoice choice) {
+    widget.modelStore?.write(choice);
+    if (choice.choice == 'skipped') {
+      _onboarding.skipModel();
+    } else {
+      _onboarding.connectModel(choice.baseUrl, choice.model);
+    }
   }
 
   void _rememberRelay(String mode) {
@@ -95,9 +115,10 @@ class _JerryAppState extends State<JerryApp> {
       home: _restoring
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _session != null
-          ? AccountHome(
+              ? AccountHome(
               api: _api,
               session: _session!,
+              modelStore: widget.modelStore,
               onSignedOut: () {
                 widget.tokenStore?.clear();
                 setState(() => _session = null);
@@ -125,12 +146,14 @@ class _JerryAppState extends State<JerryApp> {
                       onChooseVoice: (name) => setState(() => _chosenVoice = name),
                       onAddDevice: () => setState(() => _signingIn = true),
                       onRelay: (mode) => setState(() => _rememberRelay(mode)),
+                      onModel: (choice) => setState(() => _rememberModel(choice)),
                     )
                   : OnboardingFlow(
                       controller: _onboarding,
                       speech: widget.speech,
                       onSignIn: () => setState(() => _signingIn = true),
                       onRelay: (mode) => setState(() => _rememberRelay(mode)),
+                      onModel: (choice) => setState(() => _rememberModel(choice)),
                       onHome: () => setState(() => _atHome = true),
                     ),
     );
@@ -148,6 +171,7 @@ class HomeShell extends StatefulWidget {
     this.onChooseVoice,
     this.onAddDevice,
     this.onRelay,
+    this.onModel,
   });
 
   final ThemeMode themeMode;
@@ -158,6 +182,7 @@ class HomeShell extends StatefulWidget {
   final ValueChanged<String?>? onChooseVoice;
   final VoidCallback? onAddDevice;
   final ValueChanged<String>? onRelay;
+  final ValueChanged<ModelChoice>? onModel;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -181,6 +206,7 @@ class _HomeShellState extends State<HomeShell> {
               onChooseVoice: widget.onChooseVoice,
               onAddDevice: widget.onAddDevice,
               onRelay: widget.onRelay,
+              onModel: widget.onModel,
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -251,6 +277,7 @@ class SettingsPage extends StatelessWidget {
     this.onChooseVoice,
     this.onAddDevice,
     this.onRelay,
+    this.onModel,
   });
 
   final ThemeMode themeMode;
@@ -261,6 +288,7 @@ class SettingsPage extends StatelessWidget {
   final ValueChanged<String?>? onChooseVoice;
   final VoidCallback? onAddDevice;
   final ValueChanged<String>? onRelay;
+  final ValueChanged<ModelChoice>? onModel;
 
   @override
   Widget build(BuildContext context) {
@@ -303,11 +331,17 @@ class SettingsPage extends StatelessWidget {
           onChanged: onChooseVoice,
         ),
         const SizedBox(height: 20),
-        const _InfoCard(
-          title: 'Language model',
-          body:
-              'You will enter an OpenAI-compatible base URL, model, and API key here. The key will be stored in the device keystore. No key is included with the app.',
+        ModelPanel(
+          current: setup.modelChoice == null
+              ? null
+              : ModelChoice(
+                  choice: setup.modelChoice!,
+                  baseUrl: setup.modelBaseUrl ?? '',
+                  model: setup.modelName ?? '',
+                ),
+          onChoice: onModel ?? (_) {},
         ),
+        const SizedBox(height: 20),
         _InfoCard(
           title: 'Identity',
           body:

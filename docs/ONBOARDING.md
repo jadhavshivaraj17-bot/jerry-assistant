@@ -81,7 +81,7 @@ flowchart TD
 | Voice | Voice label, speed, pitch, tone, formality, humor, reply length, wake style, and an optional pronunciation. Setup can finish with no audio. |
 | Devices | Friendly names. Pairing a second device happens after sign-in. |
 | Permissions | Microphone, notifications, files, and messages, on the profile. They are not written to the security permissions table. |
-| Summary | A card the person can read before ready. An Arabic name is shown right to left and is isolated inside English sentences. |
+| Summary | A card the person can read before ready. An Arabic name is shown right to left and is isolated inside English sentences. Before finish, the person chooses a language model or taps Not now. Neither is selected in advance. The API key is not shown on the card. |
 | Ready | The profile is complete. The assistant id was already issued at registration and does not change here. |
 
 Sign-in is available from the welcome screen after the relay is chosen. It is not one of the setup steps.

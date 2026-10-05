@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "description": "OpenAI-compatible chat. The person chooses the base URL, the model, and the API key. This file does not name a provider and does not store a key.",
+  "chat_path": "/v1/chat/completions",
+  "history_limit": 40,
+  "no_model_message": "A language model isn't connected yet. Add a base URL, model, and API key in Settings. You can keep using setup, the relay, and rename without one."
+}

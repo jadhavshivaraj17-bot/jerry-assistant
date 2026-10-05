@@ -169,6 +169,21 @@ abstract class JerryApi {
   Future<String> resetEverything(AccountSession session, String confirmation);
 
   Future<String> eraseAccount(AccountSession session, String confirmation);
+
+  Future<ChatReply> sendChat(
+    AccountSession session, {
+    required String text,
+    Map<String, String>? model,
+    String? targetDeviceId,
+  });
+}
+
+class ChatReply {
+  const ChatReply({required this.reply, required this.modelConnected, this.tools = const []});
+
+  final String reply;
+  final bool modelConnected;
+  final List<Map<String, dynamic>> tools;
 }
 
 class ApiException implements Exception {
@@ -348,6 +363,27 @@ class HttpJerryApi implements JerryApi {
   Future<String> eraseAccount(AccountSession session, String confirmation) async {
     final json = await _json('POST', '/v1/privacy/erase', token: session.token, body: {'confirmation': confirmation});
     return (json['message'] as String?) ?? 'The account and its personal data were erased.';
+  }
+
+  @override
+  Future<ChatReply> sendChat(
+    AccountSession session, {
+    required String text,
+    Map<String, String>? model,
+    String? targetDeviceId,
+  }) async {
+    final json = await _json('POST', '/v1/chat', token: session.token, body: {
+      'text': text,
+      'channel': 'user_text',
+      'target_device_id': ?targetDeviceId,
+      'model': ?model,
+    });
+    final tools = (json['tools'] as List?) ?? const [];
+    return ChatReply(
+      reply: (json['reply'] as String?) ?? '',
+      modelConnected: json['model_connected'] == true,
+      tools: [for (final item in tools) if (item is Map<String, dynamic>) item],
+    );
   }
 
   Future<AccountSession> _session(String method, String path, {required String email, Map<String, dynamic>? body}) async {
@@ -585,5 +621,22 @@ class MemoryJerryApi implements JerryApi {
     }
     erased = true;
     return 'The account and its personal data were erased.';
+  }
+
+  @override
+  Future<ChatReply> sendChat(
+    AccountSession session, {
+    required String text,
+    Map<String, String>? model,
+    String? targetDeviceId,
+  }) async {
+    if (model == null) {
+      return const ChatReply(
+        reply:
+            "A language model isn't connected yet. Add a base URL, model, and API key in Settings. You can keep using setup, the relay, and rename without one.",
+        modelConnected: false,
+      );
+    }
+    return const ChatReply(reply: "Hello. I'm Nova.", modelConnected: true);
   }
 }

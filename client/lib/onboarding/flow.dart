@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../session/model_panel.dart';
+import '../session/token_store.dart';
 import '../speech/speech_preview.dart';
 import 'controller.dart';
 import 'onboarding_copy.dart';
@@ -12,6 +14,7 @@ class OnboardingFlow extends StatefulWidget {
     required this.onHome,
     this.onSignIn,
     this.onRelay,
+    this.onModel,
     this.speech,
   });
 
@@ -19,6 +22,7 @@ class OnboardingFlow extends StatefulWidget {
   final VoidCallback onHome;
   final VoidCallback? onSignIn;
   final ValueChanged<String>? onRelay;
+  final ValueChanged<ModelChoice>? onModel;
   final SpeechPreview? speech;
 
   @override
@@ -97,6 +101,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   onHome: widget.onHome,
                   onSignIn: widget.onSignIn,
                   onRelay: widget.onRelay,
+                  onModel: widget.onModel,
                 ),
               ],
             ),
@@ -118,6 +123,7 @@ class _StepBody extends StatelessWidget {
     required this.onHome,
     this.onSignIn,
     this.onRelay,
+    this.onModel,
   });
 
   final OnboardingSnapshot snapshot;
@@ -129,6 +135,7 @@ class _StepBody extends StatelessWidget {
   final VoidCallback onHome;
   final VoidCallback? onSignIn;
   final ValueChanged<String>? onRelay;
+  final ValueChanged<ModelChoice>? onModel;
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +172,12 @@ class _StepBody extends StatelessWidget {
       case 'permissions':
         return _Permissions(controller: controller, snapshot: snapshot, onChanged: onChanged);
       case 'summary':
-        return _SummaryStep(controller: controller, snapshot: snapshot, onChanged: onChanged);
+        return _SummaryStep(
+          controller: controller,
+          snapshot: snapshot,
+          onChanged: onChanged,
+          onModel: onModel,
+        );
       case 'ready':
         return _Ready(snapshot: snapshot, onHome: onHome);
       default:
@@ -918,25 +930,58 @@ class _PermissionChoice extends StatelessWidget {
 }
 
 class _SummaryStep extends StatelessWidget {
-  const _SummaryStep({required this.controller, required this.snapshot, required this.onChanged});
+  const _SummaryStep({
+    required this.controller,
+    required this.snapshot,
+    required this.onChanged,
+    this.onModel,
+  });
 
   final DemoOnboarding controller;
   final OnboardingSnapshot snapshot;
   final VoidCallback onChanged;
+  final ValueChanged<ModelChoice>? onModel;
 
   @override
   Widget build(BuildContext context) {
+    final modelReady = snapshot.modelChoice != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SummaryCard(snapshot: snapshot),
         const SizedBox(height: 16),
-        _Primary(
-          label: 'Looks right',
-          onPressed: () {
-            controller.finish();
+        Text(
+          'Choose a language model before you finish. JERRY will not pick one for you.',
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+        const SizedBox(height: 8),
+        ModelPanel(
+          current: snapshot.modelChoice == null
+              ? null
+              : ModelChoice(
+                  choice: snapshot.modelChoice!,
+                  baseUrl: snapshot.modelBaseUrl ?? '',
+                  model: snapshot.modelName ?? '',
+                ),
+          onChoice: (choice) {
+            if (choice.choice == 'skipped') {
+              controller.skipModel();
+            } else {
+              controller.connectModel(choice.baseUrl, choice.model);
+            }
+            onModel?.call(choice);
             onChanged();
           },
+        ),
+        const SizedBox(height: 16),
+        _Primary(
+          label: 'Looks right',
+          onPressed: modelReady
+              ? () {
+                  controller.finish();
+                  onChanged();
+                }
+              : null,
         ),
         _Back(controller: controller, onChanged: onChanged),
       ],

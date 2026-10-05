@@ -57,6 +57,7 @@ Self-hosted files use the shared disk (`JERRY_RELAY_DIR`, the Docker volume). Ho
 | --- | --- |
 | `privacy_permits` | A short-lived row. Scope `erasure` allows deleting one user’s name history and audit rows. Scope `retention` allows deleting rows older than `expires_before`. The permit is removed in the same transaction. |
 | `analytics_daily` | One count per event per UTC day. Columns are `day`, `event`, and `count`. There is no user, email, name, assistant id, or utterance. |
+| `chat_messages` | Conversation turns for one `user_id` and `assistant_id`. Role, content, channel, and time. There is no API key column. Reset everything and account erasure delete these rows. |
 
 Allowed events: `app_opened`, `setup_finished`, `sign_in`, `relay_chosen`, `command_failed`, `export_requested`, `reset_personality`, `reset_everything`, `erase_requested`. A value that looks like an email, or a detail longer than 40 characters, is rejected.
 

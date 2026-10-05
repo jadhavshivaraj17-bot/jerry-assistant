@@ -77,3 +77,5 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 37. **Device fees and the payment provider.** The extra-device fee and the device-transfer fee have no amounts yet (`addon_fee_cents` and `transfer_fee_cents` are null). No card is charged. Which provider should collect them, and what should each fee be?
 
 38. **A lost or broken device.** Replacing a phone or a laptop lapses the old seat and asks for a transfer fee before the new device can pair. Should a lost or broken device have a grace period where the replacement is free?
+
+39. **Where the model is called.** Decided for this phase: the service calls the OpenAI-compatible URL the person entered. The API key is sent on that request and is not stored, logged, or written into chat history. The phone could call the model itself so the key never reaches the relay. Say if you want that instead.

@@ -115,6 +115,100 @@ class SecureRelayStore implements RelayChoiceStore {
   }
 }
 
+class ModelChoice {
+  const ModelChoice({
+    required this.choice,
+    this.baseUrl = '',
+    this.model = '',
+    this.apiKey = '',
+  });
+
+  final String choice;
+  final String baseUrl;
+  final String model;
+  final String apiKey;
+
+  bool get connected => choice == 'connected' && baseUrl.trim().isNotEmpty && model.trim().isNotEmpty && apiKey.isNotEmpty;
+
+  Map<String, String>? get requestBody {
+    if (!connected) {
+      return null;
+    }
+    return {'base_url': baseUrl.trim(), 'model': model.trim(), 'api_key': apiKey};
+  }
+}
+
+/// The language-model choice and the API key. Production uses the platform keystore.
+abstract class ModelStore {
+  Future<ModelChoice?> read();
+
+  Future<void> write(ModelChoice choice);
+
+  Future<void> clear();
+}
+
+class MemoryModelStore implements ModelStore {
+  ModelChoice? choice;
+
+  @override
+  Future<ModelChoice?> read() async => choice;
+
+  @override
+  Future<void> write(ModelChoice value) async {
+    choice = value;
+  }
+
+  @override
+  Future<void> clear() async {
+    choice = null;
+  }
+}
+
+class SecureModelStore implements ModelStore {
+  SecureModelStore({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
+
+  static const key = 'jerry.model-choice';
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<ModelChoice?> read() async {
+    final raw = await _storage.read(key: key);
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      return null;
+    }
+    final choice = decoded['choice'];
+    if (choice != 'connected' && choice != 'skipped') {
+      return null;
+    }
+    return ModelChoice(
+      choice: choice as String,
+      baseUrl: (decoded['base_url'] as String?) ?? '',
+      model: (decoded['model'] as String?) ?? '',
+      apiKey: (decoded['api_key'] as String?) ?? '',
+    );
+  }
+
+  @override
+  Future<void> write(ModelChoice choice) {
+    return _storage.write(
+      key: key,
+      value: jsonEncode({
+        'choice': choice.choice,
+        'base_url': choice.baseUrl,
+        'model': choice.model,
+        'api_key': choice.apiKey,
+      }),
+    );
+  }
+
+  @override
+  Future<void> clear() => _storage.delete(key: key);
+}
+
 RelayChoice choiceFor(String mode) {
   if (mode == 'hosted') {
     return const RelayChoice(mode: 'hosted', url: hostedRelayUrl);

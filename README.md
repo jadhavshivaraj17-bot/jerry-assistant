@@ -2,7 +2,7 @@
 
 JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
 
-Phases 1 through 7 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, device seats, and privacy. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Resetting everything keeps the assistant id. Deleting the account removes personal data.
+Phases 1 through 8 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, device seats, privacy, and text chat with a language model. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Resetting everything keeps the assistant id. Deleting the account removes personal data.
 
 The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). The owner’s install (relay on one laptop, two laptops, one Android phone) is in [docs/INSTALL.md](docs/INSTALL.md). Setup is diagrammed in [docs/ONBOARDING.md](docs/ONBOARDING.md). Tables are in [docs/DATA_MODEL.md](docs/DATA_MODEL.md). Flags are in [docs/FLAGS.md](docs/FLAGS.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
@@ -24,7 +24,8 @@ The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). The own
 | Privacy | Export, reset personality (memory stays), reset everything (assistant id stays), and delete the account. Each reset or delete asks for RESET or DELETE. |
 | Retention | Name history 24 months, audit log 12 months. Erasure removes both for that person immediately. Counts have no email, name, or utterance. |
 | Display | An Arabic name is shown right to left and does not reverse the English sentence around it. |
-| LLM and the rest of the skills | Proposed as Phases 8 through 13 in the plan. Not started. No API key is stored in the repo. |
+| Chat | Text chat after sign-in. The model is whatever OpenAI-compatible base URL, model, and API key you enter. Setup and Settings ask. Neither is preselected. No key is in the repo. Without a key, chat says so. |
+| LLM skills still ahead | Speech, reminders, messages, device control, and file search are Phases 9 through 13. Not started. |
 
 ## Requirements
 
@@ -103,7 +104,9 @@ That listens on port 8787 and keeps the database and relay files in a volume. Th
 
 `POST /v1/household` starts a household for the signed-in person. `POST /v1/household/members` adds an adult or a child. `POST /v1/household/switch` changes who the device is acting as. Leaving a child profile needs `parent_confirmed` and `parent_pin`. `POST /v1/household/parent-pin` sets that PIN (4 to 8 digits). `POST /v1/household/shared` opts in to a shared note space. `POST /v1/household/naming-policy` sets a workspace name rule. Speaker enrollment is `POST /v1/household/speaker` and stays off unless `speaker_recognition` is turned on in `config/features.json`.
 
-`GET /v1/privacy/export` returns the account, profile, name history, memories, and devices. `POST /v1/privacy/reset-personality` and `POST /v1/privacy/reset-everything` need `{"confirmation":"RESET"}`. `POST /v1/privacy/erase` needs `{"confirmation":"DELETE"}`. A wrong word is HTTP 409. `GET /v1/privacy/failures` is the failure catalog. `POST /v1/privacy/events` records a privacy-safe count and rejects an email or a long detail.
+`POST /v1/chat` sends `{"text":"Hello"}`. With no `model` object the reply says a language model isn't connected. With `model` (`base_url`, `model`, `api_key`) the service calls that OpenAI-compatible URL, keeps the conversation on the assistant id, and does not store the key. `GET /v1/chat` lists the turns.
+
+`GET /v1/privacy/export` returns the account, profile, name history, memories, devices, and conversation. `POST /v1/privacy/reset-personality` and `POST /v1/privacy/reset-everything` need `{"confirmation":"RESET"}`. `POST /v1/privacy/erase` needs `{"confirmation":"DELETE"}`. A wrong word is HTTP 409. `GET /v1/privacy/failures` is the failure catalog. `POST /v1/privacy/events` records a privacy-safe count and rejects an email or a long detail.
 
 The owner’s email is not in the repo. Set `JERRY_OWNER_EMAILS` when you install. See [docs/INSTALL.md](docs/INSTALL.md). `JERRY_RELAY_DEPLOYMENT=self_hosted` keeps relay files on the shared disk. Hosted mode expects S3-compatible settings and does not upload to a bucket yet.
 

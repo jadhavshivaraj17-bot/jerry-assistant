@@ -28,6 +28,7 @@ from app.models import (
     DeviceFile,
     DeviceProfile,
     DeviceSync,
+    ChatMessage,
     HouseholdMember,
     HouseholdNote,
     Memory,
@@ -83,6 +84,12 @@ class PrivacyService:
         )
         memories = session.query(Memory).filter(Memory.user_id == user_id).order_by(Memory.created_at.asc()).all()
         devices = session.query(Device).filter(Device.user_id == user_id).order_by(Device.created_at.asc()).all()
+        conversation = (
+            session.query(ChatMessage)
+            .filter(ChatMessage.user_id == user_id)
+            .order_by(ChatMessage.created_at.asc())
+            .all()
+        )
         self._count(session, "export_requested", now)
         return {
             "exported_at": now.isoformat(timespec="seconds"),
@@ -100,6 +107,10 @@ class PrivacyService:
             "memories": [{"id": row.id, "content": row.content} for row in memories],
             "devices": [
                 {"id": row.id, "name": row.name, "platform": row.platform, "role": row.role} for row in devices
+            ],
+            "conversation": [
+                {"role": row.role, "content": row.content, "created_at": row.created_at.isoformat(timespec="seconds")}
+                for row in conversation
             ],
         }
 
@@ -161,6 +172,7 @@ class PrivacyService:
                 now=now,
             )
         removed = session.query(Memory).filter(Memory.user_id == user_id).delete(synchronize_session=False)
+        session.query(ChatMessage).filter(ChatMessage.user_id == user_id).delete(synchronize_session=False)
         self._audit(session, profile, user_id, now, "identity_reset", f"memories:{removed}")
         self._count(session, "reset_everything", now)
         session.flush()
@@ -280,6 +292,7 @@ class PrivacyService:
         user_id = user.id
         device_ids = [row.id for row in session.query(Device.id).filter(Device.user_id == user_id).all()]
         session.query(Memory).filter(Memory.user_id == user_id).delete(synchronize_session=False)
+        session.query(ChatMessage).filter(ChatMessage.user_id == user_id).delete(synchronize_session=False)
         session.query(RelayCommand).filter(RelayCommand.user_id == user_id).delete(synchronize_session=False)
         if device_ids:
             session.query(DeviceFile).filter(DeviceFile.device_id.in_(device_ids)).delete(synchronize_session=False)
