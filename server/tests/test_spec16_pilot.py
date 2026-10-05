@@ -66,9 +66,9 @@ def test_jobs_wait_for_apply_and_auto_submit_is_opt_in(db, world):
     assert "LinkedIn's terms" in turned["warning"]
     second = pilot.draft_application(db, profile=profile, job_id=found[0]["id"], now=NOW)
     sent = pilot.apply(db, profile=profile, application_id=second["id"], confirmation="APPLY")
-    assert sent["submitted"] is True
-    assert sent["status"] == "submitted"
-    assert jobs.submissions == [second["id"]]
+    assert sent["submitted"] is False
+    assert sent["status"] == "ready_to_open"
+    assert jobs.submissions == []
 
     pilot.set_auto_apply(db, profile=profile, enabled=False, confirmation="")
     pilot.set_browser(db, profile=profile, enabled=True)
@@ -77,7 +77,7 @@ def test_jobs_wait_for_apply_and_auto_submit_is_opt_in(db, world):
     assert handoff["submitted"] is False
     assert handoff["payload"]["automation"] == "user_device"
     assert handoff["payload"]["handoff"] == "open"
-    assert jobs.submissions == [second["id"]]
+    assert jobs.submissions == []
 
     partner = AccountService(world.svc).register(
         db,
@@ -164,8 +164,9 @@ def test_posts_tasks_calls_and_orders_wait_for_a_yes(db, world):
     pilot.set_recording(db, profile=profile, enabled=True, confirmation="RECORD")
     consented = pilot.draft_call(db, profile=profile, number="+971500000001", goal="confirm delivery", now=NOW)
     recorded = pilot.place_call(db, profile=profile, call_id=consented["id"], confirmation="CALL", callee_consent=True)
-    assert recorded["recorded"] is True
+    assert recorded["recorded"] is False
     assert recorded["commitments"] is False
+    assert "not recorded" in recorded["body"]
 
     order = pilot.prepare_order(db, profile=profile, title="Cement", lines=[{"name": "Cement", "qty": 1, "cents": 2500}], now=NOW)
     assert "25.00" in order["body"]

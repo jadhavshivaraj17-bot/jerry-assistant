@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phases 1 through 17 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, the larger laptop command set, per-person learning, the multi-provider studio, the owner's pilot, and device-side provider calls are in this build. There is no further skill phase in this plan.
+Phases 1 through 18 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, the larger laptop command set, per-person learning, the multi-provider studio, the owner's pilot, device-side provider calls, and the pilot's social, job, and telephony integrations are in this build. There is no further skill phase in this plan.
 
 ## Architecture
 
@@ -187,6 +187,12 @@ Images go through OpenAI Images, a Gemini image model, Runway, or a Higgsfield-s
 
 `scripts/live_smoke.py` makes one small live call when a key is in the environment. With no key it exits 0, which is what CI does. Image and video smoke stays off unless `JERRY_LIVE_MEDIA=1`.
 
+### Pilot integrations
+
+Instagram, LinkedIn, YouTube, and an optional Facebook Page publish from the device after `POST`. The preview is the exact caption and media. The relay stores the returned status and post URL, not the token. YouTube uploads are resumable and private unless the owner changes that. Job search uses Adzuna, a public Greenhouse or Lever board, or an RSS feed the owner turns on. LinkedIn and Indeed are not scraped and are not submitted. Greenhouse and Lever submit only when that employer allows the official endpoint, after `APPLY`. An email application is handed to the device Gmail or Graph send with the recipient and body in the preview. Twilio is the first telephony provider. A paid call waits for `CALL` and a daily limit above 0. Recording waits for `RECORD`, the other person's agreement, and a region. The region starts empty. Inbound calls and texts start off and only store a message.
+
+Each integration starts off. Setup asks for the owner's own client ids, secrets, and numbers. Those stay in the device keystore. `JERRY_LIVE_SOCIAL=1` and `JERRY_LIVE_TWILIO=1` skip cleanly when the keys are absent.
+
 ## Repo
 
 ```
@@ -208,6 +214,7 @@ config/schedule.json    Reminder and alarm kinds, title length, and the default 
 config/memory.json      Memory kinds, decay, proactivity thresholds, and the local hash
 config/providers.json   Provider catalog, task order, video plugins, and cost estimates. No API keys.
 config/pilot.json       Confirmation words, networks, sub-agent roles, and the LinkedIn warning. No tokens.
+config/integrations.json Social, job, and telephony hosts. Every integration starts off. No secrets.
 config/pricing.json     List prices for chat, image, video, search, and deep research. No API keys.
 config/search.json      Brave, Tavily, Google Programmable Search, and the DuckDuckGo fallback.
 scripts/live_smoke.py   Opt-in live calls. Skips when no key is set.

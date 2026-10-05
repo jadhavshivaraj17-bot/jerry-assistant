@@ -1,7 +1,7 @@
 {
   "version": 1,
   "description": "The owner's pilot. Nothing is posted, applied, sent, called, or bought until that person confirms it. No token is stored here.",
-  "linkedin_warning": "LinkedIn's terms restrict automated applying. JERRY prepares the application and opens it for you to submit. Full auto-submit stays off until you turn it on.",
+  "linkedin_warning": "LinkedIn's terms restrict automated applying. JERRY prepares the application and opens it for you to submit. AUTO does not submit a LinkedIn or Indeed application.",
   "disclosure": "This is an AI assistant calling on behalf of {name}.",
   "recording_note": "A call is not recorded unless you opt in and the other person agrees. UAE practice and the other person's local law both apply.",
   "confirmations": {

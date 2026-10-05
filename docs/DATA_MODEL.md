@@ -67,7 +67,7 @@ Self-hosted files use the shared disk (`JERRY_RELAY_DIR`, the Docker volume). Ho
 | `outbound_drafts` | A message waiting for confirmation, a mailto handoff, a `device_send` row for Gmail or Outlook, a cancelled draft, or a send that already matched the exact recipient and text. `device_send` becomes `sent` only after the device reports the same recipient and body. The token never reaches this table. |
 | `online_requests` | An ask saved while offline. Kind and a short summary. No API key. |
 | `studio_jobs` | Work for one user, often finished on a chosen laptop. Status, a cost estimate, and a result. No API key. Another person cannot read or finish it. |
-| `pilot_settings` | One row per person. CV text, auto-submit (off), device browser handoff (off), spending limit in cents (0), and recording opt-in (off). No token. |
+| `pilot_settings` | One row per person. CV text, auto-submit (off), device browser handoff (off), spending limit in cents (0), recording opt-in (off), recording region (empty), inbound calls (off), and a daily call limit in cents (0). No token. |
 | `pilot_items` | A job, application, brand kit, post, device social account, task, connector, connector message, call, or order. Owned by `user_id` and `assistant_id`. No token and no connector secret. |
 
 Shut down and restart are not a table. They are `assistant_profiles.modes["device"]["power"]`, and that flag is false until Settings turns it on. The relay still asks on the laptop after the flag is on.

@@ -24,18 +24,33 @@ class _PilotScreenState extends State<PilotScreen> {
   final _number = TextEditingController();
   final _goal = TextEditingController();
   final _limit = TextEditingController();
+  final _metaClient = TextEditingController();
+  final _linkedinClient = TextEditingController();
+  final _youtubeClient = TextEditingController();
+  final _adzunaId = TextEditingController();
+  final _twilioSid = TextEditingController();
+  final _twilioFrom = TextEditingController();
+  final _region = TextEditingController();
   var _auto = false;
   var _browser = false;
   var _recording = false;
   var _spend = 0;
   final _accounts = {'instagram': false, 'linkedin': false, 'youtube': false};
+  var _facebook = false;
+  var _adzuna = false;
+  var _greenhouse = false;
+  var _lever = false;
+  var _rss = false;
+  var _twilio = false;
+  var _inbound = false;
+  var _dailyCallLimit = 0;
   String? _status;
   String? _error;
   String? _brandId;
   String? _postId;
 
   static const _warning =
-      "LinkedIn's terms restrict automated applying. JERRY prepares the application and opens it for you to submit. Full auto-submit stays off until you turn it on.";
+      "LinkedIn's terms restrict automated applying. JERRY prepares the application and opens it for you to submit. AUTO does not submit a LinkedIn or Indeed application.";
 
   @override
   void initState() {
@@ -56,6 +71,13 @@ class _PilotScreenState extends State<PilotScreen> {
     _number.dispose();
     _goal.dispose();
     _limit.dispose();
+    _metaClient.dispose();
+    _linkedinClient.dispose();
+    _youtubeClient.dispose();
+    _adzunaId.dispose();
+    _twilioSid.dispose();
+    _twilioFrom.dispose();
+    _region.dispose();
     super.dispose();
   }
 
@@ -70,6 +92,8 @@ class _PilotScreenState extends State<PilotScreen> {
         _browser = state['browser_automation'] == true;
         _recording = state['recording_opt_in'] == true;
         _spend = (state['spend_limit_cents'] as num?)?.toInt() ?? 0;
+        _dailyCallLimit = (state['daily_call_limit_cents'] as num?)?.toInt() ?? 0;
+        _inbound = state['inbound_enabled'] == true;
       });
     } on ApiException catch (error) {
       if (mounted) {
@@ -488,6 +512,106 @@ class _PilotScreenState extends State<PilotScreen> {
                     onPressed: () => _run(widget.api.pilotBuy(widget.session, confirmation: _buy.text)),
                     child: const Text('Buy'),
                   ),
+                  const SizedBox(height: 16),
+                  Text('Integrations', style: text.titleMedium),
+                  Text(
+                    'Each integration starts off. Enter your own client id, secret, or number. Those values stay in the keystore on this device. Nothing is posted, applied, or called until you type POST, APPLY, or CALL.',
+                    style: text.bodyMedium,
+                  ),
+                  TextField(
+                    key: const Key('pilot-meta-client'),
+                    controller: _metaClient,
+                    decoration: const InputDecoration(labelText: 'Meta app client id', border: OutlineInputBorder()),
+                  ),
+                  TextField(
+                    key: const Key('pilot-linkedin-client'),
+                    controller: _linkedinClient,
+                    decoration: const InputDecoration(labelText: 'LinkedIn client id', border: OutlineInputBorder()),
+                  ),
+                  TextField(
+                    key: const Key('pilot-youtube-client'),
+                    controller: _youtubeClient,
+                    decoration: const InputDecoration(labelText: 'YouTube OAuth client id', border: OutlineInputBorder()),
+                  ),
+                  TextField(
+                    key: const Key('pilot-adzuna-id'),
+                    controller: _adzunaId,
+                    decoration: const InputDecoration(labelText: 'Adzuna app id', border: OutlineInputBorder()),
+                  ),
+                  TextField(
+                    key: const Key('pilot-twilio-sid'),
+                    controller: _twilioSid,
+                    decoration: const InputDecoration(labelText: 'Twilio account SID', border: OutlineInputBorder()),
+                  ),
+                  TextField(
+                    key: const Key('pilot-twilio-from'),
+                    controller: _twilioFrom,
+                    decoration: const InputDecoration(labelText: 'Twilio from number', border: OutlineInputBorder()),
+                  ),
+                  TextField(
+                    key: const Key('pilot-region'),
+                    controller: _region,
+                    decoration: const InputDecoration(labelText: 'Recording region (empty means off)', border: OutlineInputBorder()),
+                  ),
+                  SwitchListTile(
+                    key: const Key('pilot-facebook'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Facebook Page'),
+                    subtitle: const Text('Off. Optional, on the same Meta app.'),
+                    value: _facebook,
+                    onChanged: (value) => setState(() => _facebook = value),
+                  ),
+                  SwitchListTile(
+                    key: const Key('pilot-adzuna'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Adzuna search'),
+                    subtitle: const Text('Off until you add your own app id.'),
+                    value: _adzuna,
+                    onChanged: (value) => setState(() => _adzuna = value),
+                  ),
+                  SwitchListTile(
+                    key: const Key('pilot-greenhouse'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Greenhouse boards'),
+                    subtitle: const Text('Off. Apply only when that employer allows the official endpoint.'),
+                    value: _greenhouse,
+                    onChanged: (value) => setState(() => _greenhouse = value),
+                  ),
+                  SwitchListTile(
+                    key: const Key('pilot-lever'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Lever postings'),
+                    subtitle: const Text('Off. Apply only when that employer allows the official endpoint.'),
+                    value: _lever,
+                    onChanged: (value) => setState(() => _lever = value),
+                  ),
+                  SwitchListTile(
+                    key: const Key('pilot-rss'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('RSS job alerts'),
+                    subtitle: const Text('Off. A feed is opened for you to apply.'),
+                    value: _rss,
+                    onChanged: (value) => setState(() => _rss = value),
+                  ),
+                  SwitchListTile(
+                    key: const Key('pilot-twilio'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Twilio Voice and SMS'),
+                    subtitle: const Text('Off. The first telephony provider.'),
+                    value: _twilio,
+                    onChanged: (value) => setState(() => _twilio = value),
+                  ),
+                  SwitchListTile(
+                    key: const Key('pilot-inbound'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Inbound calls and texts'),
+                    subtitle: const Text('Off. They only take a message and are not instructions.'),
+                    value: _inbound,
+                    onChanged: (value) => setState(() => _inbound = value),
+                  ),
+                  Text('Daily call limit: $_dailyCallLimit', key: const Key('pilot-daily-limit'), style: text.bodyLarge),
+                  Text('Post preview: the exact caption and media are shown before POST.', key: const Key('pilot-preview'), style: text.bodyMedium),
+                  Text('Post status and URL appear here after the platform answers.', key: const Key('pilot-post-url'), style: text.bodyMedium),
                   if (_error != null) Text(_error!, key: const Key('pilot-error'), style: text.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.error)),
                   if (_status != null) Text(_status!, key: const Key('pilot-status'), style: text.bodyLarge),
                 ],

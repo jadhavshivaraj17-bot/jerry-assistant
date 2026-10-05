@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.clock import utcnow
 from app.services.identity_service import IdentityService
+from app.services.integrations import oauth_plan
 from app.services.pilot import PilotService
 
 from .deps import Access, get_access, get_identity, get_session
@@ -115,6 +116,41 @@ class OrderIn(BaseModel):
 
     title: str = "Order"
     lines: list[LineIn]
+
+
+class RegionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    region: str = ""
+
+
+class DailyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cents: int
+
+
+class ResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: str = ""
+    url: str = ""
+
+
+class OAuthPlanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str
+    client_id: str
+    redirect_uri: str
+    state: str = ""
+
+
+class PhoneInboundIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    From: str = ""
+    Body: str = ""
 
 
 def get_pilot() -> PilotService:
@@ -393,3 +429,87 @@ def buy(
 ) -> dict:
     profile = identity.get_profile(session, user_id=access.user.id)
     return pilot.buy(session, profile=profile, order_id=order_id, confirmation=body.confirmation)
+
+
+@router.post("/region")
+def region(
+    body: RegionIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    identity: IdentityService = Depends(get_identity),
+    pilot: PilotService = Depends(get_pilot),
+) -> dict:
+    profile = identity.get_profile(session, user_id=access.user.id)
+    return pilot.set_region(session, profile=profile, region=body.region)
+
+
+@router.post("/inbound-calls")
+def inbound_calls(
+    body: FlagIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    identity: IdentityService = Depends(get_identity),
+    pilot: PilotService = Depends(get_pilot),
+) -> dict:
+    profile = identity.get_profile(session, user_id=access.user.id)
+    return pilot.set_inbound(session, profile=profile, enabled=body.enabled)
+
+
+@router.post("/daily-limit")
+def daily_limit(
+    body: DailyIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    identity: IdentityService = Depends(get_identity),
+    pilot: PilotService = Depends(get_pilot),
+) -> dict:
+    profile = identity.get_profile(session, user_id=access.user.id)
+    return pilot.set_daily_limit(session, profile=profile, cents=body.cents)
+
+
+@router.post("/oauth/plan")
+def oauth(
+    body: OAuthPlanIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    identity: IdentityService = Depends(get_identity),
+) -> dict:
+    identity.get_profile(session, user_id=access.user.id)
+    return oauth_plan(body.provider, client_id=body.client_id, redirect_uri=body.redirect_uri, state=body.state)
+
+
+@router.post("/posts/{post_id}/result")
+def post_result(
+    post_id: str,
+    body: ResultIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    identity: IdentityService = Depends(get_identity),
+    pilot: PilotService = Depends(get_pilot),
+) -> dict:
+    profile = identity.get_profile(session, user_id=access.user.id)
+    return pilot.record_post_result(session, profile=profile, post_id=post_id, status=body.status, url=body.url)
+
+
+@router.post("/calls/inbound")
+def call_inbound(
+    body: PhoneInboundIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    identity: IdentityService = Depends(get_identity),
+    pilot: PilotService = Depends(get_pilot),
+) -> dict:
+    profile = identity.get_profile(session, user_id=access.user.id)
+    return pilot.take_inbound(session, profile=profile, form={"From": body.From, "Body": body.Body}, now=utcnow())
+
+
+@router.post("/calls/{call_id}/hangup")
+def hangup(
+    call_id: str,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    identity: IdentityService = Depends(get_identity),
+    pilot: PilotService = Depends(get_pilot),
+) -> dict:
+    profile = identity.get_profile(session, user_id=access.user.id)
+    return pilot.hangup(session, profile=profile, call_id=call_id)

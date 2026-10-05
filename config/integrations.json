@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "description": "Pilot integrations start off. No client id, secret, token, or phone number is stored in this file.",
+  "selected": false,
+  "graph_version": "v21.0",
+  "linkedin_version": "202401",
+  "social": {
+    "instagram": {
+      "selected": false,
+      "pkce": false,
+      "authorize": "https://www.facebook.com/v21.0/dialog/oauth",
+      "token": "https://graph.facebook.com/v21.0/oauth/access_token",
+      "scopes": "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement"
+    },
+    "facebook": {
+      "selected": false,
+      "optional": true,
+      "pkce": false,
+      "authorize": "https://www.facebook.com/v21.0/dialog/oauth",
+      "token": "https://graph.facebook.com/v21.0/oauth/access_token",
+      "scopes": "pages_show_list,pages_read_engagement,pages_manage_posts"
+    },
+    "linkedin": {
+      "selected": false,
+      "pkce": true,
+      "authorize": "https://www.linkedin.com/oauth/v2/authorization",
+      "token": "https://www.linkedin.com/oauth/v2/accessToken",
+      "scopes": "openid profile w_member_social"
+    },
+    "youtube": {
+      "selected": false,
+      "pkce": true,
+      "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
+      "token": "https://oauth2.googleapis.com/token",
+      "scopes": "https://www.googleapis.com/auth/youtube.upload",
+      "default_visibility": "private"
+    }
+  },
+  "jobs": {
+    "adzuna": {"selected": false, "host": "https://api.adzuna.com/v1/api/jobs"},
+    "greenhouse": {"selected": false, "host": "https://boards-api.greenhouse.io/v1/boards"},
+    "lever": {"selected": false, "host": "https://api.lever.co/v0/postings"},
+    "rss": {"selected": false},
+    "not_apply_apis": ["linkedin", "indeed"]
+  },
+  "telephony": {
+    "provider": "twilio",
+    "selected": false,
+    "estimate_cents": 5,
+    "recording_default": false,
+    "later": ["vonage"],
+    "host": "https://api.twilio.com/2010-04-01/Accounts"
+  }
+}

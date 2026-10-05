@@ -6,6 +6,7 @@ LinkedIn stays on prepare-and-open until auto-submit is opted in. Tokens are not
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from datetime import datetime
@@ -15,6 +16,19 @@ from sqlalchemy.orm import Session
 from app.config_loader import load_json
 from app.errors import IdentityError
 from app.models import AssistantProfile, PilotItem, PilotSettings
+from app.services.integrations import (
+    RECORDING_LINE,
+    MemoryTransport,
+    apply_path,
+    email_preview,
+    error_message,
+    exchange,
+    greenhouse_apply_call,
+    inbound_message,
+    lever_apply_call,
+    recording_allowed,
+    reserve_spend,
+)
 
 _ESCALATION = frozenset({"publish", "apply", "call", "buy", "post", "submit"})
 _ROLE_CAN = {
@@ -90,11 +104,20 @@ def rank_jobs(cv: str, jobs: list[dict]) -> list[dict]:
 
 
 class PilotService:
-    def __init__(self, *, jobs: ScriptedJobs | None = None, social: ScriptedSocial | None = None, phone: ScriptedPhone | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        jobs: ScriptedJobs | None = None,
+        social: ScriptedSocial | None = None,
+        phone: ScriptedPhone | None = None,
+        transport: MemoryTransport | None = None,
+    ) -> None:
         self.jobs = jobs or ScriptedJobs()
         self.social = social or ScriptedSocial()
         self.phone = phone or ScriptedPhone()
+        self.transport = transport
         self.config = load_json("config/pilot.json")
+        self.integrations = load_json("config/integrations.json")
 
     def state(self, session: Session, *, profile: AssistantProfile) -> dict:
         settings = self._settings(session, profile)
@@ -109,6 +132,10 @@ class PilotService:
             "browser_automation": settings.browser_automation,
             "spend_limit_cents": settings.spend_limit_cents,
             "recording_opt_in": settings.recording_opt_in,
+            "recording_region": settings.recording_region,
+            "inbound_enabled": settings.inbound_enabled,
+            "daily_call_limit_cents": settings.daily_call_limit_cents,
+            "daily_spent_cents": settings.daily_spent_cents,
             "cv_saved": bool(settings.cv_text.strip()),
             "linkedin_warning": self.config["linkedin_warning"],
             "recording_note": self.config["recording_note"],
@@ -158,12 +185,7 @@ class PilotService:
                 status="ranked",
                 title=str(job.get("title") or "Role"),
                 body=str(job.get("text") or ""),
-                payload={
-                    "source": job.get("source") or "board",
-                    "company": job.get("company") or "",
-                    "url": job.get("url") or "",
-                    "score_title": str(job.get("title") or ""),
-                },
+                payload=_job_payload(job),
                 now=now,
             )
             views.append(_view(row))
@@ -184,7 +206,7 @@ class PilotService:
             status="draft",
             title=job.title,
             body=letter,
-            payload={"job_id": job.id, "source": (job.payload or {}).get("source"), "url": (job.payload or {}).get("url"), "submitted": False},
+            payload=_application_payload(job),
             now=now,
         )
         return _view(row)
@@ -194,24 +216,50 @@ class PilotService:
         if confirmation != self.config["confirmations"]["apply"]:
             raise IdentityError("confirmation_required", "Type APPLY to send this application. Nothing was sent.")
         settings = self._settings(session, profile)
-        source = str((row.payload or {}).get("source") or "")
-        if not settings.auto_apply:
-            row.status = "ready_to_open"
-            payload = dict(row.payload or {})
+        payload = dict(row.payload or {})
+        source = str(payload.get("source") or "")
+        path = apply_path(payload)
+        warning = self.config["linkedin_warning"] if source in {"linkedin", "indeed"} else ""
+        if path == "api":
+            call = self._apply_call(payload, row.body)
+            preview = {"method": call.method, "url": call.url, "body": row.body, "sent": False}
+            if self.transport is None:
+                row.status = "confirmed"
+                payload["submitted"] = False
+                payload["apply_path"] = "api"
+                payload["needs_device"] = True
+                payload["preview"] = preview
+            else:
+                _sent, reply, kind = exchange(self.transport, call)
+                if kind != "ok":
+                    raise IdentityError("invalid_action", error_message(kind))
+                self.jobs.submit(row.id)
+                row.status = "submitted"
+                payload["submitted"] = True
+                payload["apply_path"] = "api"
+                payload["needs_device"] = False
+                payload["preview"] = {**preview, "sent": True}
+                try:
+                    payload["provider_id"] = str(json.loads(reply.body).get("id") or "")
+                except json.JSONDecodeError:
+                    payload["provider_id"] = ""
+        elif path == "email":
+            preview = email_preview(to=str(payload.get("email") or ""), subject=f"Application for {row.title}", body=row.body)
+            row.status = "email_ready"
             payload["submitted"] = False
+            payload["apply_path"] = "email"
+            payload["needs_device"] = True
+            payload["preview"] = preview
+        else:
+            row.status = "ready_to_open"
+            payload["submitted"] = False
+            payload["apply_path"] = "open"
             payload["handoff"] = "open"
             if settings.browser_automation:
                 payload["automation"] = "user_device"
-            row.payload = payload
-            session.flush()
-            return {**_view(row), "submitted": False, "warning": self.config["linkedin_warning"] if source == "linkedin" else ""}
-        self.jobs.submit(row.id)
-        row.status = "submitted"
-        payload = dict(row.payload or {})
-        payload["submitted"] = True
         row.payload = payload
         session.flush()
-        return {**_view(row), "submitted": True, "warning": self.config["linkedin_warning"] if source == "linkedin" else ""}
+        return {**_view(row), "submitted": bool(payload.get("submitted")), "warning": warning}
 
     def save_brand(self, session: Session, *, profile: AssistantProfile, company: str, now: datetime) -> dict:
         name = (company or "").strip()
@@ -233,6 +281,9 @@ class PilotService:
         brand = self._owned(session, profile, brand_id, kind="brand")
         made = []
         for network in self.config["networks"]:
+            payload = {"network": network, "published": False, "media": "", "post_url": ""}
+            if network == "youtube":
+                payload["visibility"] = "private"
             row = self._add(
                 session,
                 profile,
@@ -240,15 +291,16 @@ class PilotService:
                 status="draft",
                 title=f"{brand.title} on {network}",
                 body=f"{brand.title}: a note for {network}. {brand.body}",
-                payload={"network": network, "published": False},
+                payload=payload,
                 now=now,
             )
             made.append(_view(row))
         return {"posts": made}
 
     def connect_account(self, session: Session, *, profile: AssistantProfile, provider: str, label: str, now: datetime) -> dict:
-        if provider not in self.config["networks"]:
-            raise IdentityError("invalid_action", "Choose Instagram, LinkedIn, or YouTube.")
+        optional = [name for name, item in (self.integrations.get("social") or {}).items() if item.get("optional")]
+        if provider not in set(self.config["networks"]) | set(optional):
+            raise IdentityError("invalid_action", "Choose Instagram, LinkedIn, YouTube, or a Facebook Page.")
         row = self._add(
             session,
             profile,
@@ -302,6 +354,13 @@ class PilotService:
             row.status = "published"
             payload = dict(row.payload or {})
             payload["published"] = True
+            payload["preview_caption"] = row.body
+            payload["preview_media"] = str(payload.get("media") or "")
+            payload["needs_device"] = True
+            payload["platform_status"] = "queued_on_device"
+            payload["post_url"] = ""
+            if network == "youtube" and not payload.get("visibility"):
+                payload["visibility"] = "private"
             row.payload = payload
         else:
             raise IdentityError("invalid_action", "Edit, approve, reject, schedule, or publish.")
@@ -411,8 +470,9 @@ class PilotService:
         if not row.title or row.title == "number missing":
             raise IdentityError("invalid_action", "Add the number you want called.")
         settings = self._settings(session, profile)
-        result = self.phone.place(row.title, row.body)
-        recorded = bool(settings.recording_opt_in and callee_consent)
+        recorded = recording_allowed(region=settings.recording_region, record_opt_in=settings.recording_opt_in, callee_consent=callee_consent)
+        script = f"{RECORDING_LINE}\n{row.body}" if recorded else row.body
+        result = self.phone.place(row.title, script)
         transcript = str(result.get("transcript") or "")
         commitment = bool(_COMMITMENT.search(transcript) or _COMMITMENT.search(row.body))
         row.status = "placed"
@@ -433,6 +493,76 @@ class PilotService:
         settings.spend_limit_cents = int(cents)
         session.flush()
         return {"spend_limit_cents": settings.spend_limit_cents}
+
+    def set_region(self, session: Session, *, profile: AssistantProfile, region: str) -> dict:
+        settings = self._settings(session, profile)
+        settings.recording_region = (region or "").strip()[:32]
+        session.flush()
+        return {"recording_region": settings.recording_region, "recording_allowed": bool(settings.recording_region) and settings.recording_region.strip().lower() not in {"unknown", "off"}}
+
+    def set_inbound(self, session: Session, *, profile: AssistantProfile, enabled: bool) -> dict:
+        settings = self._settings(session, profile)
+        settings.inbound_enabled = bool(enabled)
+        session.flush()
+        return {"inbound_enabled": settings.inbound_enabled}
+
+    def set_daily_limit(self, session: Session, *, profile: AssistantProfile, cents: int) -> dict:
+        if cents < 0:
+            raise IdentityError("invalid_action", "A daily call limit cannot be negative.")
+        settings = self._settings(session, profile)
+        settings.daily_call_limit_cents = int(cents)
+        session.flush()
+        return {"daily_call_limit_cents": settings.daily_call_limit_cents}
+
+    def authorize_live_call(self, session: Session, *, profile: AssistantProfile, estimate_cents: int, now: datetime) -> dict:
+        settings = self._settings(session, profile)
+        today = now.date().isoformat()
+        spent, day = reserve_spend(
+            limit_cents=settings.daily_call_limit_cents,
+            spent_cents=settings.daily_spent_cents,
+            estimate_cents=estimate_cents,
+            today=today,
+            spent_on=settings.spent_on,
+        )
+        settings.daily_spent_cents = spent
+        settings.spent_on = day
+        session.flush()
+        return {"daily_spent_cents": settings.daily_spent_cents, "daily_call_limit_cents": settings.daily_call_limit_cents, "spent_on": settings.spent_on}
+
+    def record_post_result(self, session: Session, *, profile: AssistantProfile, post_id: str, status: str, url: str) -> dict:
+        row = self._owned(session, profile, post_id, kind="post")
+        if _looks_like_token(url) or _looks_like_token(status):
+            raise IdentityError("invariant", "A token cannot be stored on the relay.")
+        payload = dict(row.payload or {})
+        payload["platform_status"] = (status or "")[:80]
+        payload["post_url"] = (url or "")[:500]
+        payload["token_stored"] = False
+        row.payload = payload
+        session.flush()
+        return _view(row)
+
+    def take_inbound(self, session: Session, *, profile: AssistantProfile, form: dict, now: datetime) -> dict:
+        settings = self._settings(session, profile)
+        if not settings.inbound_enabled:
+            raise IdentityError("invalid_action", "Inbound calls and texts are off. Nothing was acted on.")
+        message = inbound_message(form)
+        row = self._add(
+            session,
+            profile,
+            kind="inbound",
+            status="message",
+            title=(message["from"] or "unknown")[:40],
+            body=message["text"],
+            payload={"acted": False},
+            now=now,
+        )
+        return {**_view(row), "acted": False}
+
+    def hangup(self, session: Session, *, profile: AssistantProfile, call_id: str) -> dict:
+        row = self._owned(session, profile, call_id, kind="call")
+        row.status = "hung_up"
+        session.flush()
+        return _view(row)
 
     def prepare_order(self, session: Session, *, profile: AssistantProfile, title: str, lines: list[dict], now: datetime) -> dict:
         total = 0
@@ -482,6 +612,11 @@ class PilotService:
                 browser_automation=False,
                 spend_limit_cents=0,
                 recording_opt_in=False,
+                recording_region="",
+                inbound_enabled=False,
+                daily_call_limit_cents=0,
+                daily_spent_cents=0,
+                spent_on="",
             )
             session.add(row)
             session.flush()
@@ -510,6 +645,48 @@ class PilotService:
         session.add(row)
         session.flush()
         return row
+
+    def _apply_call(self, payload: dict, letter: str):
+        source = str(payload.get("source") or "")
+        if source == "greenhouse":
+            return greenhouse_apply_call(str(payload.get("board") or ""), str(payload.get("job_ref") or ""), letter)
+        return lever_apply_call(str(payload.get("site") or ""), str(payload.get("job_ref") or ""), letter)
+
+
+def _job_payload(job: dict) -> dict:
+    return {
+        "source": job.get("source") or "board",
+        "company": job.get("company") or "",
+        "url": job.get("url") or "",
+        "score_title": str(job.get("title") or ""),
+        "allow_apply": job.get("allow_apply") is True,
+        "email": str(job.get("email") or ""),
+        "prefer_email": job.get("prefer_email") is True,
+        "board": str(job.get("board") or ""),
+        "site": str(job.get("site") or ""),
+        "job_ref": str(job.get("job_ref") or ""),
+    }
+
+
+def _application_payload(job: PilotItem) -> dict:
+    source = job.payload or {}
+    return {
+        "job_id": job.id,
+        "source": source.get("source"),
+        "url": source.get("url") or "",
+        "submitted": False,
+        "allow_apply": source.get("allow_apply") is True,
+        "email": source.get("email") or "",
+        "prefer_email": source.get("prefer_email") is True,
+        "board": source.get("board") or "",
+        "site": source.get("site") or "",
+        "job_ref": source.get("job_ref") or "",
+    }
+
+
+def _looks_like_token(value: str) -> bool:
+    text = (value or "").lower()
+    return "access_token=" in text or "api_key=" in text or text.startswith("bearer ")
 
 
 def _view(row: PilotItem) -> dict:

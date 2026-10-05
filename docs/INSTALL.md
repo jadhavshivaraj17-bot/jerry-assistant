@@ -178,7 +178,7 @@ Gmail and Outlook: in Messages, enter the public client id (the field starts emp
 
 On the signed-in account screen, tap **Pilot**.
 
-Paste a CV. The field starts empty. JERRY ranks matching roles and drafts a letter. **Full auto-submit** is off. LinkedIn’s terms restrict automated applying, so the default is to prepare the application and open it for you to submit. Type `AUTO` only if you want full auto-submit, and type `APPLY` for each application either way. **Open the application on this device** is off. Turning it on does not apply for you.
+Paste a CV. The field starts empty. JERRY ranks matching roles and drafts a letter. **Full auto-submit** is off, and turning it on still does not submit a LinkedIn or Indeed application. Type `APPLY` and JERRY opens the link. **Open the application on this device** is off. Turning it on does not apply for you.
 
 Save a company name to keep a brand kit (colours, tone, and templates). **Plan today’s posts** drafts one post each for Instagram, LinkedIn, and YouTube. Those account switches start off. Sign-in for Instagram, LinkedIn, and YouTube finishes on this device. The token is not stored on the relay. Type `POST` to publish one draft. Edit, reject, and schedule stay on this queue.
 
@@ -187,6 +187,24 @@ Save a company name to keep a brand kit (colours, tone, and templates). **Plan t
 A call needs a number, a goal, and the word `CALL`. The assistant says it is an AI calling on your behalf. **Allow call recording** is off until you type `RECORD`, and the other person still has to agree. UAE practice and that person’s local law both apply. A purchase mentioned on the call is not accepted.
 
 **Spending limit: 0.** Set a limit in cents before anything can be bought. **Buy** shows the total and does nothing until you type `BUY`. A total over the limit is refused.
+
+Paste a CV. LinkedIn and Indeed are never submitted for you, even if auto-submit is on. Type `APPLY` and JERRY opens the link. A Greenhouse or Lever job is submitted only when that employer allows the official application endpoint, and only after the preview and `APPLY`. An email application shows the exact recipient and letter, then this device sends it through Gmail or Outlook. Nothing else is submitted.
+
+## 13. Pilot integrations
+
+Every integration on the Pilot screen starts off. The client id, secret, and phone number fields start empty. Type your own values. They stay in the device keystore. The relay does not store a token. Where the platform allows PKCE (LinkedIn, YouTube), the device finishes the exchange. Where it does not (Meta), the device still sends the secret only to that platform, never to the relay.
+
+**Meta (Instagram and an optional Facebook Page).** In the Meta developer app, add the Instagram product and request review for `instagram_basic`, `instagram_content_publish`, `pages_show_list`, and `pages_read_engagement`. A Facebook Page also needs `pages_manage_posts`. Use a Business or Creator Instagram account linked to a Page. An image or reel is created as a container, then published. JERRY shows the exact caption and media and waits for `POST`. The status and the returned post URL are shown afterwards.
+
+**LinkedIn.** Request the Share on LinkedIn product and the `w_member_social` scope, plus `openid` and `profile`. Posts use the Posts API for text and an image. `POST` is still required. LinkedIn job applications are not automated.
+
+**YouTube.** In Google Cloud, enable YouTube Data API v3 and configure the OAuth consent screen for `https://www.googleapis.com/auth/youtube.upload`. The device uses PKCE. Uploads are resumable. Visibility starts as private.
+
+**Jobs.** Turn on only the sources you have keys or feeds for: Adzuna (`app_id` and `app_key`), a public Greenhouse board, a public Lever site, or an RSS or email alert. Do not connect a logged-in LinkedIn or Indeed session. JERRY will not scrape those sites.
+
+**Twilio.** Buy or choose a number, then set the voice and SMS webhook to the self-hosted relay, for example through a tunnel, at `/v1/pilot/calls/inbound`. Inbound stays off until you opt in, and a caller’s text is stored as a message, not followed as an instruction. Outbound calls and texts use the account SID and auth token from the keystore. Set a daily limit in cents before a paid call can be placed. Recording stays off until you set a region, type `RECORD`, and the other person agrees. The call starts with the recording disclosure only when all three are true.
+
+`scripts/live_smoke.py` skips social unless `JERRY_LIVE_SOCIAL=1`, and skips Twilio unless `JERRY_LIVE_TWILIO=1`. Missing keys skip cleanly and do not fail the run.
 
 ## What this install does not include
 

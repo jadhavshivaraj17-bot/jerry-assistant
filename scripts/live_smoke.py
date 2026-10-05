@@ -91,6 +91,24 @@ def search_tavily(key: str) -> None:
         raise RuntimeError("Tavily did not answer")
 
 
+def _optional_live() -> None:
+    """Social and Twilio stay off unless the owner opts in, and they skip without keys."""
+    if os.environ.get("JERRY_LIVE_SOCIAL") == "1":
+        if not any(os.environ.get(name) for name in ("META_ACCESS_TOKEN", "LINKEDIN_ACCESS_TOKEN", "YOUTUBE_ACCESS_TOKEN")):
+            print("JERRY_LIVE_SOCIAL is set, but no social token is in the environment. Skipped.")
+        else:
+            print("JERRY_LIVE_SOCIAL is set. This script does not publish. Connect and post from the device after POST.")
+    else:
+        print("live social skipped: set JERRY_LIVE_SOCIAL=1 to opt in")
+    if os.environ.get("JERRY_LIVE_TWILIO") == "1":
+        if not (os.environ.get("TWILIO_ACCOUNT_SID") and os.environ.get("TWILIO_AUTH_TOKEN")):
+            print("JERRY_LIVE_TWILIO is set, but the Twilio SID or token is missing. Skipped.")
+        else:
+            print("JERRY_LIVE_TWILIO is set. This script does not place a call. Dial from the device after CALL.")
+    else:
+        print("live twilio skipped: set JERRY_LIVE_TWILIO=1 to opt in")
+
+
 def main() -> int:
     present = {
         name: os.environ[name]
@@ -99,6 +117,7 @@ def main() -> int:
     }
     if not present:
         print("live smoke skipped: no provider keys in the environment")
+        _optional_live()
         return 0
     checks = {
         "OPENAI_API_KEY": chat_openai,
@@ -119,6 +138,7 @@ def main() -> int:
             errors.append(f"{name} failed: {exc.__class__.__name__}")
     if os.environ.get("JERRY_LIVE_MEDIA") == "1":
         print("JERRY_LIVE_MEDIA is set. Image and video calls are left to the device client; this script does not spend on media.")
+    _optional_live()
     if errors:
         print("\n".join(errors))
         return 1

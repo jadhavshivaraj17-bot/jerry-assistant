@@ -593,6 +593,11 @@ class PilotSettings(Base):
     browser_automation: Mapped[bool] = mapped_column(Boolean, default=False)
     spend_limit_cents: Mapped[int] = mapped_column(Integer, default=0)
     recording_opt_in: Mapped[bool] = mapped_column(Boolean, default=False)
+    recording_region: Mapped[str] = mapped_column(String(32), default="")
+    inbound_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    daily_call_limit_cents: Mapped[int] = mapped_column(Integer, default=0)
+    daily_spent_cents: Mapped[int] = mapped_column(Integer, default=0)
+    spent_on: Mapped[str] = mapped_column(String(16), default="")
 
 
 class PilotItem(Base):
