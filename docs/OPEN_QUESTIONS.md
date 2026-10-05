@@ -1,6 +1,8 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 5, 6, 9 through 12, 14, 17, 18, and 22 through 36, and 39 through 43 are decided for now. Item 8 is decided for retention periods and still open for which region the disks sit in.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise.
+
+Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region), 13 (`assistant_id` in the UI), 15 (iOS release), 19 (offline first run), 20 (LAN when the relay is down), 21 (locale name review), 35 (speaker engine), 37 (fees and provider), 38 (grace period for a lost device). Item 8 is decided for retention periods. Everything else through 43 is decided.
 
 1. **Who runs the relay?** Decided: the installer and the first screen always ask. The person chooses the JERRY cloud or a relay on their own machine. The app does not assume either one. Your own account uses the relay on your laptop. The hosted option stays available for everyone else. The hosted address in `config/relay.json` is `https://relay.jerry.app`. The same Docker image is what a hosted deploy and a laptop deploy run.
 
@@ -12,7 +14,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 5. **Wake word engine.** Decided: an on-device engine behind an interface, off until the person opts in. While the app is in front it listens on every platform that has a recognizer. The built-in engine uses the platform speech recognizer with on-device recognition where the system allows it. It is not a licensed keyword model. Android can also keep listening after the app leaves the screen, only if the person turns on Always listening. That mode is a foreground service with a notification that does not go away, and the explanation covers battery and the open microphone. It is off by default, and it stays off if the wake phrase itself is off. Windows, macOS, Linux, iOS, and web listen only while the app is open. A licensed spotter can replace the engine later without changing chat or setup.
 
-6. **Which laptop commands need a second confirmation on the laptop?** Decided: opening an app, opening a URL, sending a file, emailing a file, closing an app, and locking the screen stop and ask on the laptop. Shut down and restart also ask, and they stay off until Settings turns them on. Finding a file, switching apps, volume, mute, brightness, media, a screenshot, settings pages, and Wi-Fi or Bluetooth do not ask again.
+6. **Which laptop commands need a second confirmation on the laptop?** Decided: opening an app, opening a URL, sending a file, copying a file to the other laptop, emailing a file, creating a folder, moving a file, renaming a file, closing an app, and locking the screen stop and ask on the laptop. Shut down and restart also ask, and they stay off until Settings turns them on. Finding a file, searching chosen folders, opening or revealing a file, what is running, battery status, switching apps, volume, mute, brightness, media, a screenshot (including one returned to the phone), settings pages, and Wi-Fi or Bluetooth do not ask again.
 
 7. **Model hosting.** Bring-your-own OpenAI-compatible key only, or a JERRY-hosted model as well? The key will live in the device keystore either way. Nothing is hard-coded.
 
@@ -22,13 +24,13 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 10. **Tenant naming policy.** Decided: the owner can set unrestricted, an extra blocklist, an allow list, or one required name. The safety filter still runs, so a workspace cannot require a blocked name. Tone and the other personalization fields stay personal inside any bounds the owner sets. With no policy row, names stay unrestricted apart from the safety filter.
 
-11. **Child profiles.** Decided for now: under 13 is a child. Calm, Friendly, Minimal, and Professional are allowed. Humorous, Highly proactive, and Energetic are not, even if a parent asks. A child cannot rename, change the wake phrase, open or close an app, open a URL, send or email a file, or use the laptop device controls unless a parent turns that control on. Finding a file by name stays allowed. The safety filter still applies.
+11. **Child profiles.** Decided for now: under 13 is a child. Calm, Friendly, Minimal, and Professional are allowed. Humorous, Highly proactive, and Energetic are not, even if a parent asks. A child cannot rename, change the wake phrase, open or close an app, open a URL, send or email a file, copy a file, create a folder, move or rename a file, open or reveal a file, list what is running, report the battery, or return a screenshot unless a parent turns that control on. Finding a file by name and searching chosen folders stay allowed. The safety filter still applies.
 
 12. **Seed-pool names that are trademark-adjacent.** Decided: Jarvis, Friday, and Alex stay in the seed pool because you listed them there. Alexa, Siri, Cortana, Bixby, Google, ChatGPT, Claude, Gemini, and Copilot stay blocked.
 
 13. **Is `assistant_id` public?** It is an identifier, not a secret and not a password. Confirm it may appear in the client UI and in support logs.
 
-14. **SMS.** Decided: Android sends with `SmsManager` only after the in-app confirmation and only when SMS permission is granted. Otherwise it opens the system SMS app with the recipient and the text filled in. JERRY is not a default SMS app. Email without a connected mailbox opens a compose window the same way. Passwords and OAuth tokens are not stored on the server.
+14. **SMS.** Decided: Android sends with `SmsManager` only after the in-app confirmation and only when SMS permission is granted. Otherwise it opens the system SMS app with the recipient and the text filled in. JERRY is not a default SMS app. A connected Gmail or Outlook account sends through that provider on the device after the same confirmation. Email without a connected mailbox opens a compose window. Passwords and OAuth tokens are not stored on the server.
 
 15. **iOS.** The Flutter project includes it. CI does not build it. Is iOS in the first installable release or explicitly later?
 

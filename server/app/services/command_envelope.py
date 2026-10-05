@@ -39,6 +39,20 @@ _WIFI = re.compile(r"^(enable|disable) wi-fi on my laptop\.?$", re.IGNORECASE)
 _BT = re.compile(r"^(enable|disable) bluetooth on my laptop\.?$", re.IGNORECASE)
 _SHUTDOWN = re.compile(r"^shut down my laptop\.?$", re.IGNORECASE)
 _RESTART = re.compile(r"^restart my laptop\.?$", re.IGNORECASE)
+_FILE = r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,80}"
+_CONTENT_SEARCH = re.compile(rf"^search inside files for ({_FILE}) on my laptop\.?$", re.IGNORECASE)
+_TYPE_SEARCH = re.compile(r"^search for (pdf|docx|xlsx|txt|png|jpg) files on my laptop\.?$", re.IGNORECASE)
+_NAME_SEARCH = re.compile(rf"^search for ({_FILE}) on my laptop\.?$", re.IGNORECASE)
+_RECENT = re.compile(r"^show recent files on my laptop\.?$", re.IGNORECASE)
+_OPEN_FILE = re.compile(rf"^open the file ({_FILE}) on my laptop\.?$", re.IGNORECASE)
+_REVEAL = re.compile(rf"^reveal ({_FILE}) on my laptop\.?$", re.IGNORECASE)
+_RUNNING = re.compile(r"^what(?:'s| is) running on my laptop\.?$", re.IGNORECASE)
+_BATTERY = re.compile(r"^battery status on my laptop\.?$", re.IGNORECASE)
+_COPY = re.compile(rf"^copy ({_FILE}) to my other laptop\.?$", re.IGNORECASE)
+_MKDIR = re.compile(rf"^create a folder named ({_APP}) on my laptop\.?$", re.IGNORECASE)
+_MOVE = re.compile(rf"^move ({_FILE}) to ({_APP}) on my laptop\.?$", re.IGNORECASE)
+_RENAME = re.compile(rf"^rename ({_FILE}) to ({_FILE}) on my laptop\.?$", re.IGNORECASE)
+_SHOW_SHOT = re.compile(r"^show me a screenshot of my laptop\.?$", re.IGNORECASE)
 
 POWER_COMMANDS = frozenset({"shutdown", "restart"})
 COMMAND_FIELDS = {
@@ -49,6 +63,9 @@ COMMAND_FIELDS = {
     "open_settings": ["page"],
     "set_wifi": ["state"],
     "set_bluetooth": ["state"],
+    "search_files": ["query", "kind"],
+    "move_file": ["name", "folder"],
+    "rename_file": ["name", "to"],
 }
 
 
@@ -85,6 +102,41 @@ def verify_envelope(token: str, body: dict) -> None:
 
 def parse_direct_command(utterance: str) -> dict | None:
     text = (utterance or "").strip()
+    inside = _CONTENT_SEARCH.fullmatch(text)
+    if inside:
+        return {"name": "search_files", "args": {"kind": "content", "query": inside.group(1).strip()}}
+    typed = _TYPE_SEARCH.fullmatch(text)
+    if typed:
+        return {"name": "search_files", "args": {"kind": "type", "query": typed.group(1).lower()}}
+    named = _NAME_SEARCH.fullmatch(text)
+    if named:
+        return {"name": "search_files", "args": {"kind": "name", "query": named.group(1).strip()}}
+    if _RECENT.fullmatch(text):
+        return {"name": "search_files", "args": {"kind": "recent", "query": ""}}
+    opened = _OPEN_FILE.fullmatch(text)
+    if opened:
+        return {"name": "open_file", "args": {"name": opened.group(1).strip()}}
+    revealed = _REVEAL.fullmatch(text)
+    if revealed:
+        return {"name": "reveal_file", "args": {"name": revealed.group(1).strip()}}
+    if _RUNNING.fullmatch(text):
+        return {"name": "list_running", "args": {}}
+    if _BATTERY.fullmatch(text):
+        return {"name": "battery_status", "args": {}}
+    copied = _COPY.fullmatch(text)
+    if copied:
+        return {"name": "copy_file", "args": {"name": copied.group(1).strip()}}
+    folder = _MKDIR.fullmatch(text)
+    if folder:
+        return {"name": "create_folder", "args": {"name": folder.group(1).strip()}}
+    moved = _MOVE.fullmatch(text)
+    if moved:
+        return {"name": "move_file", "args": {"name": moved.group(1).strip(), "folder": moved.group(2).strip()}}
+    renamed = _RENAME.fullmatch(text)
+    if renamed:
+        return {"name": "rename_file", "args": {"name": renamed.group(1).strip(), "to": renamed.group(2).strip()}}
+    if _SHOW_SHOT.fullmatch(text):
+        return {"name": "show_screenshot", "args": {}}
     settings = _SETTINGS.fullmatch(text)
     if settings:
         return {"name": "open_settings", "args": {"page": settings.group(1).lower()}}
@@ -190,6 +242,43 @@ def render_command(name: str, args: dict | None) -> tuple[str, dict]:
         state = _switch(raw.get("state"))
         verb = "Enable" if state == "on" else "Disable"
         return f"{verb} Bluetooth on my laptop.", {"state": state}
+    if name == "search_files":
+        kind = str(raw.get("kind") or "name").strip().lower()
+        query = str(raw.get("query") or "").strip()
+        if kind == "recent":
+            return "Show recent files on my laptop.", {"kind": "recent", "query": ""}
+        if kind == "content":
+            label = _label(query, "Say what to look for inside the files.")
+            return f"Search inside files for {label} on my laptop.", {"kind": "content", "query": label}
+        if kind == "type":
+            kind_name = query.lower().lstrip(".")
+            if kind_name not in {"pdf", "docx", "xlsx", "txt", "png", "jpg"}:
+                raise IdentityError("invalid_action", "Choose pdf, docx, xlsx, txt, png, or jpg.")
+            return f"Search for {kind_name} files on my laptop.", {"kind": "type", "query": kind_name}
+        if kind != "name":
+            raise IdentityError("invalid_action", "Search by name, type, recent, or content.")
+        label = _label(query, "Name the file.")
+        return f"Search for {label} on my laptop.", {"kind": "name", "query": label}
+    if name == "open_file":
+        label = _label(raw.get("name"), "Name the file.")
+        return f"Open the file {label} on my laptop.", {"name": label}
+    if name == "reveal_file":
+        label = _label(raw.get("name"), "Name the file.")
+        return f"Reveal {label} on my laptop.", {"name": label}
+    if name == "copy_file":
+        label = _label(raw.get("name"), "Name the file.")
+        return f"Copy {label} to my other laptop.", {"name": label}
+    if name == "create_folder":
+        label = _label(raw.get("name"), "Name the folder.")
+        return f"Create a folder named {label} on my laptop.", {"name": label}
+    if name == "move_file":
+        label = _label(raw.get("name"), "Name the file.")
+        folder = _label(raw.get("folder"), "Name the folder.")
+        return f"Move {label} to {folder} on my laptop.", {"name": label, "folder": folder}
+    if name == "rename_file":
+        label = _label(raw.get("name"), "Name the file.")
+        target = _label(raw.get("to"), "Name the new file.")
+        return f"Rename {label} to {target} on my laptop.", {"name": label, "to": target}
     fixed = {
         "mute": "Mute my laptop.",
         "unmute": "Unmute my laptop.",
@@ -200,6 +289,9 @@ def render_command(name: str, args: dict | None) -> tuple[str, dict]:
         "screenshot": "Take a screenshot on my laptop.",
         "shutdown": "Shut down my laptop.",
         "restart": "Restart my laptop.",
+        "list_running": "What's running on my laptop.",
+        "battery_status": "Battery status on my laptop.",
+        "show_screenshot": "Show me a screenshot of my laptop.",
     }
     if name in fixed:
         return fixed[name], {}

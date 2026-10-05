@@ -243,6 +243,21 @@ class MessageService:
                 "needs_confirmation",
                 "The recipient or the text does not match the draft. Nothing was sent.",
             )
+        device_account = (
+            session.query(MailAccount)
+            .filter(
+                MailAccount.user_id == user_id,
+                MailAccount.provider.in_(("gmail", "outlook")),
+                MailAccount.status == "device",
+            )
+            .order_by(MailAccount.created_at.desc())
+            .first()
+        )
+        if row.kind == "email" and device_account is not None:
+            row.status = "device_send"
+            row.confirmed_at = now
+            session.flush()
+            return {**_draft_view(row), "provider": device_account.provider, "send_on_device": True}
         connected = (
             session.query(MailAccount)
             .filter(MailAccount.user_id == user_id, MailAccount.status == "connected")
@@ -253,6 +268,28 @@ class MessageService:
             row.confirmed_at = now
             session.flush()
             return {**_draft_view(row), "mailto": mailto_link(row.recipient, row.subject, row.body)}
+        row.status = "sent"
+        row.confirmed_at = now
+        session.flush()
+        return _draft_view(row)
+
+    def mark_device_sent(
+        self,
+        session: Session,
+        *,
+        user_id: str,
+        draft_id: str,
+        recipient: str,
+        body: str,
+        now: datetime,
+    ) -> dict:
+        row = self._draft(session, user_id, draft_id)
+        if row.status != "device_send":
+            raise IdentityError("invalid_action", "That message is not waiting to be sent from this device.")
+        target = _recipient(row.kind, recipient)
+        text = _body(body, self.config)
+        if target != row.recipient or text != row.body:
+            raise IdentityError("needs_confirmation", "The recipient or the text does not match the draft. Nothing was sent.")
         row.status = "sent"
         row.confirmed_at = now
         session.flush()

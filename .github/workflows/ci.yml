@@ -22,7 +22,7 @@ jobs:
         run: pytest -q
 
   android:
-    name: Android debug APK
+    name: Android release APK
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -38,12 +38,12 @@ jobs:
         run: flutter pub get
       - name: Test
         run: flutter test
-      - name: Build debug APK
-        run: flutter build apk --debug
+      - name: Build release APK
+        run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: jerry-android-debug
-          path: client/build/app/outputs/flutter-apk/app-debug.apk
+          name: jerry-android-release
+          path: client/build/app/outputs/flutter-apk/app-release.apk
 
   windows:
     name: Windows desktop
@@ -61,7 +61,14 @@ jobs:
       - name: Dependencies
         run: flutter pub get
       - name: Build
-        run: flutter build windows --debug
+        run: flutter build windows --release
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath jerry-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jerry-windows
+          path: client/jerry-windows.zip
 
   macos:
     name: macOS desktop
@@ -79,4 +86,24 @@ jobs:
       - name: Dependencies
         run: flutter pub get
       - name: Build
-        run: flutter build macos --debug
+        run: flutter build macos --release
+      - name: Zip
+        run: ditto -c -k --keepParent build/macos/Build/Products/Release/*.app jerry-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jerry-macos
+          path: client/jerry-macos.zip
+
+  relay-image:
+    name: Relay Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t jerry-relay:local .
+      - name: Save image
+        run: docker save jerry-relay:local -o jerry-relay.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jerry-relay-image
+          path: jerry-relay.tar

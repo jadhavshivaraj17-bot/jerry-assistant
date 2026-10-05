@@ -22,6 +22,16 @@
     "set_wifi": {"risk": "allow", "permission": "skills.device.radio", "mode_key": "device"},
     "set_bluetooth": {"risk": "allow", "permission": "skills.device.radio", "mode_key": "device"},
     "shutdown": {"risk": "confirm", "permission": "skills.device.power", "mode_key": "device"},
-    "restart": {"risk": "confirm", "permission": "skills.device.power", "mode_key": "device"}
+    "restart": {"risk": "confirm", "permission": "skills.device.power", "mode_key": "device"},
+    "search_files": {"risk": "allow", "permission": "skills.files.read", "mode_key": "files"},
+    "open_file": {"risk": "allow", "permission": "skills.files.read", "mode_key": "files"},
+    "reveal_file": {"risk": "allow", "permission": "skills.files.read", "mode_key": "files"},
+    "list_running": {"risk": "allow", "permission": "skills.device.status", "mode_key": "device"},
+    "battery_status": {"risk": "allow", "permission": "skills.device.status", "mode_key": "device"},
+    "copy_file": {"risk": "confirm", "permission": "skills.files.send", "mode_key": "files"},
+    "create_folder": {"risk": "confirm", "permission": "skills.files.write", "mode_key": "files"},
+    "move_file": {"risk": "confirm", "permission": "skills.files.write", "mode_key": "files"},
+    "rename_file": {"risk": "confirm", "permission": "skills.files.write", "mode_key": "files"},
+    "show_screenshot": {"risk": "allow", "permission": "skills.device.screenshot", "mode_key": "device"}
   }
 }

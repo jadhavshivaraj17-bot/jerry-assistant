@@ -27,6 +27,16 @@
     "set_wifi": false,
     "set_bluetooth": false,
     "shutdown": false,
-    "restart": false
+    "restart": false,
+    "search_files": true,
+    "open_file": false,
+    "reveal_file": false,
+    "list_running": false,
+    "battery_status": false,
+    "copy_file": false,
+    "create_folder": false,
+    "move_file": false,
+    "rename_file": false,
+    "show_screenshot": false
   }
 }

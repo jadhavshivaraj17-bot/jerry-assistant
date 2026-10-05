@@ -1,5 +1,6 @@
 import '../api/jerry_api.dart';
 import '../device/control.dart';
+import '../files/catalog.dart';
 import '../schedule/engines.dart';
 import 'device_llm.dart';
 import 'token_store.dart';
@@ -16,6 +17,7 @@ class ChatCoordinator {
     this.alarms,
     this.calendar,
     this.phone,
+    this.files,
     this.timezone,
   }) : deviceLlm = deviceLlm ?? HttpDeviceLlm();
 
@@ -25,6 +27,7 @@ class ChatCoordinator {
   final AlarmScheduler? alarms;
   final DeviceCalendar? calendar;
   final PhoneControls? phone;
+  final FileCatalog? files;
   final String? timezone;
   final List<Map<String, dynamic>> pendingDrafts = [];
 
@@ -49,7 +52,7 @@ class ChatCoordinator {
       final reply = await api.sendChat(session, text: text, targetDeviceId: targetDeviceId, timezone: timezone);
       await _apply(reply.tools);
       _remember(reply.tools);
-      return reply.reply;
+      return _withPhoneSearch(reply.reply, reply.tools);
     }
     if (model.route == 'relay') {
       final reply = await api.sendChat(
@@ -61,7 +64,7 @@ class ChatCoordinator {
       );
       await _apply(reply.tools);
       _remember(reply.tools);
-      return reply.reply;
+      return _withPhoneSearch(reply.reply, reply.tools);
     }
     if (model.route != 'device') {
       return routeRequired;
@@ -99,6 +102,20 @@ class ChatCoordinator {
     }
     final finished = await api.finishChat(session, text: spoken, tools: tools);
     _remember(tools);
-    return finished.reply;
+    return _withPhoneSearch(finished.reply, tools);
+  }
+
+  String _withPhoneSearch(String reply, List<Map<String, dynamic>> tools) {
+    final catalog = files;
+    if (catalog == null) {
+      return reply;
+    }
+    for (final tool in tools) {
+      if (tool['name'] == 'phone_search_files' && tool['status'] == 'needs_device') {
+        final described = describeFiles(catalog.search('${tool['kind'] ?? 'name'}', '${tool['query'] ?? ''}'));
+        return '$reply $described'.trim();
+      }
+    }
+    return reply;
   }
 }

@@ -254,7 +254,31 @@ abstract class JerryApi {
 
   Future<Map<String, dynamic>> confirmRelay(AccountSession session, String commandId);
 
-  Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId);
+  Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId, {String? result, String? fileId});
+
+  Future<Map<String, dynamic>> uploadRelayFile(AccountSession session, {required String name, required List<int> bytes});
+
+  Future<Map<String, dynamic>> markDeviceSent(
+    AccountSession session,
+    String id, {
+    required String recipient,
+    required String body,
+  });
+
+  Future<Map<String, dynamic>> grantFolder(
+    AccountSession session, {
+    required String name,
+    required bool contentSearch,
+    required bool consented,
+  });
+
+  Future<Map<String, dynamic>> publishFiles(
+    AccountSession session, {
+    required String folder,
+    required List<Map<String, dynamic>> entries,
+  });
+
+  Future<Map<String, dynamic>> searchFiles(AccountSession session, {required String kind, String query = ''});
 
   Future<Map<String, dynamic>> ingestInbox(
     AccountSession session, {
@@ -727,8 +751,67 @@ class HttpJerryApi implements JerryApi {
   }
 
   @override
-  Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId) {
-    return _json('POST', '/v1/relay/commands/$commandId/execute', token: session.token, body: {});
+  Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId, {String? result, String? fileId}) {
+    return _json('POST', '/v1/relay/commands/$commandId/execute', token: session.token, body: {
+      'result': ?result,
+      'file_id': ?fileId,
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> uploadRelayFile(AccountSession session, {required String name, required List<int> bytes}) async {
+    final uri = Uri.parse('$baseUrl/v1/relay/files').replace(queryParameters: {'name': name});
+    final response = await _client.post(uri, headers: {
+      'Authorization': 'Bearer ${session.token}',
+      'Content-Type': 'application/octet-stream',
+    }, body: bytes);
+    final decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || response.statusCode >= 400) {
+      final message = decoded is Map ? decoded['message']?.toString() : null;
+      throw ApiException(message ?? 'The laptop could not send that file.');
+    }
+    return decoded;
+  }
+
+  @override
+  Future<Map<String, dynamic>> markDeviceSent(
+    AccountSession session,
+    String id, {
+    required String recipient,
+    required String body,
+  }) {
+    return _json('POST', '/v1/messages/drafts/$id/device-sent', token: session.token, body: {
+      'recipient': recipient,
+      'body': body,
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> grantFolder(
+    AccountSession session, {
+    required String name,
+    required bool contentSearch,
+    required bool consented,
+  }) {
+    return _json('POST', '/v1/files/folders', token: session.token, body: {
+      'name': name,
+      'content_search': contentSearch,
+      'consented': consented,
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> publishFiles(
+    AccountSession session, {
+    required String folder,
+    required List<Map<String, dynamic>> entries,
+  }) {
+    return _json('POST', '/v1/files/index', token: session.token, body: {'folder': folder, 'entries': entries});
+  }
+
+  @override
+  Future<Map<String, dynamic>> searchFiles(AccountSession session, {required String kind, String query = ''}) {
+    return _json('GET', '/v1/files/search?kind=$kind&q=${Uri.encodeQueryComponent(query)}', token: session.token);
   }
 
   @override
@@ -1158,9 +1241,82 @@ class MemoryJerryApi implements JerryApi {
     if (!confirmed || draft['recipient'] != recipient || draft['body'] != body) {
       throw ApiException('Nothing was sent.');
     }
+    if (deviceProvider != null && draft['kind'] == 'email') {
+      draft['status'] = 'device_send';
+      draft['provider'] = deviceProvider;
+      return draft;
+    }
     draft['status'] = 'sent';
     sentMessages.add(draft);
     return draft;
+  }
+
+  String? deviceProvider;
+
+  @override
+  Future<Map<String, dynamic>> markDeviceSent(
+    AccountSession session,
+    String id, {
+    required String recipient,
+    required String body,
+  }) async {
+    final draft = drafts.firstWhere((row) => row['id'] == id);
+    if (draft['status'] != 'device_send' || draft['recipient'] != recipient || draft['body'] != body) {
+      throw ApiException('Nothing was sent.');
+    }
+    draft['status'] = 'sent';
+    sentMessages.add(draft);
+    return draft;
+  }
+
+  final folders = <Map<String, dynamic>>[];
+  final indexed = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>> grantFolder(
+    AccountSession session, {
+    required String name,
+    required bool contentSearch,
+    required bool consented,
+  }) async {
+    if (!consented) {
+      throw ApiException('Choose this folder before JERRY reads it.');
+    }
+    final row = {'name': name, 'content_search': contentSearch};
+    folders.add(row);
+    return row;
+  }
+
+  @override
+  Future<Map<String, dynamic>> publishFiles(
+    AccountSession session, {
+    required String folder,
+    required List<Map<String, dynamic>> entries,
+  }) async {
+    final chosen = folders.cast<Map<String, dynamic>?>().firstWhere((row) => row?['name'] == folder, orElse: () => null);
+    if (chosen == null) {
+      throw ApiException('Choose this folder before JERRY reads it.');
+    }
+    indexed.removeWhere((row) => row['folder'] == folder);
+    for (final entry in entries) {
+      final kind = entry['kind']?.toString() ?? '';
+      final content = chosen['content_search'] == true && const {'pdf', 'docx', 'xlsx', 'txt'}.contains(kind);
+      indexed.add({...entry, 'folder': folder, 'excerpt': content ? entry['excerpt'] : null});
+    }
+    return {'folder': folder, 'count': entries.length};
+  }
+
+  @override
+  Future<Map<String, dynamic>> searchFiles(AccountSession session, {required String kind, String query = ''}) async {
+    final hits = indexed.where((row) {
+      final name = row['name']?.toString() ?? '';
+      if (kind == 'recent') return true;
+      if (kind == 'type') return row['kind'] == query;
+      if (kind == 'content') return (row['excerpt']?.toString() ?? '').toLowerCase().contains(query.toLowerCase());
+      return name.toLowerCase().contains(query.toLowerCase());
+    }).toList();
+    final speech = hits.isEmpty ? 'No matching files in the folders you chose.' : hits.map((row) => row['name']).join('; ');
+    return {'speech': speech, 'count': hits.length};
   }
 
   @override
@@ -1184,9 +1340,21 @@ class MemoryJerryApi implements JerryApi {
   }
 
   @override
-  Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId) async {
+  Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId, {String? result, String? fileId}) async {
     executed.add(commandId);
-    return {'command_id': commandId, 'status': 'completed', 'result': 'The laptop ran that.'};
+    return {'command_id': commandId, 'status': 'completed', 'result': result ?? 'The laptop ran that.', 'file_id': fileId};
+  }
+
+  final List<Map<String, dynamic>> uploadedFiles = [];
+
+  @override
+  Future<Map<String, dynamic>> uploadRelayFile(AccountSession session, {required String name, required List<int> bytes}) async {
+    if (bytes.length > 52428800) {
+      throw ApiException('That file is over the relay limit of 52428800 bytes.');
+    }
+    final row = {'file_id': 'file-${uploadedFiles.length + 1}', 'name': name, 'size_bytes': bytes.length};
+    uploadedFiles.add(row);
+    return row;
   }
 
   final List<Map<String, dynamic>> ingested = [];

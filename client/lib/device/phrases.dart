@@ -59,6 +59,56 @@
   if (RegExp(r'^restart my laptop\.?$', caseSensitive: false).hasMatch(text)) {
     return (name: 'restart', args: {});
   }
+  const file = r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,80}';
+  const folder = r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,40}';
+  final inside = RegExp('^search inside files for ($file) on my laptop\\.?\$', caseSensitive: false).firstMatch(text);
+  if (inside != null) {
+    return (name: 'search_files', args: {'kind': 'content', 'query': inside.group(1)!.trim()});
+  }
+  final typed = RegExp(r'^search for (pdf|docx|xlsx|txt|png|jpg) files on my laptop\.?$', caseSensitive: false).firstMatch(text);
+  if (typed != null) {
+    return (name: 'search_files', args: {'kind': 'type', 'query': typed.group(1)!.toLowerCase()});
+  }
+  final named = RegExp('^search for ($file) on my laptop\\.?\$', caseSensitive: false).firstMatch(text);
+  if (named != null) {
+    return (name: 'search_files', args: {'kind': 'name', 'query': named.group(1)!.trim()});
+  }
+  if (RegExp(r'^show recent files on my laptop\.?$', caseSensitive: false).hasMatch(text)) {
+    return (name: 'search_files', args: {'kind': 'recent', 'query': ''});
+  }
+  final openedFile = RegExp('^open the file ($file) on my laptop\\.?\$', caseSensitive: false).firstMatch(text);
+  if (openedFile != null) {
+    return (name: 'open_file', args: {'name': openedFile.group(1)!.trim()});
+  }
+  final revealed = RegExp('^reveal ($file) on my laptop\\.?\$', caseSensitive: false).firstMatch(text);
+  if (revealed != null) {
+    return (name: 'reveal_file', args: {'name': revealed.group(1)!.trim()});
+  }
+  if (RegExp(r"^what(?:'s| is) running on my laptop\.?$", caseSensitive: false).hasMatch(text)) {
+    return (name: 'list_running', args: {});
+  }
+  if (RegExp(r'^battery status on my laptop\.?$', caseSensitive: false).hasMatch(text)) {
+    return (name: 'battery_status', args: {});
+  }
+  final copied = RegExp('^copy ($file) to my other laptop\\.?\$', caseSensitive: false).firstMatch(text);
+  if (copied != null) {
+    return (name: 'copy_file', args: {'name': copied.group(1)!.trim()});
+  }
+  final created = RegExp('^create a folder named ($folder) on my laptop\\.?\$', caseSensitive: false).firstMatch(text);
+  if (created != null) {
+    return (name: 'create_folder', args: {'name': created.group(1)!.trim()});
+  }
+  final moved = RegExp('^move ($file) to ($folder) on my laptop\\.?\$', caseSensitive: false).firstMatch(text);
+  if (moved != null) {
+    return (name: 'move_file', args: {'name': moved.group(1)!.trim(), 'folder': moved.group(2)!.trim()});
+  }
+  final renamed = RegExp('^rename ($file) to ($file) on my laptop\\.?\$', caseSensitive: false).firstMatch(text);
+  if (renamed != null) {
+    return (name: 'rename_file', args: {'name': renamed.group(1)!.trim(), 'to': renamed.group(2)!.trim()});
+  }
+  if (RegExp(r'^show me a screenshot of my laptop\.?$', caseSensitive: false).hasMatch(text)) {
+    return (name: 'show_screenshot', args: {});
+  }
   final openApp = RegExp(r'^open ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,40}) on my laptop\.?$', caseSensitive: false).firstMatch(text);
   if (openApp != null) {
     return (name: 'open_app', args: {'name': openApp.group(1)!.trim()});

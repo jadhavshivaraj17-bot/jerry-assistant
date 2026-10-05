@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phases 1 through 10 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, and account-wide reminders, alarms, and calendar are in this build. Phases 11 through 13 are proposed and not started.
+Phases 1 through 13 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, and the larger laptop command set are in this build. There is no further skill phase in this plan.
 
 ## Architecture
 
@@ -46,7 +46,7 @@ Section 76 splits the work into Naming Engine, Safety Filter, Identity Service, 
 - **Voice Profile Service** stores voice, speed, pitch, tone, formality, humor, and response length. Those fields choose the wording of the preview. Speed and pitch stay between 0.8 and 1.2. The sample sentences are ordinary speech. Lines such as “Affirmative” or “Processing” are rejected if they appear. A pronunciation override is what gets spoken. The stored display name does not change. “Say it again” replays the current sentence. “That’s wrong” asks how to say it, and the next pronunciation replaces the override.
 - **Sign-in** is email and password, hashed with scrypt. The first device is trusted. Another device becomes trusted by exchanging a one-time pairing code, shown as text and as a `jerry://pair` QR payload. Each device gets its own token. Revoking a device retires those tokens. Dev bearer tokens remain for the older service tests.
 - **Sync** keeps one assistant identity on the account. A device may override presentation fields and inherits the rest from the base. Offline edits reconcile by version number: the higher version wins, and a tie goes to the edit that arrives last. Each device stores the wake phrase it last applied.
-- **Relay** accepts a signed command envelope from a paired phone. Unpaired and revoked devices are rejected. Email, web pages, documents, tool output, and another person’s messages cannot issue a command, and a sentence that only contains a command is not a command. Opening an app, opening a URL, and sending a file wait for confirmation on the laptop. Finding a file by name does not. Every remote command writes an audit row. The starter registry is `open_app`, `open_url`, `find_file`, and `send_file`.
+- **Relay** accepts a signed command envelope from a paired phone. Unpaired and revoked devices are rejected. Email, web pages, documents, tool output, and another person’s messages cannot issue a command, and a sentence that only contains a command is not a command. Opening an app, opening a URL, sending or copying a file, emailing a file, creating a folder, and moving or renaming a file wait for confirmation on the laptop. Finding a file, searching chosen folders, opening or revealing a file, listing what is running, battery status, and a screenshot do not. Every remote command writes an audit row.
 - **Permissions** chosen during setup stay on `assistant_profiles.modes`. A deny there, or a deny row for that command, blocks the relay. They are not otherwise copied into the security `permissions` table. The skills layer still turns the rest of those choices into grants. A child profile also refuses opening an app, opening a URL, and sending a file unless a parent turns that control on.
 - **Household** is several users on one workspace. Each person has their own assistant id, memories, and permissions. A shared device switches the active profile explicitly. Speaker recognition is off until the flag and an explicit yes; deleting that enrollment leaves the profile and memories. A shared note exists only after the household opts in. A child is under 13, with a short personality list. A workspace owner can require a name or bound personalization; the safety filter still wins.
 - **Relay files** stream to disk, up to the limit in `config/relay.json` (50 MB), and are removed 24 hours after they arrive. The same image can be hosted or run with Docker Compose.
@@ -138,15 +138,13 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 | 10 | Reminders, alarms, and calendar as chat tools and a Reminders screen: account sync, local notifications, Android alarms, an explicit calendar permission, natural-language times, a morning briefing, and an opt-in Android background listener | Done |
 | 11 | Messages and email: review the exact recipient and text before anything is sent, Android SMS with a compose fallback, inbox summary, and a laptop confirmation before emailing a found file | Done |
 | 12 | Device control: apps, volume, media, lock, screenshot, settings, and radio toggles where the OS allows them, on the phone and from the phone to a laptop | Done |
-| 13 | File search and a larger laptop command set on the relay | Not started |
+| 13 | File search in chosen folders, a larger laptop command set, on-device Gmail and Outlook send after confirmation, and downloadable release builds | Done |
 
-A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. Phase 13 is the remaining skill plan. It is not built in this phase.
+A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. There is no remaining skill phase in this plan.
 
-### Remaining skill phases
+### File search
 
-These sit on the chat brain, the profile, and the relay. None of them start until the owner asks.
-
-- **Phase 13 — File search and a larger laptop command set.** Search by name expands past the starter `find_file` phrase. New commands are added to `config/commands.json` with the same signature, permission, and confirmation rules. They are not a second protocol.
+JERRY reads a folder only after the person adds it. Content search of PDF, DOCX, XLSX, and TXT stays off until that folder is opted in. The relay stores names, type, modified time, size, and an excerpt only for those opted-in documents. A search result names the file and the folder. It does not repeat the document, so a line inside a file cannot become a command. Android asks for storage access, and that switch starts off. Sending a found file, copying it to the other laptop, creating a folder, and moving or renaming a file wait on the laptop. A file over 50 MB is refused. A screenshot of the laptop can be returned to the phone through the same relay limit.
 
 ## Repo
 
@@ -176,4 +174,4 @@ docs/INSTALL.md         Owner install: one laptop relay, two laptops, one phone
 .github/workflows/ci.yml
 ```
 
-CI runs the server tests on Ubuntu, a debug Android APK, a Windows desktop build, and a macOS desktop build.
+CI runs the server tests on Ubuntu, an Android release APK signed with the debug key when no release keystore is configured, a Windows release zip, a macOS app zip, and a saved relay Docker image.

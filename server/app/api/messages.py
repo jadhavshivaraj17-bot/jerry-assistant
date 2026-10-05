@@ -207,6 +207,31 @@ def confirm_send(
     )
 
 
+class DeviceSentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recipient: str
+    body: str
+
+
+@router.post("/drafts/{draft_id}/device-sent")
+def mark_device_sent(
+    draft_id: str,
+    body: DeviceSentIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    messages: MessageService = Depends(get_messages),
+) -> dict:
+    return messages.mark_device_sent(
+        session,
+        user_id=access.user.id,
+        draft_id=draft_id,
+        recipient=body.recipient,
+        body=body.body,
+        now=utcnow(),
+    )
+
+
 @router.post("/drafts/{draft_id}/cancel")
 def cancel(
     draft_id: str,

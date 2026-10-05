@@ -83,14 +83,31 @@ def confirm(
     return relay.confirm(session, user_id=access.user.id, device=_device(access), command_id=command_id, now=utcnow())
 
 
+class ExecuteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    result: str | None = None
+    file_id: str | None = None
+
+
 @router.post("/commands/{command_id}/execute")
 def execute(
     command_id: str,
+    body: ExecuteIn | None = None,
     access: Access = Depends(get_access),
     session: Session = Depends(get_session),
     relay: RelayService = Depends(get_relay),
 ) -> dict:
-    return relay.execute(session, user_id=access.user.id, device=_device(access), command_id=command_id, now=utcnow())
+    payload = body or ExecuteIn()
+    return relay.execute(
+        session,
+        user_id=access.user.id,
+        device=_device(access),
+        command_id=command_id,
+        now=utcnow(),
+        reported=payload.result,
+        file_id=payload.file_id,
+    )
 
 
 @router.get("/commands/{command_id}")

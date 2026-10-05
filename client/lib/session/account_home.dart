@@ -9,6 +9,10 @@ import '../device/phrases.dart';
 import '../device/runner.dart';
 import '../schedule/engines.dart';
 import '../schedule/prompts.dart';
+import '../files/actions.dart';
+import '../files/catalog.dart';
+import '../files/disk.dart';
+import '../files/files_screen.dart';
 import '../messages/engines.dart';
 import '../messages/messages_screen.dart';
 import '../schedule/schedule_screen.dart';
@@ -86,6 +90,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   String? _error;
   List<Map<String, dynamic>> _waiting = const [];
   var _power = false;
+  final _files = FileCatalog();
   late final DeviceControl _local = widget.device ??
       DesktopDeviceControl(platform: defaultTargetPlatform.name, runner: systemCommandRunner());
 
@@ -152,6 +157,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       pitch: widget.pitch,
       wakePhrase: widget.wakePhrase,
       phone: widget.phone ?? phoneControlsForPlatform(),
+      files: _files,
       targetDeviceId: _laptopValue(),
       initialText: initialText,
       notifier: widget.notifier,
@@ -248,6 +254,18 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                     );
                   },
                   child: const Text('Messages'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('open-files'),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => FilesScreen(api: widget.api, session: widget.session, catalog: _files),
+                      ),
+                    );
+                  },
+                  child: const Text('Files'),
                 ),
                 if (_waiting.isNotEmpty) ...[
                   const SizedBox(height: 16),
@@ -545,12 +563,18 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     if (allowed != true || !mounted) {
       return;
     }
-    if (!await _applyLocal(command)) {
+    final prepared = await _applyLocal(command);
+    if (!prepared.ok) {
       return;
     }
     try {
       await widget.api.confirmRelay(widget.session, id);
-      final done = await widget.api.executeRelay(widget.session, id);
+      final done = await widget.api.executeRelay(
+        widget.session,
+        id,
+        result: prepared.reported,
+        fileId: prepared.fileId,
+      );
       setState(() => _status = done['result']?.toString() ?? 'The laptop ran that.');
       await _loadRelay();
     } on ApiException catch (error) {
@@ -560,11 +584,17 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
 
   Future<void> _runQueued(Map<String, dynamic> command) async {
     final id = command['command_id']?.toString() ?? '';
-    if (!await _applyLocal(command)) {
+    final prepared = await _applyLocal(command);
+    if (!prepared.ok) {
       return;
     }
     try {
-      final done = await widget.api.executeRelay(widget.session, id);
+      final done = await widget.api.executeRelay(
+        widget.session,
+        id,
+        result: prepared.reported,
+        fileId: prepared.fileId,
+      );
       setState(() => _status = done['result']?.toString() ?? 'The laptop ran that.');
       await _loadRelay();
     } on ApiException catch (error) {
@@ -572,11 +602,8 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> _applyLocal(Map<String, dynamic> command) async {
+  Future<({bool ok, String? reported, String? fileId})> _applyLocal(Map<String, dynamic> command) async {
     final name = command['name']?.toString() ?? '';
-    if (!localDeviceCommands.contains(name)) {
-      return true;
-    }
     final args = <String, String>{};
     final raw = command['args'];
     if (raw is Map) {
@@ -584,11 +611,91 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
         args['${entry.key}'] = '${entry.value}';
       }
     }
+    if (fileCatalogCommands.contains(name)) {
+      return _applyFile(name, args);
+    }
+    if (name == 'list_running' || name == 'battery_status') {
+      final reported = name == 'list_running' ? await reportRunning() : await reportBattery();
+      return (ok: true, reported: reported, fileId: null);
+    }
+    if (name == 'show_screenshot') {
+      final bytes = await captureScreenshot();
+      if (bytes == null) {
+        return (ok: true, reported: null, fileId: null);
+      }
+      try {
+        final uploaded = await widget.api.uploadRelayFile(widget.session, name: 'jerry-screen.png', bytes: bytes);
+        return (ok: true, reported: null, fileId: uploaded['file_id']?.toString());
+      } on ApiException catch (error) {
+        if (mounted) {
+          setState(() => _error = error.message);
+        }
+        return (ok: false, reported: null, fileId: null);
+      }
+    }
+    if (!localDeviceCommands.contains(name)) {
+      return (ok: true, reported: null, fileId: null);
+    }
     final outcome = await _local.perform(name, args);
     if (!outcome.ok && mounted) {
       setState(() => _error = outcome.message);
     }
-    return outcome.ok;
+    return (ok: outcome.ok, reported: null, fileId: null);
+  }
+
+  Future<({bool ok, String? reported, String? fileId})> _applyFile(String name, Map<String, String> args) async {
+    final act = applyFileCommand(_files, name, args);
+    if (!act.ok) {
+      if (mounted) {
+        setState(() => _error = act.message);
+      }
+      return (ok: false, reported: null, fileId: null);
+    }
+    if (name == 'create_folder') {
+      final roots = _files.folderPaths.values.where((path) => path.trim().isNotEmpty).toList();
+      if (roots.length == 1) {
+        await createDirectory(roots.single, args['name'] ?? '');
+      }
+    }
+    if (name == 'move_file' && act.path != null) {
+      final folder = _files.folderPaths[args['folder'] ?? ''];
+      if (folder != null) {
+        await placeFile(act.path!, folder, args['name'] ?? '');
+      }
+    }
+    if (name == 'rename_file' && act.path != null) {
+      String? parent;
+      for (final file in _files.files) {
+        if (file.path == act.path) {
+          parent = _files.folderPaths[file.folder];
+          break;
+        }
+      }
+      if (parent != null) {
+        await placeFile(act.path!, parent, args['to'] ?? '');
+      }
+    }
+    if ((name == 'open_file' || name == 'reveal_file') && act.path != null) {
+      final outcome = await _local.perform(name, {...args, 'path': act.path!});
+      if (!outcome.ok && mounted) {
+        setState(() => _error = outcome.message);
+        return (ok: false, reported: null, fileId: null);
+      }
+    }
+    if (name == 'copy_file' && act.path != null && act.bytesName != null) {
+      final bytes = await readFileBytes(act.path!);
+      if (bytes != null) {
+        try {
+          await widget.api.uploadRelayFile(widget.session, name: act.bytesName!, bytes: bytes);
+        } on ApiException catch (error) {
+          if (mounted) {
+            setState(() => _error = error.message);
+          }
+          return (ok: false, reported: null, fileId: null);
+        }
+      }
+    }
+    return (ok: true, reported: null, fileId: null);
   }
 
   Future<void> _loadPower() async {

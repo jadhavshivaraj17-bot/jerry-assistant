@@ -252,6 +252,35 @@ class DeviceFile(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class IndexedFolder(Base):
+    """A folder the person chose. Content search stays off until they turn it on for that folder."""
+
+    __tablename__ = "indexed_folders"
+    __table_args__ = (UniqueConstraint("device_id", "name", name="uq_indexed_folder_device"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(String(80))
+    content_search: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class IndexedEntry(Base):
+    """A file name inside a chosen folder. The excerpt exists only when that folder opted into content search."""
+
+    __tablename__ = "indexed_entries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    folder_id: Mapped[str] = mapped_column(ForeignKey("indexed_folders.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(String(180))
+    kind: Mapped[str] = mapped_column(String(16))
+    modified_at: Mapped[datetime] = mapped_column(DateTime)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class RelayCommand(Base):
     __tablename__ = "relay_commands"
 

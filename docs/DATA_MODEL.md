@@ -48,6 +48,8 @@ Security-bound rows and the presentational profile are different tables. `displa
 | `relay_commands` | A signed command, its status, and the result. |
 | `relay_nonces` | A nonce already used by a device. |
 | `device_files` | A streamed file. Content on disk, empty content column, `expires_at` 24 hours out, 50 MB max. |
+| `indexed_folders` | A folder the person chose on one device. `content_search` is false until they opt in. The relay does not store the folder path. |
+| `indexed_entries` | A file name, type, modified time, and size inside a chosen folder. `excerpt` is set only for PDF, DOCX, XLSX, and TXT, and only when that folder's content search is on. Search speech does not include the excerpt. |
 
 Self-hosted files use the shared disk (`JERRY_RELAY_DIR`, the Docker volume). Hosted mode is selected with `JERRY_RELAY_DEPLOYMENT=hosted` and expects S3-compatible settings. This build does not upload to S3. See `docs/INSTALL.md`.
 
@@ -62,7 +64,7 @@ Self-hosted files use the shared disk (`JERRY_RELAY_DIR`, the Docker volume). Ho
 | `calendar_events` | A copy of an event the person added, owned by the account. The device calendar is written only after that device allows it. |
 | `mail_accounts` | A connected mailbox: provider, address, optional IMAP host, and status. Status `device` means Gmail or Outlook tokens stay in the device keystore. No password and no OAuth token column. |
 | `inbox_items` | Untrusted copies of email, SMS, and messaging notifications. Storing one never creates a draft. |
-| `outbound_drafts` | A message waiting for confirmation, a mailto handoff, a cancelled draft, or a send that already matched the exact recipient and text. |
+| `outbound_drafts` | A message waiting for confirmation, a mailto handoff, a `device_send` row for Gmail or Outlook, a cancelled draft, or a send that already matched the exact recipient and text. `device_send` becomes `sent` only after the device reports the same recipient and body. The token never reaches this table. |
 
 Shut down and restart are not a table. They are `assistant_profiles.modes["device"]["power"]`, and that flag is false until Settings turns it on. The relay still asks on the laptop after the flag is on.
 

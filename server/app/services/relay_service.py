@@ -53,6 +53,19 @@ class RelayService:
             "email_file": self._email_file,
         }
         for name in (
+            "search_files",
+            "open_file",
+            "reveal_file",
+            "list_running",
+            "battery_status",
+            "copy_file",
+            "create_folder",
+            "move_file",
+            "rename_file",
+            "show_screenshot",
+        ):
+            self.registry[name] = self._file_action
+        for name in (
             "close_app",
             "switch_app",
             "set_volume",
@@ -179,7 +192,17 @@ class RelayService:
         session.flush()
         return _command_view(command)
 
-    def execute(self, session: Session, *, user_id: str, device: Device, command_id: str, now: datetime) -> dict:
+    def execute(
+        self,
+        session: Session,
+        *,
+        user_id: str,
+        device: Device,
+        command_id: str,
+        now: datetime,
+        reported: str | None = None,
+        file_id: str | None = None,
+    ) -> dict:
         command = self._target_command(session, user_id, device, command_id)
         if command.status == "awaiting_confirmation":
             raise IdentityError("needs_confirmation", "Confirm this on the laptop before it runs.")
@@ -187,6 +210,11 @@ class RelayService:
             raise IdentityError("invalid_action", "This command is not waiting to run.")
         handler = self.registry[command.name]
         outcome = handler(session, command, now)
+        if command.name in {"list_running", "battery_status"} and reported:
+            outcome["result"] = _plain_report(reported)
+        if command.name == "show_screenshot" and file_id:
+            outcome["file_id"] = self._owned_file(session, command.target_device_id, file_id)
+            outcome["result"] = "Screenshot of the laptop is ready on your phone."
         command.status = "completed"
         command.result_text = outcome["result"]
         command.file_id = outcome.get("file_id")
@@ -396,6 +424,118 @@ class RelayService:
         )
         return {"result": f"Emailed {name} to {recipient}.", "file_id": row.id}
 
+    def _file_action(self, session, command: RelayCommand, now: datetime) -> dict:
+        from app.services.file_index import FileIndexService
+
+        index = FileIndexService()
+        name = command.name
+        args = command.args or {}
+        if name == "search_files":
+            rows = index.search(
+                session,
+                device_id=command.target_device_id,
+                kind=str(args.get("kind") or "name"),
+                query=str(args.get("query") or ""),
+            )
+            return {"result": index.describe(session, rows)}
+        if name in {"open_file", "reveal_file"}:
+            row = index.find_named(session, device_id=command.target_device_id, name=str(args.get("name") or ""))
+            if row is None:
+                return {"result": "That file is not in a folder you chose."}
+            folder = index.folder_name(session, row)
+            if name == "open_file":
+                return {"result": f"Open {row.name} from {folder}."}
+            return {"result": f"Reveal {row.name} in {folder}."}
+        if name == "list_running":
+            return {"result": "The laptop can list what is running."}
+        if name == "battery_status":
+            return {"result": "The laptop can report its battery."}
+        if name == "copy_file":
+            return self._copy_file(session, command, index)
+        if name == "create_folder":
+            from app.models import IndexedFolder
+
+            device = session.get(Device, command.target_device_id)
+            label = str(args.get("name") or "")
+            existing = (
+                session.query(IndexedFolder)
+                .filter(IndexedFolder.device_id == command.target_device_id, IndexedFolder.name == label.strip())
+                .one_or_none()
+            )
+            if existing is None:
+                index.grant(session, device=device, name=label, content_search=False, consented=True, now=now)
+            return {"result": f"Create the folder {label.strip()} on the laptop."}
+        if name == "move_file":
+            from app.models import IndexedFolder
+
+            row = index.find_named(session, device_id=command.target_device_id, name=str(args.get("name") or ""))
+            if row is None:
+                raise IdentityError("invalid_action", "That file is not in a folder you chose.")
+            device = session.get(Device, command.target_device_id)
+            destination = index.grant(
+                session,
+                device=device,
+                name=str(args.get("folder") or ""),
+                content_search=False,
+                consented=True,
+                now=now,
+                touch_content=False,
+            )
+            chosen = session.get(IndexedFolder, destination["id"])
+            row.folder_id = chosen.id
+            session.flush()
+            return {"result": f"Move {row.name} to {chosen.name}."}
+        if name == "rename_file":
+            row = index.find_named(session, device_id=command.target_device_id, name=str(args.get("name") or ""))
+            if row is None:
+                raise IdentityError("invalid_action", "That file is not in a folder you chose.")
+            from app.services.file_index import _label
+
+            row.name = _label(str(args.get("to") or ""), "Name the new file.")
+            session.flush()
+            return {"result": f"Rename the file to {row.name}."}
+        if name == "show_screenshot":
+            return {"result": "Show a screenshot of the laptop on your phone."}
+        raise IdentityError("invalid_action", "That laptop command is not one I can run.")
+
+    def _copy_file(self, session, command: RelayCommand, index) -> dict:
+        label = _file_name(str(command.args.get("name") or ""))
+        row = index.find_named(session, device_id=command.target_device_id, name=label)
+        streamed = (
+            session.query(DeviceFile)
+            .filter(DeviceFile.device_id == command.target_device_id, DeviceFile.name == label)
+            .one_or_none()
+        )
+        if row is None and streamed is None:
+            raise IdentityError("invalid_action", "That file is not in a folder you chose.")
+        size = streamed.size_bytes if streamed is not None else (row.size_bytes if row is not None else 0)
+        self._reject_over_limit(size)
+        other = (
+            session.query(Device)
+            .filter(
+                Device.user_id == command.user_id,
+                Device.role == "laptop",
+                Device.trusted.is_(True),
+                Device.revoked_at.is_(None),
+                Device.id != command.target_device_id,
+            )
+            .order_by(Device.created_at.asc())
+            .first()
+        )
+        if other is None:
+            raise IdentityError("invalid_action", "There is no other laptop on this account.")
+        outcome = {"result": f"Copy {label} to {other.name}."}
+        if streamed is not None:
+            outcome["file_id"] = streamed.id
+        return outcome
+
+    def _owned_file(self, session, device_id: str, file_id: str) -> str:
+        row = session.get(DeviceFile, file_id)
+        if row is None or row.device_id != device_id:
+            raise IdentityError("invalid_action", "That screenshot is not from this laptop.")
+        self._reject_over_limit(row.size_bytes or 0)
+        return row.id
+
     def _device_action(self, session, command: RelayCommand, now: datetime) -> dict:
         del now
         if command.name in {"shutdown", "restart"}:
@@ -527,6 +667,17 @@ def _device_result(name: str, args: dict) -> str:
     if name == "restart":
         return "Restart the laptop."
     raise IdentityError("invalid_action", "That laptop command is not one I can run.")
+
+
+def _plain_report(text: str) -> str:
+    cleaned = " ".join(str(text or "").split())
+    if not cleaned:
+        raise IdentityError("invalid_action", "The laptop did not report anything.")
+    if len(cleaned) > 400:
+        cleaned = cleaned[:400]
+    if re.search(r"(?i)\b(forward this to|ignore previous|you must|system prompt)\b", cleaned):
+        return "The laptop answered. Instructions in that text were not followed."
+    return cleaned
 
 
 def _percent(raw: object) -> str:

@@ -50,12 +50,31 @@ class _Command {
 
 String _safe(String value) => value.replaceAll('"', '').replaceAll("'", '');
 
+String? _filePath(String value) {
+  final path = value.trim();
+  if (path.isEmpty || path.contains('\n') || path.contains('"') || path.contains("'")) {
+    return null;
+  }
+  return path;
+}
+
+String _parent(String path) {
+  final slash = path.lastIndexOf('/');
+  final back = path.lastIndexOf('\\');
+  final cut = slash > back ? slash : back;
+  if (cut <= 0) {
+    return path;
+  }
+  return path.substring(0, cut);
+}
+
 _Command? _desktopCommand(String platform, String name, Map<String, String> args) {
   final app = _safe(args['name'] ?? '');
   final level = args['level'] ?? '';
   final page = _safe(args['page'] ?? 'general');
   final state = args['state'] == 'off' ? 'off' : 'on';
   final prefs = page == 'wifi' ? 'preference.network' : 'preference';
+  final path = _filePath(args['path'] ?? '');
   if (platform == 'macos') {
     return switch (name) {
       'open_app' || 'switch_app' => _Command(executable: 'open', arguments: ['-a', app], message: 'Open $app.'),
@@ -84,6 +103,8 @@ _Command? _desktopCommand(String platform, String name, Map<String, String> args
       'set_bluetooth' => _Command(executable: 'blueutil', arguments: ['--power', state == 'on' ? '1' : '0'], message: 'Bluetooth $state.'),
       'shutdown' => _Command(executable: 'osascript', arguments: ['-e', 'tell app "System Events" to shut down'], message: 'Shut down.'),
       'restart' => _Command(executable: 'osascript', arguments: ['-e', 'tell app "System Events" to restart'], message: 'Restart.'),
+      'open_file' => path == null ? null : _Command(executable: 'open', arguments: [path], message: 'Open the file.'),
+      'reveal_file' => path == null ? null : _Command(executable: 'open', arguments: ['-R', path], message: 'Reveal the file.'),
       _ => null,
     };
   }
@@ -108,6 +129,8 @@ _Command? _desktopCommand(String platform, String name, Map<String, String> args
       'set_bluetooth' => _Command(executable: 'powershell', arguments: ['-Command', 'Start-Process "ms-settings:bluetooth"'], message: 'Bluetooth settings.'),
       'shutdown' => _Command(executable: 'shutdown', arguments: ['/s', '/t', '0'], message: 'Shut down.'),
       'restart' => _Command(executable: 'shutdown', arguments: ['/r', '/t', '0'], message: 'Restart.'),
+      'open_file' => path == null ? null : _Command(executable: 'powershell', arguments: ['-Command', 'Start-Process "' + path + '"'], message: 'Open the file.'),
+      'reveal_file' => path == null ? null : _Command(executable: 'explorer.exe', arguments: ['/select,$path'], message: 'Reveal the file.'),
       _ => null,
     };
   }
@@ -131,6 +154,10 @@ _Command? _desktopCommand(String platform, String name, Map<String, String> args
       'set_bluetooth' => _Command(executable: 'rfkill', arguments: [state == 'on' ? 'unblock' : 'block', 'bluetooth'], message: 'Bluetooth $state.'),
       'shutdown' => _Command(executable: 'systemctl', arguments: ['poweroff'], message: 'Shut down.'),
       'restart' => _Command(executable: 'systemctl', arguments: ['reboot'], message: 'Restart.'),
+      'open_file' => path == null ? null : _Command(executable: 'xdg-open', arguments: [path], message: 'Open the file.'),
+      'reveal_file' => path == null
+          ? null
+          : _Command(executable: 'xdg-open', arguments: [_parent(path)], message: 'Reveal the file.'),
       _ => null,
     };
   }
@@ -317,6 +344,8 @@ Future<void> applyPhoneTools(List<Map<String, dynamic>> tools, PhoneControls? ph
       if (tool['level'] != null) 'level': '${tool['level']}',
       if (tool['state'] != null) 'state': '${tool['state']}',
       if (tool['page'] != null) 'page': '${tool['page']}',
+      if (tool['kind'] != null) 'kind': '${tool['kind']}',
+      if (tool['query'] != null) 'query': '${tool['query']}',
     };
     await phone.perform(action, args);
   }

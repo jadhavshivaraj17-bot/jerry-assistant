@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
 import '../device/control.dart';
+import '../files/catalog.dart';
 import '../messages/review.dart';
 import '../schedule/engines.dart';
 import '../speech/mic_prompt.dart';
@@ -31,6 +32,7 @@ class ChatScreen extends StatefulWidget {
     this.alarms,
     this.calendar,
     this.phone,
+    this.files,
   });
 
   final JerryApi api;
@@ -48,6 +50,7 @@ class ChatScreen extends StatefulWidget {
   final AlarmScheduler? alarms;
   final DeviceCalendar? calendar;
   final PhoneControls? phone;
+  final FileCatalog? files;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -268,6 +271,7 @@ class _ChatScreenState extends State<ChatScreen> {
         alarms: widget.alarms,
         calendar: widget.calendar,
         phone: widget.phone,
+        files: widget.files,
         timezone: deviceTimezoneOffset(),
       );
       final reply = await coordinator.send(

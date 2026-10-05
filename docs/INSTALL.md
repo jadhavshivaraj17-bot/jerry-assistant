@@ -8,7 +8,7 @@ The app asks, on first launch, for the JERRY cloud or a relay on your own machin
 
 Use the laptop that is usually at home and can stay awake. That machine runs the relay. The other laptop is only a client. Both laptops can still be commanded from the phone.
 
-Install Docker on the relay laptop. This repository’s image was not built in the development environment, so the first `docker compose up --build` on the laptop is the build that matters.
+Install Docker on the relay laptop. `docker compose up --build` builds the image from this repository. CI also saves that image as the `jerry-relay-image` artifact (`jerry-relay:local`). Load it with `docker load -i jerry-relay.tar` when you already have the artifact and do not want to build again.
 
 ## 2. Set the owner email
 
@@ -55,14 +55,25 @@ Binding to `0.0.0.0` is what lets the phone reach the laptop. The development de
 
 ## 4. Install the app on the phone and both laptops
 
-From `client/`:
+CI publishes four downloadable artifacts on a green run:
+
+| Artifact | What it is |
+| --- | --- |
+| `jerry-android-release` | Android release APK. It is signed with the debug key until you add your own keystore. No keystore is in this repository. |
+| `jerry-windows` | Zip of the Windows release build. Unzip it and run `jerry.exe`. |
+| `jerry-macos` | Zip of the macOS `.app`. |
+| `jerry-relay-image` | `docker save` of `jerry-relay:local`. Load it with `docker load -i jerry-relay.tar` if you do not want to build the image on the laptop. |
+
+To build on the machine you are sitting at, from `client/`:
 
 ```bash
 flutter pub get
-flutter build apk --debug          # Android phone
-flutter build windows --debug      # Windows laptop
-flutter build macos --debug        # Mac laptop
+flutter build apk --release        # Android phone, debug keystore
+flutter build windows --release    # Windows laptop
+flutter build macos --release      # Mac laptop
 ```
+
+The Windows files land in `client/build/windows/x64/runner/Release/`. The Mac app lands in `client/build/macos/Build/Products/Release/`. The APK is `client/build/app/outputs/flutter-apk/app-release.apk`.
 
 Install the APK on the phone and the desktop build on each laptop. A browser build is only for a quick look. It is not a phone or a laptop seat:
 
@@ -127,6 +138,14 @@ export JERRY_S3_SECRET_KEY="..."
 
 Without those four S3 variables, a hosted relay refuses to store a file. With them, this build still writes the file on the relay disk after the check. It does not upload to the bucket yet. The owner’s laptop does not need any of those variables.
 
+## 9. Files, laptop commands, and mail
+
+On each laptop, open **Files**. Type a folder name and, if you want JERRY to index that directory, its location. Content search starts off. Turn it on only for a folder whose PDF, Word, Excel, and text files you want searched. Android also shows **Allow storage access**. That switch starts off. Nothing in a folder is read until you add the folder and, on Android, allow storage.
+
+From the phone you can ask the chosen laptop to search those folders, open a file, reveal it, send it (up to 50 MB), copy it to the other laptop, create a folder, move or rename a file, list what is running, report the battery, or return a screenshot. Sending, copying, creating a folder, and moving or renaming wait for confirmation on the laptop.
+
+Gmail and Outlook: in Messages, enter the public client id (the field starts empty) and sign in on the device. After you confirm the exact recipient and text, that device sends through the Gmail API or Microsoft Graph. The token stays in the keystore. If no account is connected, the mail app opens instead. IMAP marked connected on the relay is unchanged and does not call Gmail or Graph.
+
 ## What this install does not include
 
-Chat, speech, the wake phrase, and reminders are in this install (Phases 8 through 10). Messages, device control, and file search are still proposed as Phases 11 through 13. No API key is compiled into the app.
+No API key is compiled into the app. iOS is in the Flutter project and is not a CI build. A hosted relay still writes files on the relay disk after the S3 settings check. It does not upload to the bucket. PDF and Word text extraction reads uncompressed documents. A compressed DOCX or XLSX is indexed by name until the folder's content search can read it. Brightness on macOS and Linux, and direct Wi-Fi or Bluetooth toggles on Android, stay limited to what those systems allow.

@@ -6,7 +6,18 @@ import 'oauth.dart';
 import 'review.dart';
 
 class MessagesScreen extends StatefulWidget {
-  const MessagesScreen({super.key, required this.api, required this.session, required this.sms, this.notifications, this.mailbox, this.readerName = 'there'});
+  const MessagesScreen({
+    super.key,
+    required this.api,
+    required this.session,
+    required this.sms,
+    this.notifications,
+    this.mailbox,
+    this.readerName = 'there',
+    this.mailHttp,
+    this.secrets,
+    this.fromAddress,
+  });
 
   final JerryApi api;
   final AccountSession session;
@@ -14,6 +25,9 @@ class MessagesScreen extends StatefulWidget {
   final NotificationAccess? notifications;
   final Mailbox? mailbox;
   final String readerName;
+  final MailHttp? mailHttp;
+  final MailSecrets? secrets;
+  final String? fromAddress;
 
   @override
   State<MessagesScreen> createState() => _MessagesScreenState();
@@ -87,6 +101,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
         setState(() => _status = 'Confirmed. Your mail app can send it. JERRY did not send it.');
         return;
       }
+      if (sent['status'] == 'device_send') {
+        await _sendOnDevice(sent, recipient: recipient, body: body);
+        return;
+      }
       if (_kind == 'sms') {
         final dispatch = await widget.sms.send(recipient: recipient, body: body);
         setState(() {
@@ -103,6 +121,36 @@ class _MessagesScreenState extends State<MessagesScreen> {
       });
     } on ApiException catch (error) {
       setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _sendOnDevice(Map<String, dynamic> sent, {required String recipient, required String body}) async {
+    final http = widget.mailHttp;
+    final secrets = widget.secrets;
+    final provider = sent['provider']?.toString() ?? '';
+    final tokens = secrets == null ? null : await secrets.readTokens(provider);
+    if (http == null || tokens == null || provider.isEmpty) {
+      setState(() => _error = 'Sign in to $provider on this device before this can send. Nothing was sent.');
+      return;
+    }
+    try {
+      await sendMailbox(
+        http: http,
+        provider: provider,
+        accessToken: tokens.accessToken,
+        from: widget.fromAddress ?? widget.session.email,
+        to: recipient,
+        subject: sent['subject']?.toString() ?? '',
+        body: body,
+      );
+      await widget.api.markDeviceSent(widget.session, sent['id'].toString(), recipient: recipient, body: body);
+      setState(() {
+        _error = null;
+        _status = 'Sent to $recipient from this device.';
+        _draft = {...sent, 'status': 'sent'};
+      });
+    } catch (_) {
+      setState(() => _error = 'The mail provider did not accept it. Nothing was marked sent.');
     }
   }
 

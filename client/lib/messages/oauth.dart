@@ -260,6 +260,46 @@ Future<InboxRefresh> refreshInbox({
   return InboxRefresh(notes: notes, summary: summarizeMail(notes, name: name));
 }
 
+String gmailRaw({required String from, required String to, required String subject, required String body}) {
+  final message = 'From: $from\r\nTo: $to\r\nSubject: $subject\r\n\r\n$body';
+  return base64Url.encode(utf8.encode(message)).replaceAll('=', '');
+}
+
+/// Sends through Gmail or Microsoft Graph. The token is the Authorization header on that host, not a JERRY field.
+Future<void> sendMailbox({
+  required MailHttp http,
+  required String provider,
+  required String accessToken,
+  required String from,
+  required String to,
+  required String subject,
+  required String body,
+}) async {
+  final headers = {'Authorization': 'Bearer $accessToken', 'Content-Type': 'application/json'};
+  if (provider == 'gmail') {
+    await http.post(
+      Uri.parse('https://gmail.googleapis.com/gmail/v1/users/me/messages/send'),
+      headers: headers,
+      body: jsonEncode({'raw': gmailRaw(from: from, to: to, subject: subject, body: body)}),
+    );
+    return;
+  }
+  await http.post(
+    Uri.parse('https://graph.microsoft.com/v1.0/me/sendMail'),
+    headers: headers,
+    body: jsonEncode({
+      'message': {
+        'subject': subject,
+        'body': {'contentType': 'Text', 'content': body},
+        'toRecipients': [
+          {'emailAddress': {'address': to}},
+        ],
+      },
+      'saveToSentItems': true,
+    }),
+  );
+}
+
 String _form(Map<String, String> fields) {
   return fields.entries.map((entry) => '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}').join('&');
 }
