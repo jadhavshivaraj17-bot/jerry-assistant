@@ -34,6 +34,7 @@ class _StudioScreenState extends State<StudioScreen> {
   String? _status;
   String? _error;
   List<int>? _lastVideo;
+  var _geminiModels = const <String>[];
 
   static const _chat = ['openai', 'gemini', 'anthropic', 'kimi', 'compatible'];
   static const _video = ['runway', 'veo', 'sora'];
@@ -125,6 +126,38 @@ class _StudioScreenState extends State<StudioScreen> {
       for (final id in _searchOn.keys)
         SearchConfig(id: id, apiKey: _searchKeys[id]?.text ?? '', cx: id == 'google' ? _searchCx.text : '', enabled: _searchOn[id] == true),
     ];
+  }
+
+  Future<void> _loadGeminiModels() async {
+    final key = _keys['gemini']?.text.trim() ?? '';
+    if (key.isEmpty) {
+      setState(() => _error = 'Add the Gemini key first. Nothing was loaded.');
+      return;
+    }
+    final typed = _urls['gemini']?.text.trim() ?? '';
+    final transport = widget.transport ?? PackageHttpTransport();
+    try {
+      final reply = await transport.send(geminiModelsCall(baseUrl: typed.isEmpty ? 'https://generativelanguage.googleapis.com' : typed, apiKey: key));
+      if (reply.status < 200 || reply.status >= 300) {
+        if (mounted) {
+          setState(() => _error = 'Gemini did not list models.');
+        }
+        return;
+      }
+      final names = parseGeminiModels(reply.body);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _geminiModels = names;
+        _error = null;
+        _status = names.isEmpty ? 'That key has no generateContent models.' : 'Pick a Gemini model.';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Gemini did not list models.');
+      }
+    }
   }
 
   Future<void> _saveVault() async {
@@ -378,8 +411,24 @@ class _StudioScreenState extends State<StudioScreen> {
         TextField(
           key: Key('provider-model-$id'),
           controller: _models[id],
-          decoration: const InputDecoration(labelText: 'Model', border: OutlineInputBorder()),
+          decoration: InputDecoration(labelText: 'Model', hintText: modelDefaults[id] ?? '', border: const OutlineInputBorder()),
         ),
+        if (id == 'gemini') ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(key: const Key('provider-models-gemini'), onPressed: _loadGeminiModels, child: const Text('Load models')),
+          ),
+          for (final name in _geminiModels)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: Key('gemini-choice-$name'),
+                onPressed: () => setState(() => _models['gemini']?.text = name),
+                child: Text(name),
+              ),
+            ),
+        ],
         const SizedBox(height: 8),
         TextField(
           key: Key('provider-key-$id'),

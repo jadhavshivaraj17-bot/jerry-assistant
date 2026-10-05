@@ -134,10 +134,63 @@ def choose_video_plugin(configured: list[dict], failed: set[str] | None = None, 
     return None
 
 
+def model_default(provider_id: str) -> str:
+    defaults = load_json("config/providers.json").get("model_defaults") or {}
+    return str(defaults.get(provider_id) or "")
+
+
+def gemini_models() -> list[str]:
+    return [str(name) for name in load_json("config/providers.json").get("gemini_models") or []]
+
+
+def gemini_should_retry(status: int, body: str) -> bool:
+    text = (body or "").lower()
+    if status == 404 and "no longer available" in text:
+        return True
+    if status == 503 and "high demand" in text:
+        return True
+    return False
+
+
+def gemini_attempt_order(chosen: str) -> list[str]:
+    order: list[str] = []
+    cleaned = (chosen or "").strip()
+    if cleaned:
+        order.append(cleaned)
+    for name in gemini_models():
+        if name not in order:
+            order.append(name)
+    if not order:
+        order.append(model_default("gemini"))
+    return order
+
+
+def parse_gemini_model_list(payload: dict) -> list[str]:
+    found = []
+    for row in payload.get("models") or []:
+        methods = [str(item) for item in (row.get("supportedGenerationMethods") or [])]
+        if "generateContent" not in methods:
+            continue
+        name = str(row.get("name") or "")
+        if name.startswith("models/"):
+            name = name[len("models/") :]
+        if name:
+            found.append(name)
+    return found
+
+
+def _named_model(wire: str, model: str) -> str:
+    cleaned = (model or "").strip()
+    if cleaned or wire != "gemini":
+        return cleaned
+    return model_default("gemini")
+
+
 def provider_request(wire: str, base_url: str, model: str, messages: list[dict]) -> dict:
     """The HTTP shape for one provider. The key is not placed in the JSON body."""
 
     root = (base_url or "").rstrip("/")
+    model = _named_model(wire, model)
     if wire == "anthropic":
         return {
             "url": f"{root}/v1/messages",
@@ -160,6 +213,7 @@ def provider_request(wire: str, base_url: str, model: str, messages: list[dict])
 
 def image_request(wire: str, base_url: str, model: str, prompt: str) -> dict:
     root = (base_url or "").rstrip("/")
+    model = _named_model(wire, model)
     if wire == "gemini":
         return {"url": f"{root}/v1beta/models/{model}:generateContent", "auth": "query-key", "body": {"contents": [{"parts": [{"text": prompt}]}]}}
     if wire in {"runway", "higgsfield"}:
@@ -171,6 +225,7 @@ def background_removal_request(wire: str, base_url: str, model: str) -> dict:
     """A model call. The light-colour cutout is not used, and the key is not in the body."""
 
     root = (base_url or "").rstrip("/")
+    model = _named_model(wire, model)
     prompt = "Remove the background. Keep the subject."
     if wire == "gemini":
         return {"url": f"{root}/v1beta/models/{model}:generateContent", "auth": "query-key", "prompt": prompt}

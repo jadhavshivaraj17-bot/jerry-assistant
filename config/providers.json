@@ -22,6 +22,13 @@
     {"id": "sora", "label": "OpenAI Sora"}
   ],
   "video_preference": ["runway", "veo", "sora"],
+  "model_defaults": {
+    "openai": "gpt-4o-mini",
+    "gemini": "gemini-3.8-flash",
+    "anthropic": "claude-haiku-4-5",
+    "kimi": "kimi-k3"
+  },
+  "gemini_models": ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"],
   "estimates": {
     "deep_research": {"usd": "0.50", "label": "Deep research"},
     "video": {"usd": "2.00", "label": "Short video"}

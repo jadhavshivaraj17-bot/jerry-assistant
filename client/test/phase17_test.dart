@@ -157,6 +157,76 @@ void main() {
     await tester.pump();
     expect(find.text('veo, runway, sora'), findsOneWidget);
   });
+
+  test('a retired or busy Gemini model tries the next name before the next provider', () async {
+    expect(modelDefaults['gemini'], 'gemini-3.8-flash');
+    expect(modelDefaults['openai'], 'gpt-4o-mini');
+    expect(modelDefaults['anthropic'], 'claude-haiku-4-5');
+    expect(modelDefaults['kimi'], 'kimi-k3');
+    expect(geminiAttemptOrder('gemini-2.5-flash').take(2), ['gemini-2.5-flash', 'gemini-3.8-flash']);
+    expect(geminiModelRetry(404, 'gemini-2.0-flash is no longer available'), isTrue);
+    expect(geminiModelRetry(503, 'high demand'), isTrue);
+    expect(geminiModelRetry(429, 'quota'), isFalse);
+
+    final transport = ScriptedTransport([
+      const LiveReply(status: 404, body: '{"error":{"message":"gemini-2.0-flash is no longer available"}}'),
+      const LiveReply(status: 503, body: '{"error":{"message":"high demand"}}'),
+      const LiveReply(status: 200, body: '{"candidates":[{"content":{"parts":[{"text":"pong"}]}}]}'),
+    ]);
+    const gemini = ProviderConfig(id: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', model: 'gemini-2.0-flash', apiKey: 'gem-key', enabled: true);
+    final answer = await completeWithFallback(
+      task: 'chat',
+      providers: const [gemini],
+      messages: const [
+        {'role': 'user', 'content': 'Reply with pong'},
+      ],
+      transport: transport,
+      stream: false,
+    );
+    expect(answer.providerId, 'gemini');
+    expect(answer.text, 'pong');
+    expect(transport.calls.length, 3);
+    expect(transport.calls[0].url, contains('/models/gemini-2.0-flash:generateContent'));
+    expect(transport.calls[1].url, contains('/models/gemini-3.8-flash:generateContent'));
+    expect(transport.calls[2].url, contains('/models/gemini-3.5-flash:generateContent'));
+    expect(transport.calls.last.body, isNot(contains('gem-key')));
+
+    final listed = parseGeminiModels(
+      '{"models":[{"name":"models/gemini-3.8-flash","supportedGenerationMethods":["generateContent"]},{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}]}',
+    );
+    expect(listed, ['gemini-3.8-flash']);
+  });
+
+  testWidgets('load models lists generateContent models for the key', (tester) async {
+    final transport = ScriptedTransport([
+      const LiveReply(
+        status: 200,
+        body: '{"models":[{"name":"models/gemini-3.8-flash","supportedGenerationMethods":["generateContent"]},{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}]}',
+      ),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StudioScreen(
+          api: MemoryJerryApi(),
+          session: const AccountSession(token: 'token', userId: 'user', email: 'ada@example.com'),
+          transport: transport,
+        ),
+      ),
+    );
+    expect(tester.widget<TextField>(find.byKey(const Key('provider-model-gemini'))).controller!.text, isEmpty);
+    await tester.enterText(find.byKey(const Key('provider-key-gemini')), 'gem-key');
+    await tester.ensureVisible(find.byKey(const Key('provider-models-gemini')));
+    await tester.tap(find.byKey(const Key('provider-models-gemini')));
+    await tester.pumpAndSettle();
+    expect(transport.calls.single.method, 'GET');
+    expect(transport.calls.single.url, contains('/v1beta/models?key=gem-key'));
+    expect(transport.calls.single.body, isNull);
+    expect(find.text('text-embedding-004'), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('gemini-choice-gemini-3.8-flash')));
+    await tester.tap(find.byKey(const Key('gemini-choice-gemini-3.8-flash')));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byKey(const Key('provider-model-gemini'))).controller!.text, 'gemini-3.8-flash');
+  });
 }
 
 class _PlanApi extends MemoryJerryApi {

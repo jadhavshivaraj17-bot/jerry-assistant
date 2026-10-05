@@ -15,6 +15,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 
 def _post(url: str, body: dict, headers: dict) -> dict:
@@ -44,7 +45,7 @@ def chat_anthropic(key: str) -> None:
     payload = _post(
         "https://api.anthropic.com/v1/messages",
         {
-            "model": os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
+            "model": os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5"),
             "max_tokens": 32,
             "messages": [{"role": "user", "content": "Reply with the word pong."}],
         },
@@ -55,23 +56,51 @@ def chat_anthropic(key: str) -> None:
         raise RuntimeError("Anthropic did not answer")
 
 
+def _gemini_models() -> list[str]:
+    catalog = json.loads((Path(__file__).resolve().parents[1] / "config" / "providers.json").read_text(encoding="utf-8"))
+    models = [str(name) for name in catalog.get("gemini_models") or []]
+    preferred = os.environ.get("GEMINI_MODEL")
+    if preferred:
+        return [preferred] + [name for name in models if name != preferred]
+    return models or ["gemini-3.8-flash"]
+
+
+def _gemini_retry(status: int, body: str) -> bool:
+    text = body.lower()
+    if status == 404 and "no longer available" in text:
+        return True
+    if status == 503 and "high demand" in text:
+        return True
+    return False
+
+
 def chat_gemini(key: str) -> None:
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
-    payload = _post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
-        {"contents": [{"parts": [{"text": "Reply with the word pong."}]}]},
-        {"Content-Type": "application/json"},
-    )
-    parts = payload["candidates"][0]["content"]["parts"]
-    text = "".join(part.get("text", "") for part in parts)
-    if "pong" not in text.casefold():
-        raise RuntimeError("Gemini did not answer")
+    last = "Gemini did not answer"
+    for model in _gemini_models():
+        try:
+            payload = _post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
+                {"contents": [{"parts": [{"text": "Reply with the word pong."}]}]},
+                {"Content-Type": "application/json"},
+            )
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")
+            last = f"Gemini {model} HTTP {exc.code}"
+            if _gemini_retry(exc.code, detail):
+                continue
+            raise RuntimeError(last) from exc
+        parts = payload["candidates"][0]["content"]["parts"]
+        text = "".join(part.get("text", "") for part in parts)
+        if "pong" not in text.casefold():
+            raise RuntimeError("Gemini did not answer")
+        return
+    raise RuntimeError(last)
 
 
 def chat_kimi(key: str) -> None:
     payload = _post(
         "https://api.moonshot.ai/v1/chat/completions",
-        {"model": os.environ.get("KIMI_MODEL", "moonshot-v1-8k"), "messages": [{"role": "user", "content": "Reply with the word pong."}]},
+        {"model": os.environ.get("KIMI_MODEL", "kimi-k3"), "messages": [{"role": "user", "content": "Reply with the word pong."}]},
         {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
     )
     text = payload["choices"][0]["message"]["content"]

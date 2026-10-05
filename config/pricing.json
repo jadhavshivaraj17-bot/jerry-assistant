@@ -1,6 +1,12 @@
 {
   "version": 1,
-  "description": "Published list prices used for estimates. No API key lives here. Video and deep research still wait for a yes.",
+  "description": "Published list prices used for estimates. No API key lives here. Video and deep research still wait for a yes. The Gemini chat estimate is for gemini-3.8-flash.",
+  "named_models": {
+    "openai": "gpt-4o-mini",
+    "gemini": "gemini-3.8-flash",
+    "anthropic": "claude-haiku-4-5",
+    "kimi": "kimi-k3"
+  },
   "chat": {
     "openai": "0.01",
     "gemini": "0.01",

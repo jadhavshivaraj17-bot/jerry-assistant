@@ -11,6 +11,45 @@ const taskPreference = {
 
 const videoPreference = ['runway', 'veo', 'sora'];
 
+/// Used when the model field is empty. The field itself stays empty until the owner types or picks one.
+const modelDefaults = {
+  'openai': 'gpt-4o-mini',
+  'gemini': 'gemini-3.8-flash',
+  'anthropic': 'claude-haiku-4-5',
+  'kimi': 'kimi-k3',
+};
+
+/// Tried in order when Gemini says a model is gone or the one that was asked is at high demand.
+const geminiFallbackModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+
+List<String> geminiAttemptOrder(String chosen) {
+  final order = <String>[];
+  final trimmed = chosen.trim();
+  if (trimmed.isNotEmpty) {
+    order.add(trimmed);
+  }
+  for (final name in geminiFallbackModels) {
+    if (!order.contains(name)) {
+      order.add(name);
+    }
+  }
+  if (order.isEmpty) {
+    order.add(modelDefaults['gemini']!);
+  }
+  return order;
+}
+
+bool geminiModelRetry(int status, String body) {
+  final text = body.toLowerCase();
+  if (status == 404 && text.contains('no longer available')) {
+    return true;
+  }
+  if (status == 503 && text.contains('high demand')) {
+    return true;
+  }
+  return false;
+}
+
 const providerTasks = {
   'openai': ['chat', 'reasoning', 'documents', 'vision', 'image', 'video'],
   'gemini': ['chat', 'reasoning', 'documents', 'vision', 'image'],

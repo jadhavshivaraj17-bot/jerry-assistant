@@ -11,7 +11,12 @@ from app.services.studio import (
     background_removal_request,
     catalog,
     choose_video_plugin,
+    gemini_attempt_order,
+    gemini_should_retry,
     image_request,
+    model_default,
+    parse_gemini_model_list,
+    provider_request,
     search_request,
     video_job_request,
 )
@@ -130,3 +135,28 @@ def test_deep_research_reads_more_than_one_page_in_the_fake(db, world):
         from app.services.studio import edit_image, encode_png
 
         edit_image(encode_png(1, 1, bytes((255, 255, 255))), "remove_background")
+
+
+def test_gemini_defaults_and_retries_before_the_next_provider():
+    assert model_default("gemini") == "gemini-3.8-flash"
+    assert model_default("openai") == "gpt-4o-mini"
+    assert model_default("anthropic") == "claude-haiku-4-5"
+    assert model_default("kimi") == "kimi-k3"
+    assert gemini_attempt_order("") == ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"]
+    assert gemini_attempt_order("gemini-2.0-flash")[0] == "gemini-2.0-flash"
+    assert gemini_attempt_order("gemini-2.0-flash")[1] == "gemini-3.8-flash"
+    assert gemini_should_retry(404, "gemini-2.5-flash is no longer available to new users")
+    assert gemini_should_retry(503, "The model is under high demand. Please try again.")
+    assert gemini_should_retry(429, "quota") is False
+    assert gemini_should_retry(404, "not found") is False
+    shaped = provider_request("gemini", "https://generativelanguage.googleapis.com", "", [{"role": "user", "content": "Hello"}])
+    assert shaped["url"].endswith("/models/gemini-3.8-flash:generateContent")
+    listed = parse_gemini_model_list(
+        {
+            "models": [
+                {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]},
+                {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+            ]
+        }
+    )
+    assert listed == ["gemini-3.8-flash"]

@@ -129,7 +129,7 @@ A habit can be offered, for example opening an app around the time you usually d
 
 On the signed-in account screen, tap **Studio**.
 
-OpenAI, Google Gemini, Anthropic Claude, Moonshot Kimi, an OpenAI-compatible endpoint, Runway, Google Veo, and OpenAI Sora are listed. Every switch starts off. The base URL, model, and API key start empty. Turn one on only after you type your own key. The key stays on the device. The relay does not store it.
+OpenAI, Google Gemini, Anthropic Claude, Moonshot Kimi, an OpenAI-compatible endpoint, Runway, Google Veo, and OpenAI Sora are listed. Every switch starts off. The base URL, model, and API key start empty. An empty model uses `gpt-4o-mini`, `gemini-3.8-flash`, `claude-haiku-4-5`, or `kimi-k3`. On Gemini, **Load models** lists the models that key can call with `generateContent`, and you pick one. If Google says a Gemini model is no longer available or is at high demand, JERRY tries `gemini-3.8-flash`, then `gemini-3.5-flash`, then `gemini-flash-latest`, then `gemini-3.1-flash-lite` before the next provider. Turn one on only after you type your own key. The key stays on the device. The relay does not store it.
 
 **Search** looks up a public page and cites it. **Deep research** and **Video** show a cost first. Nothing runs until you confirm. **Draft a letter** uses your voice profile and can be exported as DOCX or PDF. A document or photo edit is saved as a new copy.
 
