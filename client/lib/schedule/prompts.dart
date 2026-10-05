@@ -51,7 +51,7 @@ const calendarExplanation =
     'JERRY can read upcoming events on this device and add ones you ask for. Nothing is read until you allow it. You can keep using the account calendar either way.';
 
 const alwaysListeningExplanation =
-    'On Android, JERRY stays in the foreground of the system with a notification that does not go away. The microphone stays open so the wake phrase works in other apps. That uses more battery, and it is obvious that JERRY is listening. It is off until you turn it on. Other devices listen only while the app is open.';
+    'On Android, JERRY stays in the foreground of the system with a notification that does not go away. The microphone stays open so the wake phrase can work with the screen off or locked, where Android allows it, and the answer is spoken. A post, a purchase, a call, or any other confirmation still waits until the phone is unlocked. When this is on, listening starts again after a restart. That uses more battery, and it is obvious that JERRY is listening. It is off until you turn it on.';
 
 Future<bool> confirmCalendar(BuildContext context) async {
   final allowed = await showDialog<bool>(

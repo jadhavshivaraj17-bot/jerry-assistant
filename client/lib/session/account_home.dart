@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:flutter/foundation.dart';
@@ -20,8 +21,11 @@ import '../files/files_screen.dart';
 import '../messages/engines.dart';
 import '../messages/messages_screen.dart';
 import '../schedule/schedule_screen.dart';
+import '../speech/listening_overlay.dart';
 import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
+import '../speech/wake_answer.dart';
+import '../speech/desktop_session.dart';
 import 'chat_screen.dart';
 import 'device_llm.dart';
 import 'token_store.dart';
@@ -46,6 +50,10 @@ class AccountHome extends StatefulWidget {
     this.alarms,
     this.calendar,
     this.wakePhrase,
+    this.voiceId = 'default',
+    this.trayMode = false,
+    this.desktop,
+    this.deviceLock,
     this.speed = 1,
     this.pitch = 1,
     this.device,
@@ -69,6 +77,10 @@ class AccountHome extends StatefulWidget {
   final AlarmScheduler? alarms;
   final DeviceCalendar? calendar;
   final String? wakePhrase;
+  final String voiceId;
+  final bool trayMode;
+  final DesktopSession? desktop;
+  final DeviceLock? deviceLock;
   final double speed;
   final double pitch;
   final DeviceControl? device;
@@ -107,14 +119,26 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     _loadRelay();
     _loadPower();
     WidgetsBinding.instance.addObserver(this);
+    const MethodChannel('jerry/device').setMethodCallHandler((call) async {
+      if (call.method == 'wakeCommand') {
+        await _onWake(call.arguments?.toString() ?? '');
+      }
+    });
     _armWake();
+    _takePendingWake();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    final handoff = widget.alwaysListening && (widget.backgroundWake?.supported ?? false);
+    if (state != AppLifecycleState.resumed && handoff) {
+      widget.wakeWord?.stop();
+      WakeNative.publish(phrase: widget.wakePhrase ?? '', voiceId: widget.voiceId, flutterOwnsMic: false);
+      return;
+    }
+    if (state == AppLifecycleState.resumed || widget.trayMode) {
       _armWake();
-    } else if (!widget.alwaysListening) {
+    } else if (!widget.alwaysListening && !widget.trayMode) {
       widget.wakeWord?.stop();
     }
   }
@@ -122,9 +146,20 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(AccountHome oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.wakeEnabled != widget.wakeEnabled || oldWidget.wakePhrase != widget.wakePhrase) {
+    if (oldWidget.wakeEnabled != widget.wakeEnabled ||
+        oldWidget.wakePhrase != widget.wakePhrase ||
+        oldWidget.trayMode != widget.trayMode ||
+        oldWidget.alwaysListening != widget.alwaysListening) {
       _armWake();
     }
+  }
+
+  Future<void> _takePendingWake() async {
+    final pending = await WakeNative.takePending();
+    if (!mounted || pending.isEmpty) {
+      return;
+    }
+    await _onWake(pending);
   }
 
   void _armWake() {
@@ -134,21 +169,67 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       engine?.stop();
       return;
     }
-    engine.start(phrase: phrase, onWake: _onWake);
+    WakeNative.publish(phrase: phrase, voiceId: widget.voiceId, flutterOwnsMic: true);
+    engine.start(phrase: phrase, onWake: (command) {
+      _onWake(command);
+    });
   }
 
-  void _onWake(String command) {
+  Future<void> _onWake(String command) async {
     if (!mounted) {
       return;
     }
     widget.wakeWord?.stop();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => _chat(command.trim().isEmpty ? null : command.trim())),
-    ).then((_) {
+    final locked = widget.deviceLock != null ? await widget.deviceLock!.isLocked() : await WakeNative.isLocked();
+    if (!mounted) {
+      return;
+    }
+    final plan = planWakeAnswer(command, locked: locked);
+    await widget.desktop?.showWindow();
+    if (!mounted) {
+      return;
+    }
+    final spoken = plan.speech.isEmpty ? command.trim() : plan.speech;
+    showDialog<void>(
+      context: context,
+      builder: (_) => ListeningOverlay(line: spoken.isEmpty ? 'Yes?' : spoken, listening: plan.listenAgain),
+    );
+    if (plan.speech.isNotEmpty) {
+      await widget.speech?.speak(plan.speech, speed: widget.speed, pitch: widget.pitch);
+    }
+    if (plan.needsUnlock) {
+      if (widget.deviceLock != null) {
+        await widget.deviceLock!.requestUnlock();
+      } else {
+        await WakeNative.requestUnlock();
+      }
       if (mounted) {
         _armWake();
       }
-    });
+      return;
+    }
+    if (plan.listenAgain) {
+      final next = await widget.speechToText?.listenOnce();
+      if (!mounted) {
+        return;
+      }
+      if (next != null && next.trim().isNotEmpty) {
+        await _onWake(next);
+        return;
+      }
+      _armWake();
+      return;
+    }
+    if (!plan.run) {
+      _armWake();
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => _chat(command.trim().isEmpty ? null : command.trim())),
+    );
+    if (mounted) {
+      _armWake();
+    }
   }
 
   ChatScreen _chat(String? initialText) {
@@ -182,6 +263,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     _parentPin.dispose();
     _privacyConfirmation.dispose();
     _rename.dispose();
+    const MethodChannel('jerry/device').setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     widget.wakeWord?.stop();
     super.dispose();

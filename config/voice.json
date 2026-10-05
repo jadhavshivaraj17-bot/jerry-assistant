@@ -1,7 +1,7 @@
 {
   "version": 1,
   "description": "Voice profile bounds. Speed and pitch stay near a normal speaking voice.",
-  "voices": ["default", "warm", "bright"],
+  "voices": ["default", "warm", "bright", "male"],
   "tones": ["warm", "neutral", "direct"],
   "formality": ["low", "medium", "high"],
   "humor": ["low", "medium", "high"],
@@ -10,7 +10,8 @@
   "platform_voice_hints": {
     "default": ["Samantha", "Google US English", "Microsoft Aria", "Microsoft Zira"],
     "warm": ["Daniel", "Google UK English Male", "Microsoft Guy"],
-    "bright": ["Karen", "Google US English", "Microsoft Zira"]
+    "bright": ["Karen", "Google US English", "Microsoft Zira"],
+    "male": ["Microsoft David", "Microsoft Mark", "Microsoft Guy", "Daniel", "Alex", "Google UK English Male", "en-gb-x-rjs", "en-us-x-iom"]
   },
   "speed": {"min": 0.8, "max": 1.2, "default": 1.0},
   "pitch": {"min": 0.8, "max": 1.2, "default": 1.0},

@@ -25,7 +25,18 @@ class OnboardingCopy {
     'default': 'Clear',
     'warm': 'Warm',
     'bright': 'Bright',
+    'male': 'Male',
   };
+
+  static bool namedJerry(String? name) => (name ?? '').trim().toLowerCase() == 'jerry';
+
+  /// The voice step still asks. Jerry is the only name that starts on the male voice, and he/him is used for him.
+  static String voicePrompt(String? name) {
+    if (namedJerry(name)) {
+      return 'Choose how I sound and how you wake me. Jerry uses he/him. A male voice is selected, and you can pick another. Play a preview, and tell me if I say the name wrong.';
+    }
+    return voice;
+  }
 
   static const defaultPermissions = {
     'microphone': 'later',
@@ -107,7 +118,7 @@ class OnboardingCopy {
       case 'user_name':
         return userName;
       case 'voice':
-        return voice;
+        return voicePrompt(name);
       case 'devices':
         return devices;
       case 'permissions':

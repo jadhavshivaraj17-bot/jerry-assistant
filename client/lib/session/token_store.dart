@@ -229,11 +229,46 @@ abstract class SpeechSettingsStore {
   Future<bool> readAlwaysListening();
 
   Future<void> writeAlwaysListening(bool enabled);
+
+  Future<bool> readTray();
+
+  Future<void> writeTray(bool enabled);
+
+  Future<bool> readLaunchAtLogin();
+
+  Future<void> writeLaunchAtLogin(bool enabled);
+
+  Future<String> readVoiceId();
+
+  Future<void> writeVoiceId(String id);
+
+  Future<String> readWakePhrase();
+
+  Future<void> writeWakePhrase(String phrase);
+
+  Future<String> readAssistantName();
+
+  Future<void> writeAssistantName(String name);
+
+  Future<String> readTtsEngine();
+
+  Future<void> writeTtsEngine(String engine);
+
+  Future<String> readCloudVoice();
+
+  Future<void> writeCloudVoice(String id);
 }
 
 class MemorySpeechSettings implements SpeechSettingsStore {
   var wake = false;
   var alwaysListening = false;
+  var tray = false;
+  var launchAtLogin = false;
+  var voiceId = '';
+  var wakePhrase = '';
+  var assistantName = '';
+  var ttsEngine = 'device';
+  var cloudVoice = '';
 
   @override
   Future<bool> readWake() async => wake;
@@ -250,6 +285,62 @@ class MemorySpeechSettings implements SpeechSettingsStore {
   Future<void> writeAlwaysListening(bool enabled) async {
     alwaysListening = enabled;
   }
+
+  @override
+  Future<bool> readTray() async => tray;
+
+  @override
+  Future<void> writeTray(bool enabled) async {
+    tray = enabled;
+  }
+
+  @override
+  Future<bool> readLaunchAtLogin() async => launchAtLogin;
+
+  @override
+  Future<void> writeLaunchAtLogin(bool enabled) async {
+    launchAtLogin = enabled;
+  }
+
+  @override
+  Future<String> readVoiceId() async => voiceId;
+
+  @override
+  Future<void> writeVoiceId(String id) async {
+    voiceId = id;
+  }
+
+  @override
+  Future<String> readWakePhrase() async => wakePhrase;
+
+  @override
+  Future<void> writeWakePhrase(String phrase) async {
+    wakePhrase = phrase;
+  }
+
+  @override
+  Future<String> readAssistantName() async => assistantName;
+
+  @override
+  Future<void> writeAssistantName(String name) async {
+    assistantName = name;
+  }
+
+  @override
+  Future<String> readTtsEngine() async => ttsEngine;
+
+  @override
+  Future<void> writeTtsEngine(String engine) async {
+    ttsEngine = engine;
+  }
+
+  @override
+  Future<String> readCloudVoice() async => cloudVoice;
+
+  @override
+  Future<void> writeCloudVoice(String id) async {
+    cloudVoice = id;
+  }
 }
 
 class SecureSpeechSettings implements SpeechSettingsStore {
@@ -257,6 +348,13 @@ class SecureSpeechSettings implements SpeechSettingsStore {
 
   static const key = 'jerry.wake-enabled';
   static const alwaysKey = 'jerry.always-listening';
+  static const trayKey = 'jerry.tray';
+  static const launchKey = 'jerry.launch-at-login';
+  static const voiceKey = 'jerry.voice-id';
+  static const phraseKey = 'jerry.wake-phrase';
+  static const nameKey = 'jerry.assistant-name';
+  static const engineKey = 'jerry.tts-engine';
+  static const cloudKey = 'jerry.cloud-voice';
   final FlutterSecureStorage _storage;
 
   @override
@@ -273,6 +371,62 @@ class SecureSpeechSettings implements SpeechSettingsStore {
   @override
   Future<void> writeAlwaysListening(bool enabled) {
     return _storage.write(key: alwaysKey, value: enabled ? 'on' : 'off');
+  }
+
+  @override
+  Future<bool> readTray() async => await _storage.read(key: trayKey) == 'on';
+
+  @override
+  Future<void> writeTray(bool enabled) {
+    return _storage.write(key: trayKey, value: enabled ? 'on' : 'off');
+  }
+
+  @override
+  Future<bool> readLaunchAtLogin() async => await _storage.read(key: launchKey) == 'on';
+
+  @override
+  Future<void> writeLaunchAtLogin(bool enabled) {
+    return _storage.write(key: launchKey, value: enabled ? 'on' : 'off');
+  }
+
+  @override
+  Future<String> readVoiceId() async => await _storage.read(key: voiceKey) ?? '';
+
+  @override
+  Future<void> writeVoiceId(String id) {
+    return _storage.write(key: voiceKey, value: id);
+  }
+
+  @override
+  Future<String> readWakePhrase() async => await _storage.read(key: phraseKey) ?? '';
+
+  @override
+  Future<void> writeWakePhrase(String phrase) {
+    return _storage.write(key: phraseKey, value: phrase);
+  }
+
+  @override
+  Future<String> readAssistantName() async => await _storage.read(key: nameKey) ?? '';
+
+  @override
+  Future<void> writeAssistantName(String name) {
+    return _storage.write(key: nameKey, value: name);
+  }
+
+  @override
+  Future<String> readTtsEngine() async => await _storage.read(key: engineKey) ?? 'device';
+
+  @override
+  Future<void> writeTtsEngine(String engine) {
+    return _storage.write(key: engineKey, value: engine);
+  }
+
+  @override
+  Future<String> readCloudVoice() async => await _storage.read(key: cloudKey) ?? '';
+
+  @override
+  Future<void> writeCloudVoice(String id) {
+    return _storage.write(key: cloudKey, value: id);
   }
 }
 

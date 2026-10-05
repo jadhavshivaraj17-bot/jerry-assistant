@@ -1,6 +1,7 @@
 package app.jerry.jerry
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,8 +25,47 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jerry/device").setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jerry/device")
+        wakeChannel = channel
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "setWakeBoot" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).edit().putBoolean(WakeBoot.ENABLED, enabled).apply()
+                    result.success(enabled)
+                }
+                "setWakePhrase" -> {
+                    val phrase = call.argument<String>("phrase") ?: ""
+                    val voiceId = call.argument<String>("voiceId") ?: ""
+                    getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).edit()
+                        .putString(WakeBoot.PHRASE, phrase)
+                        .putString(WakeBoot.VOICE, voiceId)
+                        .apply()
+                    result.success(true)
+                }
+                "setFlutterListening" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    WakeBoot.flutterOwnsMic = enabled
+                    sendBroadcast(Intent(WakeBoot.MIC_ACTION).setPackage(packageName))
+                    result.success(enabled)
+                }
+                "takePendingWake" -> {
+                    val prefs = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE)
+                    val pending = prefs.getString(WakeBoot.PENDING, "") ?: ""
+                    prefs.edit().remove(WakeBoot.PENDING).apply()
+                    result.success(pending)
+                }
+                "isDeviceLocked" -> {
+                    val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+                    result.success(locked)
+                }
+                "requestUnlock" -> {
+                    val manager = getSystemService(KeyguardManager::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        manager.requestDismissKeyguard(this, null)
+                    }
+                    result.success(true)
+                }
                 "startWakeService" -> {
                     val intent = Intent(this, WakeForegroundService::class.java)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -279,5 +319,12 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CALENDAR_REQUEST = 41
+        var wakeChannel: MethodChannel? = null
+
+        fun deliver(command: String): Boolean {
+            val channel = wakeChannel ?: return false
+            channel.invokeMethod("wakeCommand", command)
+            return true
+        }
     }
 }

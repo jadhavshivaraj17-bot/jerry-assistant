@@ -269,3 +269,16 @@ def test_voice_preview_api(tmp_path):
         assert wrong.json()["action"] == "ask"
         assert wrong.json()["prompt"] == "How should I say it?"
         assert wrong.json()["speech"] is None
+
+
+def test_male_voice_is_a_selectable_label(world):
+    voices = VoiceProfileService(world.svc)
+    preview = voices.set_voice(
+        world.db,
+        user_id=world.seed.user_id,
+        actor=world.seed.user_id,
+        now=NOW,
+        voice_id="male",
+        device_id=world.seed.phone_device_id,
+    )
+    assert preview["voice_id"] == "male"

@@ -5,9 +5,11 @@ import '../messages/oauth.dart';
 import '../schedule/briefing_choice.dart';
 import '../session/model_panel.dart';
 import '../session/token_store.dart';
+import '../schedule/prompts.dart';
 import '../speech/mic_prompt.dart';
 import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
+import '../speech/tts_catalog.dart';
 import 'controller.dart';
 import 'voice_commands.dart';
 import 'onboarding_copy.dart';
@@ -23,6 +25,17 @@ class OnboardingFlow extends StatefulWidget {
     this.onModel,
     this.speech,
     this.speechToText,
+    this.wakeEnabled = false,
+    this.onWake,
+    this.trayMode = false,
+    this.launchAtLogin = false,
+    this.alwaysListening = false,
+    this.backgroundSupported = false,
+    this.onTray,
+    this.onLaunch,
+    this.onAlwaysListening,
+    this.onPreviewCloud,
+    this.onVoiceSaved,
   });
 
   final DemoOnboarding controller;
@@ -32,6 +45,17 @@ class OnboardingFlow extends StatefulWidget {
   final ValueChanged<ModelChoice>? onModel;
   final SpeechPreview? speech;
   final SpeechToTextEngine? speechToText;
+  final bool wakeEnabled;
+  final ValueChanged<bool>? onWake;
+  final bool trayMode;
+  final bool launchAtLogin;
+  final bool alwaysListening;
+  final bool backgroundSupported;
+  final ValueChanged<bool>? onTray;
+  final ValueChanged<bool>? onLaunch;
+  final ValueChanged<bool>? onAlwaysListening;
+  final Future<String?> Function(String engine, String voice, String text)? onPreviewCloud;
+  final VoidCallback? onVoiceSaved;
 
   @override
   State<OnboardingFlow> createState() => _OnboardingFlowState();
@@ -170,6 +194,17 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   onSignIn: widget.onSignIn,
                   onRelay: widget.onRelay,
                   onModel: widget.onModel,
+                  wakeEnabled: widget.wakeEnabled,
+                  onWake: widget.onWake,
+                  trayMode: widget.trayMode,
+                  launchAtLogin: widget.launchAtLogin,
+                  alwaysListening: widget.alwaysListening,
+                  backgroundSupported: widget.backgroundSupported,
+                  onTray: widget.onTray,
+                  onLaunch: widget.onLaunch,
+                  onAlwaysListening: widget.onAlwaysListening,
+                  onPreviewCloud: widget.onPreviewCloud,
+                  onVoiceSaved: widget.onVoiceSaved,
                 ),
                 if (widget.speechToText != null) ...[
                   const SizedBox(height: 12),
@@ -204,6 +239,17 @@ class _StepBody extends StatelessWidget {
     this.onSignIn,
     this.onRelay,
     this.onModel,
+    this.wakeEnabled = false,
+    this.onWake,
+    this.trayMode = false,
+    this.launchAtLogin = false,
+    this.alwaysListening = false,
+    this.backgroundSupported = false,
+    this.onTray,
+    this.onLaunch,
+    this.onAlwaysListening,
+    this.onPreviewCloud,
+    this.onVoiceSaved,
   });
 
   final OnboardingSnapshot snapshot;
@@ -216,6 +262,17 @@ class _StepBody extends StatelessWidget {
   final VoidCallback? onSignIn;
   final ValueChanged<String>? onRelay;
   final ValueChanged<ModelChoice>? onModel;
+  final bool wakeEnabled;
+  final ValueChanged<bool>? onWake;
+  final bool trayMode;
+  final bool launchAtLogin;
+  final bool alwaysListening;
+  final bool backgroundSupported;
+  final ValueChanged<bool>? onTray;
+  final ValueChanged<bool>? onLaunch;
+  final ValueChanged<bool>? onAlwaysListening;
+  final Future<String?> Function(String engine, String voice, String text)? onPreviewCloud;
+  final VoidCallback? onVoiceSaved;
 
   @override
   Widget build(BuildContext context) {
@@ -246,6 +303,17 @@ class _StepBody extends StatelessWidget {
           snapshot: snapshot,
           speech: speech,
           onChanged: onChanged,
+          wakeEnabled: wakeEnabled,
+          onWake: onWake,
+          trayMode: trayMode,
+          launchAtLogin: launchAtLogin,
+          alwaysListening: alwaysListening,
+          backgroundSupported: backgroundSupported,
+          onTray: onTray,
+          onLaunch: onLaunch,
+          onAlwaysListening: onAlwaysListening,
+          onPreviewCloud: onPreviewCloud,
+          onVoiceSaved: onVoiceSaved,
         );
       case 'devices':
         return _Devices(controller: controller, snapshot: snapshot, onChanged: onChanged);
@@ -539,12 +607,34 @@ class _Voice extends StatefulWidget {
     required this.snapshot,
     required this.speech,
     required this.onChanged,
+    this.wakeEnabled = false,
+    this.onWake,
+    this.trayMode = false,
+    this.launchAtLogin = false,
+    this.alwaysListening = false,
+    this.backgroundSupported = false,
+    this.onTray,
+    this.onLaunch,
+    this.onAlwaysListening,
+    this.onPreviewCloud,
+    this.onVoiceSaved,
   });
 
   final DemoOnboarding controller;
   final OnboardingSnapshot snapshot;
   final SpeechPreview speech;
   final VoidCallback onChanged;
+  final VoidCallback? onVoiceSaved;
+  final bool wakeEnabled;
+  final ValueChanged<bool>? onWake;
+  final bool trayMode;
+  final bool launchAtLogin;
+  final bool alwaysListening;
+  final bool backgroundSupported;
+  final ValueChanged<bool>? onTray;
+  final ValueChanged<bool>? onLaunch;
+  final ValueChanged<bool>? onAlwaysListening;
+  final Future<String?> Function(String engine, String voice, String text)? onPreviewCloud;
 
   @override
   State<_Voice> createState() => _VoiceState();
@@ -553,6 +643,7 @@ class _Voice extends StatefulWidget {
 class _VoiceState extends State<_Voice> {
   final _pronunciation = TextEditingController();
   final _customWake = TextEditingController();
+  String? _cloudMessage;
 
   @override
   void dispose() {
@@ -573,6 +664,14 @@ class _VoiceState extends State<_Voice> {
       children: [
         Text('Voice', style: text.titleMedium),
         const SizedBox(height: 8),
+        if (OnboardingCopy.namedJerry(snapshot.assistantName)) ...[
+          Text(
+            'Jerry uses he/him. A natural male voice is selected. You can pick another, including a male Gemini or OpenAI voice, and play it before you continue.',
+            key: const Key('jerry-pronouns'),
+            style: text.bodyLarge,
+          ),
+          const SizedBox(height: 8),
+        ],
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -749,6 +848,38 @@ class _VoiceState extends State<_Voice> {
           label: 'Play preview',
           onPressed: () => _speak(controller.playPreview()),
         ),
+        const SizedBox(height: 16),
+        Text('Gemini voice', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Text('Male voices are Charon, Fenrir, and Orus. Nothing is sent until you tap Preview, and that needs the Gemini key in Studio.', style: text.bodyMedium),
+        const SizedBox(height: 8),
+        _CloudVoices(
+          voices: geminiTtsVoices,
+          selected: snapshot.ttsEngine == 'gemini' ? snapshot.cloudVoice : '',
+          onSelect: (voice) {
+            controller.selectCloudVoice('gemini', voice);
+            onChanged();
+          },
+          onPreview: (voice) => _previewCloud('gemini', voice),
+        ),
+        const SizedBox(height: 16),
+        Text('OpenAI voice', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Text('Male voices are Onyx, Echo, and Ash. Preview uses the OpenAI key from Studio. The key stays on this device.', style: text.bodyMedium),
+        const SizedBox(height: 8),
+        _CloudVoices(
+          voices: openAiTtsVoices,
+          selected: snapshot.ttsEngine == 'openai' ? snapshot.cloudVoice : '',
+          onSelect: (voice) {
+            controller.selectCloudVoice('openai', voice);
+            onChanged();
+          },
+          onPreview: (voice) => _previewCloud('openai', voice),
+        ),
+        if (_cloudMessage != null) ...[
+          const SizedBox(height: 8),
+          Text(_cloudMessage!, key: const Key('cloud-voice-message'), style: text.bodyMedium),
+        ],
         const SizedBox(height: 8),
         _Secondary(
           label: 'Say it again',
@@ -762,11 +893,67 @@ class _VoiceState extends State<_Voice> {
             widget.onChanged();
           },
         ),
+        const SizedBox(height: 16),
+        Text('Listening', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Text(
+          'These stay off until you turn one on. Saying the name does nothing until listening is on.',
+          style: text.bodyMedium,
+        ),
+        SwitchListTile(
+          key: const Key('setup-wake-toggle'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Listen for the wake phrase'),
+          subtitle: Text(
+            widget.wakeEnabled
+                ? 'On. Saying the name can get a spoken answer without opening a chat first.'
+                : 'Off until you turn this on. The name by itself can then get an answer.',
+          ),
+          value: widget.wakeEnabled,
+          onChanged: widget.onWake,
+        ),
+        SwitchListTile(
+          key: const Key('start-at-login'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Start when I sign in'),
+          subtitle: const Text(
+            'Off. On Windows this is Start with Windows. On a Mac this opens JERRY at login.',
+          ),
+          value: widget.launchAtLogin,
+          onChanged: widget.onLaunch,
+        ),
+        SwitchListTile(
+          key: const Key('tray-mode'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Keep listening when the window is closed'),
+          subtitle: Text(
+            widget.trayMode
+                ? 'On. An icon stays in the system tray or the menu bar. Saying the name opens a small listening window and the answer is spoken.'
+                : 'Off. Turn this on if the wake name should work after you close the window.',
+          ),
+          value: widget.trayMode,
+          onChanged: (value) {
+            if (value && !widget.wakeEnabled) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Turn on the wake phrase first. The menu bar stays off.')),
+              );
+              return;
+            }
+            widget.onTray?.call(value);
+          },
+        ),
+        AlwaysListeningSwitch(
+          enabled: widget.alwaysListening,
+          wakeEnabled: widget.wakeEnabled,
+          supported: widget.backgroundSupported,
+          onChanged: widget.onAlwaysListening ?? (_) {},
+        ),
         const SizedBox(height: 12),
         _Primary(
           label: 'Continue',
           onPressed: () {
             controller.continueVoice();
+            widget.onVoiceSaved?.call();
             widget.onChanged();
           },
         ),
@@ -791,10 +978,67 @@ class _VoiceState extends State<_Voice> {
   Future<void> _speak(String line) async {
     widget.onChanged();
     try {
+      await widget.speech.useLabel(widget.snapshot.voiceId);
       await widget.speech.speak(line, speed: widget.snapshot.speed, pitch: widget.snapshot.pitch);
     } catch (_) {
       // The written line stays on screen when this device has no speech engine.
     }
+  }
+
+  Future<void> _previewCloud(String engine, String voice) async {
+    final preview = widget.onPreviewCloud;
+    final line = widget.controller.playPreview();
+    widget.onChanged();
+    if (preview == null) {
+      setState(() => _cloudMessage = cloudPreviewRefusal(engine));
+      return;
+    }
+    final message = await preview(engine, voice, line);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _cloudMessage = message);
+  }
+}
+
+class _CloudVoices extends StatelessWidget {
+  const _CloudVoices({
+    required this.voices,
+    required this.selected,
+    required this.onSelect,
+    required this.onPreview,
+  });
+
+  final List<TtsVoiceOption> voices;
+  final String selected;
+  final ValueChanged<String> onSelect;
+  final ValueChanged<String> onPreview;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final voice in voices)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ChoiceChip(
+                label: Text(voice.male ? '${voice.label} (male)' : voice.label),
+                selected: selected == voice.id,
+                onSelected: (_) => onSelect(voice.id),
+              ),
+              const SizedBox(width: 4),
+              TextButton(
+                key: Key('preview-${voice.engine}-${voice.id}'),
+                onPressed: () => onPreview(voice.id),
+                child: const Text('Preview'),
+              ),
+            ],
+          ),
+      ],
+    );
   }
 }
 

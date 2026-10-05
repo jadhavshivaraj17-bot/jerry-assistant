@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../text/bidi.dart';
 import 'controller.dart';
+import 'onboarding_copy.dart';
 
 class SummaryCard extends StatelessWidget {
   const SummaryCard({super.key, required this.snapshot});
@@ -46,6 +47,8 @@ class SummaryCard extends StatelessWidget {
                 label: 'Style',
                 value: snapshot.personality.isEmpty ? 'Not chosen yet' : snapshot.personality.join(', '),
               ),
+              if (OnboardingCopy.namedJerry(snapshot.assistantName))
+                const _Row(label: 'Pronouns', value: 'he/him'),
               _Row(
                 label: 'Voice',
                 value:

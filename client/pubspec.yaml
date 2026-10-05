@@ -42,6 +42,9 @@ dependencies:
   speech_to_text: ^7.5.0
   flutter_local_notifications: ^22.3.1
   timezone: ^0.11.1
+  audioplayers: ^6.5.0
+  window_manager: ^0.5.1
+  tray_manager: ^0.5.2
 
 dev_dependencies:
   flutter_test:
@@ -64,6 +67,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/tray.png
+    - assets/tray.ico
 
   # To add assets to your application, add an assets section, like this:
   # assets:

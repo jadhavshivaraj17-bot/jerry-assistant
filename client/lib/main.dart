@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'speech/cloud_player.dart';
+import 'speech/desktop_session.dart';
+import 'speech/desktop_session_io.dart' if (dart.library.html) 'speech/desktop_session_web.dart';
+import 'speech/tts_catalog.dart';
 import 'api/jerry_api.dart';
 import 'onboarding/controller.dart';
 import 'onboarding/flow.dart';
+import 'onboarding/onboarding_copy.dart';
 import 'onboarding/summary_card.dart';
 import 'product.dart';
 import 'messages/mail_setup.dart';
@@ -24,10 +29,13 @@ import 'speech/voice_match.dart';
 import 'text/bidi.dart';
 import 'theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   final speechToText = PlatformSpeechToText();
   final presence = WakePresence();
   final notifications = PlatformLocalNotifier();
+  final desktop = createDesktopSession();
+  await desktop.prepare();
   runApp(
     JerryApp(
       tokenStore: SecureTokenStore(),
@@ -43,6 +51,8 @@ void main() {
       alarms: PlatformAlarmScheduler(notifications),
       calendar: PlatformDeviceCalendar(),
       backgroundWake: PlatformBackgroundWake(),
+      desktop: desktop,
+      cloud: CloudSpeaker(),
     ),
   );
 }
@@ -66,6 +76,8 @@ class JerryApp extends StatefulWidget {
     this.alarms,
     this.calendar,
     this.backgroundWake,
+    this.desktop,
+    this.cloud,
   });
 
   final SpeechPreview? speech;
@@ -84,6 +96,8 @@ class JerryApp extends StatefulWidget {
   final AlarmScheduler? alarms;
   final DeviceCalendar? calendar;
   final BackgroundWake? backgroundWake;
+  final DesktopSession? desktop;
+  final CloudSpeaker? cloud;
 
   @override
   State<JerryApp> createState() => _JerryAppState();
@@ -100,6 +114,9 @@ class _JerryAppState extends State<JerryApp> {
   String? _chosenVoice;
   var _wakeEnabled = false;
   var _alwaysListening = false;
+  var _tray = false;
+  var _launchAtLogin = false;
+  String? _cloudMessage;
 
   @override
   void initState() {
@@ -117,6 +134,13 @@ class _JerryAppState extends State<JerryApp> {
     final model = await widget.modelStore?.read();
     final wake = await widget.speechSettings?.readWake() ?? false;
     final always = await widget.speechSettings?.readAlwaysListening() ?? false;
+    final tray = await widget.speechSettings?.readTray() ?? false;
+    final launch = await widget.speechSettings?.readLaunchAtLogin() ?? false;
+    final voiceId = await widget.speechSettings?.readVoiceId() ?? '';
+    final phrase = await widget.speechSettings?.readWakePhrase() ?? '';
+    final assistant = await widget.speechSettings?.readAssistantName() ?? '';
+    final engine = await widget.speechSettings?.readTtsEngine() ?? 'device';
+    final cloudVoice = await widget.speechSettings?.readCloudVoice() ?? '';
     if (!mounted) {
       return;
     }
@@ -136,15 +160,37 @@ class _JerryAppState extends State<JerryApp> {
         _api = HttpJerryApi(baseUrl: relay.url);
       }
     }
+    if (voiceId.isNotEmpty) {
+      _onboarding.selectVoice(voiceId);
+    }
+    if (engine == 'gemini' || engine == 'openai') {
+      _onboarding.selectCloudVoice(engine, cloudVoice);
+    }
+    if (phrase.isNotEmpty || assistant.isNotEmpty) {
+      _onboarding.snapshot = _onboarding.snapshot.copy(
+        wakePhrase: phrase.isEmpty ? _onboarding.snapshot.wakePhrase : phrase,
+        assistantName: assistant.isEmpty ? _onboarding.snapshot.assistantName : assistant,
+      );
+    }
+    await widget.speech?.useLabel(_onboarding.snapshot.voiceId);
     setState(() {
       _session = session;
       _wakeEnabled = wake;
       _alwaysListening = always && (widget.backgroundWake?.supported ?? false);
+      _tray = tray;
+      _launchAtLogin = launch;
       _restoring = false;
     });
     widget.wakePresence?.alwaysListening = _alwaysListening;
+    widget.wakePresence?.trayMode = tray;
     if (_alwaysListening) {
       await widget.backgroundWake?.start();
+    }
+    if (tray) {
+      await widget.desktop?.setTray(true);
+    }
+    if (launch) {
+      await widget.desktop?.setLaunchAtLogin(true);
     }
   }
 
@@ -199,6 +245,58 @@ class _JerryAppState extends State<JerryApp> {
     }
   }
 
+  Future<void> _rememberTray(bool enabled) async {
+    if (enabled && !_wakeEnabled) {
+      return;
+    }
+    await widget.speechSettings?.writeTray(enabled);
+    widget.wakePresence?.trayMode = enabled;
+    if (enabled) {
+      await widget.desktop?.setTray(true);
+    } else {
+      await widget.desktop?.setTray(false);
+    }
+    if (mounted) {
+      setState(() => _tray = enabled);
+    }
+  }
+
+  Future<void> _rememberLaunch(bool enabled) async {
+    await widget.speechSettings?.writeLaunchAtLogin(enabled);
+    await widget.desktop?.setLaunchAtLogin(enabled);
+    if (mounted) {
+      setState(() => _launchAtLogin = enabled);
+    }
+  }
+
+  Future<void> _rememberVoice() async {
+    final snap = _onboarding.snapshot;
+    await widget.speechSettings?.writeVoiceId(snap.voiceId);
+    await widget.speechSettings?.writeWakePhrase(snap.wakePhrase ?? '');
+    await widget.speechSettings?.writeAssistantName(snap.assistantName ?? '');
+    await widget.speechSettings?.writeTtsEngine(snap.ttsEngine);
+    await widget.speechSettings?.writeCloudVoice(snap.cloudVoice);
+    await widget.speech?.useLabel(snap.voiceId);
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<String?> _previewCloud(String engine, String voice, String text) async {
+    final vault = await widget.vault?.read();
+    final providerId = engine == 'gemini' ? 'gemini' : 'openai';
+    final key = vault?.providers.where((row) => row.id == providerId && row.apiKey.isNotEmpty).map((row) => row.apiKey).firstOrNull ?? '';
+    final speaker = widget.cloud;
+    if (speaker == null) {
+      return cloudPreviewRefusal(engine);
+    }
+    final message = await speaker.speak(engine: engine, voice: voice, text: text, apiKey: key);
+    if (mounted) {
+      setState(() => _cloudMessage = message);
+    }
+    return message;
+  }
+
   void _rememberRelay(String mode) {
     final choice = choiceFor(mode);
     _onboarding.chooseRelay(mode);
@@ -236,6 +334,9 @@ class _JerryAppState extends State<JerryApp> {
               alarms: widget.alarms,
               calendar: widget.calendar,
               wakePhrase: _onboarding.snapshot.wakePhrase,
+              voiceId: _onboarding.snapshot.voiceId,
+              trayMode: _tray,
+              desktop: widget.desktop,
               speed: _onboarding.snapshot.speed,
               pitch: _onboarding.snapshot.pitch,
               onSignedOut: () {
@@ -273,6 +374,20 @@ class _JerryAppState extends State<JerryApp> {
                       onAlwaysListening: _rememberAlways,
                       backgroundSupported: widget.backgroundWake?.supported ?? false,
                       onBriefing: (spoken, time) => setState(() => _onboarding.chooseBriefing(spoken: spoken, time: time)),
+                      trayMode: _tray,
+                      launchAtLogin: _launchAtLogin,
+                      onTray: (enabled) => _rememberTray(enabled),
+                      onLaunch: (enabled) => _rememberLaunch(enabled),
+                      onVoiceId: (id) {
+                        _onboarding.selectVoice(id);
+                        _rememberVoice();
+                      },
+                      onCloudVoice: (engine, voice) {
+                        _onboarding.selectCloudVoice(engine, voice);
+                        _rememberVoice();
+                      },
+                      onPreviewCloud: _previewCloud,
+                      cloudMessage: _cloudMessage,
                     )
                   : OnboardingFlow(
                       controller: _onboarding,
@@ -282,6 +397,17 @@ class _JerryAppState extends State<JerryApp> {
                       onModel: (choice) => setState(() => _rememberModel(choice)),
                       speechToText: widget.speechToText,
                       onHome: () => setState(() => _atHome = true),
+                      wakeEnabled: _wakeEnabled,
+                      onWake: (enabled) => _rememberWake(enabled),
+                      trayMode: _tray,
+                      launchAtLogin: _launchAtLogin,
+                      alwaysListening: _alwaysListening,
+                      backgroundSupported: widget.backgroundWake?.supported ?? false,
+                      onTray: (enabled) => _rememberTray(enabled),
+                      onLaunch: (enabled) => _rememberLaunch(enabled),
+                      onAlwaysListening: _rememberAlways,
+                      onPreviewCloud: _previewCloud,
+                      onVoiceSaved: _rememberVoice,
                     ),
     );
   }
@@ -306,6 +432,14 @@ class HomeShell extends StatefulWidget {
     this.onAlwaysListening,
     this.backgroundSupported = false,
     this.onBriefing,
+    this.trayMode = false,
+    this.launchAtLogin = false,
+    this.onTray,
+    this.onLaunch,
+    this.onVoiceId,
+    this.onCloudVoice,
+    this.onPreviewCloud,
+    this.cloudMessage,
   });
 
   final ThemeMode themeMode;
@@ -324,6 +458,14 @@ class HomeShell extends StatefulWidget {
   final ValueChanged<bool>? onAlwaysListening;
   final bool backgroundSupported;
   final void Function(bool spoken, String? time)? onBriefing;
+  final bool trayMode;
+  final bool launchAtLogin;
+  final ValueChanged<bool>? onTray;
+  final ValueChanged<bool>? onLaunch;
+  final ValueChanged<String>? onVoiceId;
+  final void Function(String engine, String voice)? onCloudVoice;
+  final Future<String?> Function(String engine, String voice, String text)? onPreviewCloud;
+  final String? cloudMessage;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -355,6 +497,14 @@ class _HomeShellState extends State<HomeShell> {
               onAlwaysListening: widget.onAlwaysListening,
               backgroundSupported: widget.backgroundSupported,
               onBriefing: widget.onBriefing,
+              trayMode: widget.trayMode,
+              launchAtLogin: widget.launchAtLogin,
+              onTray: widget.onTray,
+              onLaunch: widget.onLaunch,
+              onVoiceId: widget.onVoiceId,
+              onCloudVoice: widget.onCloudVoice,
+              onPreviewCloud: widget.onPreviewCloud,
+              cloudMessage: widget.cloudMessage,
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -433,6 +583,14 @@ class SettingsPage extends StatelessWidget {
     this.onAlwaysListening,
     this.backgroundSupported = false,
     this.onBriefing,
+    this.trayMode = false,
+    this.launchAtLogin = false,
+    this.onTray,
+    this.onLaunch,
+    this.onVoiceId,
+    this.onCloudVoice,
+    this.onPreviewCloud,
+    this.cloudMessage,
   });
 
   final ThemeMode themeMode;
@@ -451,6 +609,14 @@ class SettingsPage extends StatelessWidget {
   final ValueChanged<bool>? onAlwaysListening;
   final bool backgroundSupported;
   final void Function(bool spoken, String? time)? onBriefing;
+  final bool trayMode;
+  final bool launchAtLogin;
+  final ValueChanged<bool>? onTray;
+  final ValueChanged<bool>? onLaunch;
+  final ValueChanged<String>? onVoiceId;
+  final void Function(String engine, String voice)? onCloudVoice;
+  final Future<String?> Function(String engine, String voice, String text)? onPreviewCloud;
+  final String? cloudMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -476,9 +642,40 @@ class SettingsPage extends StatelessWidget {
         Text('Installed voice', style: text.titleMedium),
         const SizedBox(height: 8),
         Text(
-          'Clear, Warm, and Bright use the closest installed voice, and fall back to the device default. Pick a specific voice when you want one.',
+          OnboardingCopy.namedJerry(setup.assistantName)
+              ? 'Jerry uses he/him. Male is selected until you pick another voice. Clear, Warm, Bright, and Male use the closest installed voice. Gemini and OpenAI each have a male voice with a preview.'
+              : 'Clear, Warm, Bright, and Male use the closest installed voice, and fall back to the device default. Pick a specific voice when you want one.',
           style: text.bodyMedium,
         ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final entry in OnboardingCopy.voiceLabels.entries)
+              ChoiceChip(
+                label: Text(entry.value),
+                selected: setup.ttsEngine == 'device' && setup.voiceId == entry.key,
+                onSelected: (_) => onVoiceId?.call(entry.key),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final voice in [...geminiTtsVoices, ...openAiTtsVoices].where((voice) => voice.male))
+              TextButton(
+                key: Key('settings-preview-${voice.engine}-${voice.id}'),
+                onPressed: () async {
+                  onCloudVoice?.call(voice.engine, voice.id);
+                  final line = "I'm ${setup.assistantName ?? 'Jerry'}.";
+                  await onPreviewCloud?.call(voice.engine, voice.id, line);
+                },
+                child: Text('Preview ${voice.label}'),
+              ),
+          ],
+        ),
+        if (cloudMessage != null) Text(cloudMessage!, style: text.bodyMedium),
         const SizedBox(height: 8),
         DropdownButton<String?>(
           key: const Key('installed-voice'),
@@ -514,9 +711,9 @@ class SettingsPage extends StatelessWidget {
           subtitle: Text(
             wakeEnabled
                 ? (setup.wakePhrase == null || setup.wakePhrase!.isEmpty
-                      ? 'Listening while this app is open. The microphone turns off when you leave. Phones do not keep listening in the background.'
-                      : 'While this app is open it can hear “${setup.wakePhrase}”. The microphone turns off when you leave. Phones do not keep listening in the background.')
-                : 'Off unless you turn this on. It listens only while this app is open. Phones do not keep listening in the background.',
+                      ? 'Listening. Background listening still has its own switch and starts off.'
+                      : 'It can hear “${setup.wakePhrase}”. Close-the-window listening and Android always-listening stay off until you turn them on.')
+                : 'Off unless you turn this on. Saying the name does nothing until then.',
           ),
           value: wakeEnabled,
           onChanged: onWake,
@@ -526,6 +723,26 @@ class SettingsPage extends StatelessWidget {
           wakeEnabled: wakeEnabled,
           supported: backgroundSupported,
           onChanged: onAlwaysListening ?? (_) {},
+        ),
+        SwitchListTile(
+          key: const Key('settings-start-at-login'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Start when I sign in'),
+          subtitle: const Text('Off until you turn this on. On Windows this is Start with Windows. On a Mac this opens JERRY at login.'),
+          value: launchAtLogin,
+          onChanged: onLaunch,
+        ),
+        SwitchListTile(
+          key: const Key('settings-tray-mode'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Keep listening when the window is closed'),
+          subtitle: Text(
+            trayMode
+                ? 'On. The system tray or menu bar keeps the wake name working, opens a small listening window, and answers by voice.'
+                : 'Off. Turn this on if saying the name should work after you close the window.',
+          ),
+          value: trayMode,
+          onChanged: onTray,
         ),
         const SizedBox(height: 12),
         MailClientForm(secrets: SecureMailSecrets()),

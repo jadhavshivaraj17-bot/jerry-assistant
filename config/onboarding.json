@@ -28,7 +28,8 @@
   "voices": [
     {"id": "default", "label": "Clear"},
     {"id": "warm", "label": "Warm"},
-    {"id": "bright", "label": "Bright"}
+    {"id": "bright", "label": "Bright"},
+    {"id": "male", "label": "Male"}
   ],
   "permission_keys": ["microphone", "notifications", "files", "messages"],
   "permission_levels": ["later", "ask", "confirm", "allow", "deny"],

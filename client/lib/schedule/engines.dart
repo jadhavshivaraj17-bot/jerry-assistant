@@ -137,9 +137,10 @@ class ScriptedBackgroundWake implements BackgroundWake {
 
 class WakePresence {
   var alwaysListening = false;
+  var trayMode = false;
 
   bool call() {
-    if (alwaysListening) {
+    if (alwaysListening || trayMode) {
       return true;
     }
     final state = WidgetsBinding.instance.lifecycleState;
@@ -206,6 +207,7 @@ class PlatformBackgroundWake implements BackgroundWake {
       return;
     }
     await _channel.invokeMethod<void>('startWakeService');
+    await _channel.invokeMethod<void>('setWakeBoot', {'enabled': true});
     running = true;
   }
 
@@ -215,8 +217,64 @@ class PlatformBackgroundWake implements BackgroundWake {
       running = false;
       return;
     }
+    await _channel.invokeMethod<void>('setWakeBoot', {'enabled': false});
     await _channel.invokeMethod<void>('stopWakeService');
     running = false;
+  }
+}
+
+/// Tells the Android service which phrase to hear, and who owns the microphone.
+class WakeNative {
+  static const channel = MethodChannel('jerry/device');
+
+  static bool get _onAndroid {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    return !WidgetsBinding.instance.runtimeType.toString().contains('Test');
+  }
+
+  static Future<void> publish({required String phrase, required String voiceId, required bool flutterOwnsMic}) async {
+    if (!_onAndroid) {
+      return;
+    }
+    try {
+      await channel.invokeMethod<void>('setWakePhrase', {'phrase': phrase, 'voiceId': voiceId});
+      await channel.invokeMethod<void>('setFlutterListening', {'enabled': flutterOwnsMic});
+    } catch (_) {
+      // Tests and desktop builds have no Android channel.
+    }
+  }
+
+  static Future<String> takePending() async {
+    if (!_onAndroid) {
+      return '';
+    }
+    try {
+      return await channel.invokeMethod<String>('takePendingWake') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static Future<bool> isLocked() async {
+    if (!_onAndroid) {
+      return false;
+    }
+    try {
+      return await channel.invokeMethod<bool>('isDeviceLocked') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> requestUnlock() async {
+    if (!_onAndroid) {
+      return;
+    }
+    try {
+      await channel.invokeMethod<void>('requestUnlock');
+    } catch (_) {}
   }
 }
 

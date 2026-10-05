@@ -113,8 +113,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     children: [
                       Text(
                         widget.wakePhrase == null || widget.wakePhrase!.isEmpty
-                            ? 'Tap Talk and speak one phrase, or type. Replies use the voice you chose. The wake phrase stays off until you turn it on in Settings, and only while this app is open.'
-                            : 'Tap Talk and speak one phrase, or type. The wake phrase is ${widget.wakePhrase}. It stays off until you turn it on in Settings, and only while this app is open.',
+                            ? 'Tap Talk and speak one phrase, or type. Replies use the voice you chose. The wake phrase stays off until you turn it on. Background listening is a separate choice and starts off.'
+                            : 'Tap Talk and speak one phrase, or type. The wake phrase is ${widget.wakePhrase}. It stays off until you turn it on. With background listening on, saying the name answers by voice even when the window is closed.',
                         style: text.bodyMedium,
                       ),
                       const SizedBox(height: 12),

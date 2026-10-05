@@ -11,6 +11,7 @@ const voiceHints = {
   'default': ['Samantha', 'Google US English', 'Microsoft Aria', 'Microsoft Zira'],
   'warm': ['Daniel', 'Google UK English Male', 'Microsoft Guy'],
   'bright': ['Karen', 'Google US English', 'Microsoft Zira'],
+  'male': ['Microsoft David', 'Microsoft Mark', 'Microsoft Guy', 'Daniel', 'Alex', 'Google UK English Male', 'en-gb-x-rjs', 'en-us-x-iom'],
 };
 
 String? matchInstalledVoice(String voiceId, List<InstalledVoice> voices) {

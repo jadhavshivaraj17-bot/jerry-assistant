@@ -18,6 +18,9 @@ class OnboardingSnapshot {
     this.userName,
     this.personality = const [],
     this.voiceId = 'default',
+    this.voiceChosen = false,
+    this.ttsEngine = 'device',
+    this.cloudVoice = '',
     this.speed = 1.0,
     this.pitch = 1.0,
     this.tone = 'warm',
@@ -60,6 +63,9 @@ class OnboardingSnapshot {
   final String? userName;
   final List<String> personality;
   final String voiceId;
+  final bool voiceChosen;
+  final String ttsEngine;
+  final String cloudVoice;
   final double speed;
   final double pitch;
   final String tone;
@@ -112,6 +118,9 @@ class OnboardingSnapshot {
     String? userName,
     List<String>? personality,
     String? voiceId,
+    bool? voiceChosen,
+    String? ttsEngine,
+    String? cloudVoice,
     double? speed,
     double? pitch,
     String? tone,
@@ -161,6 +170,9 @@ class OnboardingSnapshot {
       userName: clearUserName ? null : (userName ?? this.userName),
       personality: personality ?? this.personality,
       voiceId: voiceId ?? this.voiceId,
+      voiceChosen: voiceChosen ?? this.voiceChosen,
+      ttsEngine: ttsEngine ?? this.ttsEngine,
+      cloudVoice: cloudVoice ?? this.cloudVoice,
       speed: speed ?? this.speed,
       pitch: pitch ?? this.pitch,
       tone: tone ?? this.tone,
@@ -376,7 +388,14 @@ class DemoOnboarding {
     if (!OnboardingCopy.voiceLabels.containsKey(id)) {
       return;
     }
-    snapshot = snapshot.copy(voiceId: id, clearError: true);
+    snapshot = snapshot.copy(voiceId: id, voiceChosen: true, ttsEngine: 'device', clearError: true);
+  }
+
+  void selectCloudVoice(String engine, String voice) {
+    if (engine != 'gemini' && engine != 'openai') {
+      return;
+    }
+    snapshot = snapshot.copy(ttsEngine: engine, cloudVoice: voice, voiceChosen: true, clearError: true);
   }
 
   void setSpeed(double value) {
@@ -600,12 +619,17 @@ class DemoOnboarding {
     }
     final steps = snapshot.steps;
     final next = steps[steps.indexOf('user_name')];
+    final chosen = snapshot.voiceChosen;
+    final jerry = name.toLowerCase() == 'jerry';
     snapshot = snapshot.copy(
       proposal: name,
       assistantName: name,
       wakeStyle: 'hey_name',
       wakePhrase: 'Hey $name',
       acceptRisk: false,
+      voiceId: chosen ? snapshot.voiceId : (jerry ? 'male' : 'default'),
+      ttsEngine: chosen ? snapshot.ttsEngine : 'device',
+      cloudVoice: chosen ? snapshot.cloudVoice : '',
     );
     _go(next, reply: OnboardingCopy.nameAccepted(name));
   }
