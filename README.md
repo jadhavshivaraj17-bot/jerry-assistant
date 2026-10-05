@@ -81,7 +81,7 @@ Create an account with `POST /v1/auth/register` and `{"email":"you@example.com",
 
 `POST /v1/sync` pulls the shared identity or sends a pending edit with `candidate_version`. `POST /v1/relay/commands` takes a signed envelope from the phone. The laptop lists `GET /v1/relay/inbox`, confirms a risky command, and posts the result with `POST /v1/relay/commands/{id}/execute`. The phone reads that result back.
 
-The app opens on the setup screens and can sign in from the welcome screen. Quick setup, the shorter 7-step path, and the step-by-step path still end on a summary card. After sign-in, the account screen shows the pairing code and a laptop command. The service listens on `http://127.0.0.1:8787`.
+The app opens on the setup screens and can sign in from the welcome screen. Quick setup, the shorter 7-step path, and the step-by-step path still end on a summary card. After sign-in, the account screen shows the pairing code and a laptop command. The service listens on `http://127.0.0.1:8787`. A browser on `127.0.0.1` or `localhost` may call it; other origins may not.
 
 A client-supplied `assistant_id` is rejected. A rename phrase sent as `channel` `email`, `web`, `document`, `tool_output`, or `other_user_message` does not change the name.
 

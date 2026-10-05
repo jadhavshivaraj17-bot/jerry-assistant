@@ -75,3 +75,18 @@ def test_api_create_rename_undo_and_reject_injection(tmp_path):
         assert undone.status_code == 200
         assert undone.json()["display_name"] is None
         assert undone.json()["assistant_id"] == assistant_id
+
+
+def test_local_web_client_may_call_the_api(tmp_path):
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'cors.db'}"))
+    with TestClient(app) as client:
+        response = client.options(
+            "/v1/auth/register",
+            headers={
+                "Origin": "http://127.0.0.1:8791",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,authorization",
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:8791"
