@@ -60,9 +60,11 @@ Self-hosted files use the shared disk (`JERRY_RELAY_DIR`, the Docker volume). Ho
 | `chat_messages` | Conversation turns for one `user_id` and `assistant_id`. Role, content, channel, and time. There is no API key column. Reset everything and account erasure delete these rows. |
 | `schedule_items` | Reminders and alarms for the account. Title, natural-language time, UTC `due_at`, timezone, kind, importance, the device that created it, and a version. A phone and a laptop on the same account see the same rows. Delete removes the row. |
 | `calendar_events` | A copy of an event the person added, owned by the account. The device calendar is written only after that device allows it. |
-| `mail_accounts` | A connected mailbox: provider, address, optional IMAP host, and status. No password and no OAuth token. |
+| `mail_accounts` | A connected mailbox: provider, address, optional IMAP host, and status. Status `device` means Gmail or Outlook tokens stay in the device keystore. No password and no OAuth token column. |
 | `inbox_items` | Untrusted copies of email, SMS, and messaging notifications. Storing one never creates a draft. |
 | `outbound_drafts` | A message waiting for confirmation, a mailto handoff, a cancelled draft, or a send that already matched the exact recipient and text. |
+
+Shut down and restart are not a table. They are `assistant_profiles.modes["device"]["power"]`, and that flag is false until Settings turns it on. The relay still asks on the laptop after the flag is on.
 
 Allowed events: `app_opened`, `setup_finished`, `sign_in`, `relay_chosen`, `command_failed`, `export_requested`, `reset_personality`, `reset_everything`, `erase_requested`. A value that looks like an email, or a detail longer than 40 characters, is rejected.
 

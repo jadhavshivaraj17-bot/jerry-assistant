@@ -205,9 +205,15 @@ def test_mailbox_connect_refuses_a_password_and_oauth_needs_a_client_id(tmp_path
             json={"provider": "gmail", "address": "mail@example.com"},
         )
         assert gmail.status_code == 200
-        assert gmail.json()["status"] == "mailto"
+        assert gmail.json()["status"] == "device"
         assert gmail.json()["authorize_url"] is None
         assert gmail.json()["secret_stored"] is False
+        token = client.post(
+            "/v1/messages/accounts",
+            headers=headers,
+            json={"provider": "outlook", "address": "mail@example.com", "access_token": "secret-token"},
+        )
+        assert token.status_code == 422
     url = oauth_authorize_url(
         "gmail",
         client_id="client-id",

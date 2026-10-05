@@ -255,6 +255,18 @@ abstract class JerryApi {
   Future<Map<String, dynamic>> confirmRelay(AccountSession session, String commandId);
 
   Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId);
+
+  Future<Map<String, dynamic>> ingestInbox(
+    AccountSession session, {
+    required String kind,
+    required String sender,
+    required String body,
+    String? subject,
+  });
+
+  Future<bool> devicePower(AccountSession session);
+
+  Future<bool> setDevicePower(AccountSession session, {required bool enabled});
 }
 
 class PreparedChat {
@@ -718,6 +730,34 @@ class HttpJerryApi implements JerryApi {
   Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId) {
     return _json('POST', '/v1/relay/commands/$commandId/execute', token: session.token, body: {});
   }
+
+  @override
+  Future<Map<String, dynamic>> ingestInbox(
+    AccountSession session, {
+    required String kind,
+    required String sender,
+    required String body,
+    String? subject,
+  }) {
+    return _json('POST', '/v1/messages/inbox', token: session.token, body: {
+      'kind': kind,
+      'sender': sender,
+      'body': body,
+      'subject': ?subject,
+    });
+  }
+
+  @override
+  Future<bool> devicePower(AccountSession session) async {
+    final json = await _json('GET', '/v1/device/power', token: session.token);
+    return json['power'] == true;
+  }
+
+  @override
+  Future<bool> setDevicePower(AccountSession session, {required bool enabled}) async {
+    final json = await _json('PUT', '/v1/device/power', token: session.token, body: {'enabled': enabled});
+    return json['power'] == true;
+  }
 }
 
 String encodeArgs(Map<String, dynamic> args) {
@@ -1130,16 +1170,47 @@ class MemoryJerryApi implements JerryApi {
     return draft;
   }
 
+  List<Map<String, dynamic>> inbox = [];
+  final List<String> confirmed = [];
+  final List<String> executed = [];
+
   @override
-  Future<List<Map<String, dynamic>>> relayInbox(AccountSession session) async => const [];
+  Future<List<Map<String, dynamic>>> relayInbox(AccountSession session) async => inbox;
 
   @override
   Future<Map<String, dynamic>> confirmRelay(AccountSession session, String commandId) async {
+    confirmed.add(commandId);
     return {'command_id': commandId, 'status': 'queued'};
   }
 
   @override
   Future<Map<String, dynamic>> executeRelay(AccountSession session, String commandId) async {
-    return {'command_id': commandId, 'status': 'completed'};
+    executed.add(commandId);
+    return {'command_id': commandId, 'status': 'completed', 'result': 'The laptop ran that.'};
+  }
+
+  final List<Map<String, dynamic>> ingested = [];
+  var powerEnabled = false;
+
+  @override
+  Future<Map<String, dynamic>> ingestInbox(
+    AccountSession session, {
+    required String kind,
+    required String sender,
+    required String body,
+    String? subject,
+  }) async {
+    final row = {'kind': kind, 'sender': sender, 'body': body, 'subject': subject};
+    ingested.add(row);
+    return row;
+  }
+
+  @override
+  Future<bool> devicePower(AccountSession session) async => powerEnabled;
+
+  @override
+  Future<bool> setDevicePower(AccountSession session, {required bool enabled}) async {
+    powerEnabled = enabled;
+    return powerEnabled;
   }
 }

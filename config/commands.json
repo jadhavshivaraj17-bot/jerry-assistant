@@ -6,6 +6,22 @@
     "open_url": {"risk": "confirm", "permission": "skills.web.open", "mode_key": "files"},
     "find_file": {"risk": "allow", "permission": "skills.files.read", "mode_key": "files"},
     "send_file": {"risk": "confirm", "permission": "skills.files.send", "mode_key": "files"},
-    "email_file": {"risk": "confirm", "permission": "skills.mail.send", "mode_key": "messages"}
+    "email_file": {"risk": "confirm", "permission": "skills.mail.send", "mode_key": "messages"},
+    "close_app": {"risk": "confirm", "permission": "skills.apps.close", "mode_key": "device"},
+    "switch_app": {"risk": "allow", "permission": "skills.apps.open", "mode_key": "device"},
+    "set_volume": {"risk": "allow", "permission": "skills.device.audio", "mode_key": "device"},
+    "mute": {"risk": "allow", "permission": "skills.device.audio", "mode_key": "device"},
+    "unmute": {"risk": "allow", "permission": "skills.device.audio", "mode_key": "device"},
+    "set_brightness": {"risk": "allow", "permission": "skills.device.display", "mode_key": "device"},
+    "media_play": {"risk": "allow", "permission": "skills.device.media", "mode_key": "device"},
+    "media_pause": {"risk": "allow", "permission": "skills.device.media", "mode_key": "device"},
+    "media_next": {"risk": "allow", "permission": "skills.device.media", "mode_key": "device"},
+    "lock_screen": {"risk": "confirm", "permission": "skills.device.lock", "mode_key": "device"},
+    "screenshot": {"risk": "allow", "permission": "skills.device.screenshot", "mode_key": "device"},
+    "open_settings": {"risk": "allow", "permission": "skills.device.settings", "mode_key": "device"},
+    "set_wifi": {"risk": "allow", "permission": "skills.device.radio", "mode_key": "device"},
+    "set_bluetooth": {"risk": "allow", "permission": "skills.device.radio", "mode_key": "device"},
+    "shutdown": {"risk": "confirm", "permission": "skills.device.power", "mode_key": "device"},
+    "restart": {"risk": "confirm", "permission": "skills.device.power", "mode_key": "device"}
   }
 }

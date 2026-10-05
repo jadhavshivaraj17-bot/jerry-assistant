@@ -8,7 +8,6 @@ Passwords and OAuth tokens are not accepted or stored.
 
 from __future__ import annotations
 
-import os
 import re
 import uuid
 from datetime import datetime
@@ -56,17 +55,10 @@ class MessageService:
         status = "connected"
         authorize_url = None
         if kind in {"gmail", "outlook"}:
-            client_id = os.environ.get(self.config["oauth_env"][kind], "").strip()
-            if not client_id:
-                status = "mailto"
-            else:
-                status = "needs_oauth"
-                authorize_url = oauth_authorize_url(
-                    kind,
-                    client_id=client_id,
-                    redirect_uri=redirect_base.rstrip("/") + self.config["redirect_path"],
-                    config=self.config,
-                )
+            # The device runs PKCE and keeps the token. This row is only the address.
+            status = "device"
+            authorize_url = None
+            del redirect_base
         row = MailAccount(
             id=str(uuid.uuid4()),
             user_id=user_id,

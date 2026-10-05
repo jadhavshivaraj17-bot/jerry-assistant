@@ -2,15 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
 import 'engines.dart';
+import 'oauth.dart';
 import 'review.dart';
 
 class MessagesScreen extends StatefulWidget {
-  const MessagesScreen({super.key, required this.api, required this.session, required this.sms, this.notifications});
+  const MessagesScreen({super.key, required this.api, required this.session, required this.sms, this.notifications, this.mailbox, this.readerName = 'there'});
 
   final JerryApi api;
   final AccountSession session;
   final SmsBridge sms;
   final NotificationAccess? notifications;
+  final Mailbox? mailbox;
+  final String readerName;
 
   @override
   State<MessagesScreen> createState() => _MessagesScreenState();
@@ -103,6 +106,23 @@ class _MessagesScreenState extends State<MessagesScreen> {
     }
   }
 
+  Future<void> _refresh() async {
+    final mailbox = widget.mailbox;
+    if (mailbox == null) {
+      setState(() => _error = 'Connect Gmail or Outlook from setup. The client id is entered there, and the token stays on this device.');
+      return;
+    }
+    try {
+      final refreshed = await refreshInbox(mailbox: mailbox, api: widget.api, session: widget.session, name: widget.readerName);
+      setState(() {
+        _error = null;
+        _status = refreshed.summary;
+      });
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
   Future<void> _connect() async {
     final address = _address.text.trim();
     if (address.isEmpty) {
@@ -134,6 +154,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
             child: ListView(
+              key: const Key('messages-list'),
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
                 Text(
@@ -177,7 +198,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 Text('Mailbox', style: text.titleMedium),
                 const SizedBox(height: 8),
                 Text(
-                  'Gmail and Outlook use OAuth when a client id is configured. Otherwise a confirmed email opens your mail app. An IMAP password stays in the device keystore and is not sent here.',
+                  'Gmail and Outlook sign in on this device. Setup asks for the public client id. The token stays in the keystore and is never sent to JERRY. Refresh reads the inbox here, then stores an untrusted copy. A confirmed email still opens your mail app unless IMAP is connected.',
                   style: text.bodyMedium,
                 ),
                 const SizedBox(height: 8),
@@ -188,6 +209,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton(key: const Key('mailbox-connect'), onPressed: _connect, child: const Text('Connect mailbox')),
+                const SizedBox(height: 8),
+                OutlinedButton(key: const Key('inbox-refresh'), onPressed: _refresh, child: const Text('Refresh inbox')),
                 const SizedBox(height: 12),
                 NotificationAccessSwitch(
                   enabled: _notifications,

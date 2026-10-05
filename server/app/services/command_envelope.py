@@ -22,6 +22,34 @@ _EMAIL_FILE = re.compile(
     r"^email ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) to ([^@\s]+@[^@\s]+\.[^@\s]+) on my laptop\.?$",
     re.IGNORECASE,
 )
+_APP = r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,40}"
+_CLOSE = re.compile(rf"^close ({_APP}) on my laptop\.?$", re.IGNORECASE)
+_SWITCH = re.compile(rf"^switch to ({_APP}) on my laptop\.?$", re.IGNORECASE)
+_VOLUME = re.compile(r"^set the volume to (\d{1,3}) on my laptop\.?$", re.IGNORECASE)
+_MUTE = re.compile(r"^mute my laptop\.?$", re.IGNORECASE)
+_UNMUTE = re.compile(r"^unmute my laptop\.?$", re.IGNORECASE)
+_BRIGHT = re.compile(r"^set the brightness to (\d{1,3}) on my laptop\.?$", re.IGNORECASE)
+_PLAY = re.compile(r"^play on my laptop\.?$", re.IGNORECASE)
+_PAUSE = re.compile(r"^pause on my laptop\.?$", re.IGNORECASE)
+_NEXT = re.compile(r"^next track on my laptop\.?$", re.IGNORECASE)
+_LOCK = re.compile(r"^lock my laptop\.?$", re.IGNORECASE)
+_SHOT = re.compile(r"^take a screenshot on my laptop\.?$", re.IGNORECASE)
+_SETTINGS = re.compile(r"^open (wifi|bluetooth|display|sound|general) settings on my laptop\.?$", re.IGNORECASE)
+_WIFI = re.compile(r"^(enable|disable) wi-fi on my laptop\.?$", re.IGNORECASE)
+_BT = re.compile(r"^(enable|disable) bluetooth on my laptop\.?$", re.IGNORECASE)
+_SHUTDOWN = re.compile(r"^shut down my laptop\.?$", re.IGNORECASE)
+_RESTART = re.compile(r"^restart my laptop\.?$", re.IGNORECASE)
+
+POWER_COMMANDS = frozenset({"shutdown", "restart"})
+COMMAND_FIELDS = {
+    "open_url": ["url"],
+    "email_file": ["name", "to"],
+    "set_volume": ["level"],
+    "set_brightness": ["level"],
+    "open_settings": ["page"],
+    "set_wifi": ["state"],
+    "set_bluetooth": ["state"],
+}
 
 
 def canonical_envelope(body: dict) -> str:
@@ -57,6 +85,45 @@ def verify_envelope(token: str, body: dict) -> None:
 
 def parse_direct_command(utterance: str) -> dict | None:
     text = (utterance or "").strip()
+    settings = _SETTINGS.fullmatch(text)
+    if settings:
+        return {"name": "open_settings", "args": {"page": settings.group(1).lower()}}
+    wifi = _WIFI.fullmatch(text)
+    if wifi:
+        return {"name": "set_wifi", "args": {"state": "on" if wifi.group(1).lower() == "enable" else "off"}}
+    bluetooth = _BT.fullmatch(text)
+    if bluetooth:
+        return {"name": "set_bluetooth", "args": {"state": "on" if bluetooth.group(1).lower() == "enable" else "off"}}
+    closed = _CLOSE.fullmatch(text)
+    if closed:
+        return {"name": "close_app", "args": {"name": closed.group(1).strip()}}
+    switched = _SWITCH.fullmatch(text)
+    if switched:
+        return {"name": "switch_app", "args": {"name": switched.group(1).strip()}}
+    volume = _VOLUME.fullmatch(text)
+    if volume and _percent_or_none(volume.group(1)) is not None:
+        return {"name": "set_volume", "args": {"level": _percent_or_none(volume.group(1))}}
+    if _MUTE.fullmatch(text):
+        return {"name": "mute", "args": {}}
+    if _UNMUTE.fullmatch(text):
+        return {"name": "unmute", "args": {}}
+    bright = _BRIGHT.fullmatch(text)
+    if bright and _percent_or_none(bright.group(1)) is not None:
+        return {"name": "set_brightness", "args": {"level": _percent_or_none(bright.group(1))}}
+    if _PLAY.fullmatch(text):
+        return {"name": "media_play", "args": {}}
+    if _PAUSE.fullmatch(text):
+        return {"name": "media_pause", "args": {}}
+    if _NEXT.fullmatch(text):
+        return {"name": "media_next", "args": {}}
+    if _LOCK.fullmatch(text):
+        return {"name": "lock_screen", "args": {}}
+    if _SHOT.fullmatch(text):
+        return {"name": "screenshot", "args": {}}
+    if _SHUTDOWN.fullmatch(text):
+        return {"name": "shutdown", "args": {}}
+    if _RESTART.fullmatch(text):
+        return {"name": "restart", "args": {}}
     app = _OPEN_APP.fullmatch(text)
     if app:
         return {"name": "open_app", "args": {"name": app.group(1).strip()}}
@@ -76,6 +143,100 @@ def parse_direct_command(utterance: str) -> dict | None:
             "args": {"name": mailed.group(1).strip(), "to": mailed.group(2).strip()},
         }
     return None
+
+
+def render_command(name: str, args: dict | None) -> tuple[str, dict]:
+    """The direct sentence and the canonical args. They match parse_direct_command."""
+
+    raw = args or {}
+    if name == "open_app":
+        label = _label(raw.get("name"), "Name the app.")
+        return f"Open {label} on my laptop.", {"name": label}
+    if name == "open_url":
+        url = str(raw.get("url") or "").strip()
+        return f"Open {url} on my laptop.", {"url": url}
+    if name == "find_file":
+        label = _label(raw.get("name"), "Name the file.")
+        return f"Find {label} on my laptop.", {"name": label}
+    if name == "send_file":
+        label = _label(raw.get("name"), "Name the file.")
+        return f"Send {label} to my phone.", {"name": label}
+    if name == "email_file":
+        label = _label(raw.get("name"), "Name the file.")
+        target = str(raw.get("to") or "").strip()
+        return f"Email {label} to {target} on my laptop.", {"name": label, "to": target}
+    if name == "close_app":
+        label = _label(raw.get("name"), "Name the app.")
+        return f"Close {label} on my laptop.", {"name": label}
+    if name == "switch_app":
+        label = _label(raw.get("name"), "Name the app.")
+        return f"Switch to {label} on my laptop.", {"name": label}
+    if name == "set_volume":
+        level = _percent(raw.get("level"))
+        return f"Set the volume to {level} on my laptop.", {"level": level}
+    if name == "set_brightness":
+        level = _percent(raw.get("level"))
+        return f"Set the brightness to {level} on my laptop.", {"level": level}
+    if name == "open_settings":
+        page = str(raw.get("page") or "").strip().lower()
+        if page not in {"wifi", "bluetooth", "display", "sound", "general"}:
+            raise IdentityError("invalid_action", "Choose wifi, bluetooth, display, sound, or general settings.")
+        return f"Open {page} settings on my laptop.", {"page": page}
+    if name == "set_wifi":
+        state = _switch(raw.get("state"))
+        verb = "Enable" if state == "on" else "Disable"
+        return f"{verb} Wi-Fi on my laptop.", {"state": state}
+    if name == "set_bluetooth":
+        state = _switch(raw.get("state"))
+        verb = "Enable" if state == "on" else "Disable"
+        return f"{verb} Bluetooth on my laptop.", {"state": state}
+    fixed = {
+        "mute": "Mute my laptop.",
+        "unmute": "Unmute my laptop.",
+        "media_play": "Play on my laptop.",
+        "media_pause": "Pause on my laptop.",
+        "media_next": "Next track on my laptop.",
+        "lock_screen": "Lock my laptop.",
+        "screenshot": "Take a screenshot on my laptop.",
+        "shutdown": "Shut down my laptop.",
+        "restart": "Restart my laptop.",
+    }
+    if name in fixed:
+        return fixed[name], {}
+    raise IdentityError("invalid_action", "That laptop command is not one I can run.")
+
+
+def _label(raw: object, message: str) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        raise IdentityError("invalid_action", message)
+    return text
+
+
+def _percent(raw: object) -> str:
+    parsed = _percent_or_none(raw)
+    if parsed is None:
+        raise IdentityError("invalid_action", "Use a level from 0 to 100.")
+    return parsed
+
+
+def _percent_or_none(raw: object) -> str | None:
+    text = str(raw or "").strip()
+    if not text.isdigit():
+        return None
+    value = int(text)
+    if value > 100:
+        return None
+    return str(value)
+
+
+def _switch(raw: object) -> str:
+    text = str(raw or "").strip().lower()
+    if text in {"on", "enable", "enabled"}:
+        return "on"
+    if text in {"off", "disable", "disabled"}:
+        return "off"
+    raise IdentityError("invalid_action", "Choose on or off.")
 
 
 def require_trusted_channel(channel: str) -> InputChannel:

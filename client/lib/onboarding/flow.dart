@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../messages/mail_setup.dart';
+import '../messages/oauth.dart';
 import '../schedule/briefing_choice.dart';
 import '../session/model_panel.dart';
 import '../session/token_store.dart';
@@ -954,6 +956,8 @@ class _Permissions extends StatelessWidget {
           title: Text('Microphone'),
           subtitle: Text('Later. Voice setup is a future update, so this stays off.'),
         ),
+        const SizedBox(height: 12),
+        MailClientForm(secrets: SecureMailSecrets()),
         const SizedBox(height: 12),
         BriefingChoice(
           asked: snapshot.briefingAsked,

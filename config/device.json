@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "description": "Device controls the phone can ask a laptop to run, and the controls the phone can run on itself. Shut down and restart stay off until Settings turns them on. Lock, close, shut down, and restart wait for confirmation on the laptop. The relay stores the command, not a token.",
+  "power_default": false,
+  "confirm": ["close_app", "lock_screen", "shutdown", "restart"],
+  "android_settings_panels": ["wifi", "bluetooth"]
+}

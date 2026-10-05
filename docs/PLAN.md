@@ -137,16 +137,15 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 | 9 | Push-to-talk speech, spoken replies, an opt-in foreground wake phrase, and voice completion of the full onboarding dialogue | Done |
 | 10 | Reminders, alarms, and calendar as chat tools and a Reminders screen: account sync, local notifications, Android alarms, an explicit calendar permission, natural-language times, a morning briefing, and an opt-in Android background listener | Done |
 | 11 | Messages and email: review the exact recipient and text before anything is sent, Android SMS with a compose fallback, inbox summary, and a laptop confirmation before emailing a found file | Done |
-| 12 | Device control: launch apps, volume, and the settings the operating system actually allows | Not started |
+| 12 | Device control: apps, volume, media, lock, screenshot, settings, and radio toggles where the OS allows them, on the phone and from the phone to a laptop | Done |
 | 13 | File search and a larger laptop command set on the relay | Not started |
 
-A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. Phases 12 and 13 are the remaining skill plan. They are not built in this phase.
+A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. Phase 13 is the remaining skill plan. It is not built in this phase.
 
 ### Remaining skill phases
 
 These sit on the chat brain, the profile, and the relay. None of them start until the owner asks.
 
-- **Phase 12 — Device control.** Open an app (already a relay command), volume, and Wi-Fi or settings panels where the operating system allows a toggle. Where it does not, the honest path is to open the system settings page.
 - **Phase 13 — File search and a larger laptop command set.** Search by name expands past the starter `find_file` phrase. New commands are added to `config/commands.json` with the same signature, permission, and confirmation rules. They are not a second protocol.
 
 ## Repo
@@ -158,7 +157,8 @@ config/names/           Pool, blocklist, personality map, locale overlays, struc
 config/onboarding.json  Step lists, prompts, quick-setup defaults
 config/wake.json        Wake-phrase length, common words, and other assistants' wake words
 config/voice.json       Voice labels, speed and pitch bounds, and the preview sentences
-config/commands.json    Starter laptop command registry
+config/commands.json    Laptop command registry, including device controls
+config/device.json      Power default, confirmation list, and Android settings panels
 config/relay.json       Relay file size, retention, and the hosted and self-hosted addresses
 config/billing.json     Plans, included phone and laptop slots, and the billing stub
 config/household.json   Child age, personalities, and parental controls

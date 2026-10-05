@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.config_loader import load_json, repo_root
 from app.errors import IdentityError
 from app.models import AssistantProfile, Device, DeviceFile, Permission, RelayCommand, RelayNonce
+from app.services.device_service import device_power_enabled
 from app.services.command_envelope import (
     issued_at_is_fresh,
     parse_direct_command,
@@ -51,6 +52,25 @@ class RelayService:
             "send_file": self._send_file,
             "email_file": self._email_file,
         }
+        for name in (
+            "close_app",
+            "switch_app",
+            "set_volume",
+            "mute",
+            "unmute",
+            "set_brightness",
+            "media_play",
+            "media_pause",
+            "media_next",
+            "lock_screen",
+            "screenshot",
+            "open_settings",
+            "set_wifi",
+            "set_bluetooth",
+            "shutdown",
+            "restart",
+        ):
+            self.registry[name] = self._device_action
 
     def submit(
         self,
@@ -97,6 +117,8 @@ class RelayService:
             raise IdentityError("invariant", "That laptop is not on this account.")
         self._require_live(target, role="laptop")
         profile = self.identity.get_profile(session, user_id=user_id)
+        if name in {"shutdown", "restart"} and not device_power_enabled(profile):
+            raise IdentityError("invalid_action", "Shut down and restart stay off until you turn them on in Settings.")
         self._permission(session, user_id, profile, spec)
         from app.services.household_service import HouseholdService, child_command_message
 
@@ -374,6 +396,14 @@ class RelayService:
         )
         return {"result": f"Emailed {name} to {recipient}.", "file_id": row.id}
 
+    def _device_action(self, session, command: RelayCommand, now: datetime) -> dict:
+        del now
+        if command.name in {"shutdown", "restart"}:
+            profile = self.identity.get_profile(session, user_id=command.user_id)
+            if not device_power_enabled(profile):
+                raise IdentityError("invalid_action", "Shut down and restart stay off until you turn them on in Settings.")
+        return {"result": _device_result(command.name, command.args or {})}
+
     def _permission(self, session, user_id: str, profile: AssistantProfile, spec: dict) -> None:
         row = (
             session.query(Permission)
@@ -450,6 +480,60 @@ async def write_upload(stream: AsyncIterator[bytes], *, directory: Path, limit: 
         path.unlink(missing_ok=True)
         raise
     return path, total
+
+
+def _device_result(name: str, args: dict) -> str:
+    if name == "close_app":
+        label = str(args.get("name") or "").strip()
+        if not _APP_NAME.fullmatch(label):
+            raise IdentityError("invalid_action", "Name the app. No paths or shell.")
+        return f"Close {label} on the laptop."
+    if name == "switch_app":
+        label = str(args.get("name") or "").strip()
+        if not _APP_NAME.fullmatch(label):
+            raise IdentityError("invalid_action", "Name the app. No paths or shell.")
+        return f"Switch to {label} on the laptop."
+    if name == "set_volume":
+        return f"Set the laptop volume to {_percent(args.get('level'))}."
+    if name == "set_brightness":
+        return f"Set the laptop brightness to {_percent(args.get('level'))}."
+    if name == "mute":
+        return "Mute the laptop."
+    if name == "unmute":
+        return "Unmute the laptop."
+    if name == "media_play":
+        return "Play on the laptop."
+    if name == "media_pause":
+        return "Pause on the laptop."
+    if name == "media_next":
+        return "Next track on the laptop."
+    if name == "lock_screen":
+        return "Lock the laptop."
+    if name == "screenshot":
+        return "Take a screenshot on the laptop."
+    if name == "open_settings":
+        page = str(args.get("page") or "").strip().lower()
+        if page not in {"wifi", "bluetooth", "display", "sound", "general"}:
+            raise IdentityError("invalid_action", "Choose wifi, bluetooth, display, sound, or general settings.")
+        return f"Open {page} settings on the laptop."
+    if name in {"set_wifi", "set_bluetooth"}:
+        state = str(args.get("state") or "").strip().lower()
+        if state not in {"on", "off"}:
+            raise IdentityError("invalid_action", "Choose on or off.")
+        label = "Wi-Fi" if name == "set_wifi" else "Bluetooth"
+        return f"Turn {label} {state} on the laptop."
+    if name == "shutdown":
+        return "Shut down the laptop."
+    if name == "restart":
+        return "Restart the laptop."
+    raise IdentityError("invalid_action", "That laptop command is not one I can run.")
+
+
+def _percent(raw: object) -> str:
+    text = str(raw or "").strip()
+    if not text.isdigit() or int(text) > 100:
+        raise IdentityError("invalid_action", "Use a level from 0 to 100.")
+    return str(int(text))
 
 
 def _file_name(raw: str) -> str:

@@ -1,4 +1,5 @@
 import '../api/jerry_api.dart';
+import '../device/control.dart';
 import '../schedule/engines.dart';
 import 'device_llm.dart';
 import 'token_store.dart';
@@ -14,6 +15,7 @@ class ChatCoordinator {
     this.notifier,
     this.alarms,
     this.calendar,
+    this.phone,
     this.timezone,
   }) : deviceLlm = deviceLlm ?? HttpDeviceLlm();
 
@@ -22,6 +24,7 @@ class ChatCoordinator {
   final LocalNotifier? notifier;
   final AlarmScheduler? alarms;
   final DeviceCalendar? calendar;
+  final PhoneControls? phone;
   final String? timezone;
   final List<Map<String, dynamic>> pendingDrafts = [];
 
@@ -31,8 +34,9 @@ class ChatCoordinator {
       ..addAll(tools.where((item) => item['status'] == 'needs_confirmation'));
   }
 
-  Future<void> _apply(List<Map<String, dynamic>> tools) {
-    return applyScheduleTools(tools, notifier: notifier, alarms: alarms, calendar: calendar);
+  Future<void> _apply(List<Map<String, dynamic>> tools) async {
+    await applyScheduleTools(tools, notifier: notifier, alarms: alarms, calendar: calendar);
+    await applyPhoneTools(tools, phone);
   }
 
   Future<String> send(

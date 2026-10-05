@@ -5,6 +5,8 @@ import 'onboarding/controller.dart';
 import 'onboarding/flow.dart';
 import 'onboarding/summary_card.dart';
 import 'product.dart';
+import 'messages/mail_setup.dart';
+import 'messages/oauth.dart';
 import 'schedule/briefing_choice.dart';
 import 'schedule/engines.dart';
 import 'schedule/local_notifications.dart';
@@ -521,6 +523,8 @@ class SettingsPage extends StatelessWidget {
           onChanged: onAlwaysListening ?? (_) {},
         ),
         const SizedBox(height: 12),
+        MailClientForm(secrets: SecureMailSecrets()),
+        const SizedBox(height: 16),
         BriefingChoice(
           asked: setup.briefingAsked,
           spoken: setup.briefingSpoken,

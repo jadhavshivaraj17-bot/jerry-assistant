@@ -11,6 +11,22 @@
     "open_url": false,
     "send_file": false,
     "email_file": false,
-    "find_file": true
+    "find_file": true,
+    "close_app": false,
+    "switch_app": false,
+    "set_volume": false,
+    "mute": false,
+    "unmute": false,
+    "set_brightness": false,
+    "media_play": false,
+    "media_pause": false,
+    "media_next": false,
+    "lock_screen": false,
+    "screenshot": false,
+    "open_settings": false,
+    "set_wifi": false,
+    "set_bluetooth": false,
+    "shutdown": false,
+    "restart": false
   }
 }

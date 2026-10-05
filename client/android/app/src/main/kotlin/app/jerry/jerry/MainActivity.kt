@@ -1,14 +1,19 @@
 package app.jerry.jerry
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.telephony.SmsManager
+import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -69,6 +74,11 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(enabled)
                 }
+                "openSettings" -> {
+                    openSettings(call.argument<String>("page") ?: "general")
+                    result.success(true)
+                }
+                "deviceControl" -> deviceControl(call, result)
                 "addCalendar" -> {
                     val title = call.argument<String>("title") ?: ""
                     val start = (call.argument<Number>("startMillis") ?: 0).toLong()
@@ -122,6 +132,99 @@ class MainActivity : FlutterActivity() {
             startActivity(intent)
         } catch (_: Exception) {
             // The review already happened. The system SMS app is the fallback when it exists.
+        }
+    }
+
+    private fun openSettings(page: String) {
+        val action = when (page) {
+            "wifi" -> Settings.ACTION_WIFI_SETTINGS
+            "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+            "sound" -> Settings.ACTION_SOUND_SETTINGS
+            "display" -> Settings.ACTION_DISPLAY_SETTINGS
+            else -> Settings.ACTION_SETTINGS
+        }
+        startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun deviceControl(call: MethodChannel.MethodCall, result: MethodChannel.Result) {
+        val name = call.argument<String>("name") ?: ""
+        val state = call.argument<String>("state") ?: "on"
+        when (name) {
+            "open_app" -> {
+                val app = call.argument<String>("app") ?: ""
+                if (launchApp(app)) result.success(true) else result.error("app", "No app named $app is installed.", null)
+            }
+            "set_volume" -> {
+                val level = call.argument<String>("level")?.toIntOrNull()?.coerceIn(0, 100) ?: 50
+                val audio = getSystemService(AudioManager::class.java)
+                val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, level * max / 100, 0)
+                result.success(true)
+            }
+            "flashlight" -> {
+                if (!setTorch(state == "on")) {
+                    result.error("flashlight", "This phone has no flashlight JERRY can use.", null)
+                } else {
+                    result.success(true)
+                }
+            }
+            "dnd" -> {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                    result.error("dnd", "Do Not Disturb needs Android 6 or newer.", null)
+                    return
+                }
+                val manager = getSystemService(NotificationManager::class.java)
+                if (!manager.isNotificationPolicyAccessGranted) {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    result.success(mapOf("mode" to "settings"))
+                    return
+                }
+                manager.setInterruptionFilter(
+                    if (state == "on") NotificationManager.INTERRUPTION_FILTER_NONE else NotificationManager.INTERRUPTION_FILTER_ALL,
+                )
+                result.success(true)
+            }
+            "media_play", "media_pause", "media_next" -> {
+                val key = if (name == "media_next") KeyEvent.KEYCODE_MEDIA_NEXT else KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                val audio = getSystemService(AudioManager::class.java)
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+                result.success(true)
+            }
+            "open_settings" -> {
+                openSettings(call.argument<String>("page") ?: "general")
+                result.success(true)
+            }
+            else -> result.error("device", "That phone control is not available.", null)
+        }
+    }
+
+    private fun launchApp(label: String): Boolean {
+        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val matches = packageManager.queryIntentActivities(query, 0)
+        val named = matches.firstOrNull {
+            it.loadLabel(packageManager).toString().equals(label, ignoreCase = true)
+        } ?: matches.firstOrNull { it.activityInfo.packageName.equals(label, ignoreCase = true) }
+        val launch = named?.activityInfo?.packageName?.let { packageManager.getLaunchIntentForPackage(it) }
+            ?: packageManager.getLaunchIntentForPackage(label)
+        if (launch == null) {
+            return false
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(launch)
+        return true
+    }
+
+    private fun setTorch(on: Boolean): Boolean {
+        val camera = getSystemService(CameraManager::class.java) ?: return false
+        val id = camera.cameraIdList.firstOrNull { candidate ->
+            camera.getCameraCharacteristics(candidate).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return false
+        return try {
+            camera.setTorchMode(id, on)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

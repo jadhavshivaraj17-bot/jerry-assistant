@@ -1,6 +1,6 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 5, 6, 9 through 12, 14, 17, 18, and 22 through 36, and 39 through 42 are decided for now. Item 8 is decided for retention periods and still open for which region the disks sit in.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 5, 6, 9 through 12, 14, 17, 18, and 22 through 36, and 39 through 43 are decided for now. Item 8 is decided for retention periods and still open for which region the disks sit in.
 
 1. **Who runs the relay?** Decided: the installer and the first screen always ask. The person chooses the JERRY cloud or a relay on their own machine. The app does not assume either one. Your own account uses the relay on your laptop. The hosted option stays available for everyone else. The hosted address in `config/relay.json` is `https://relay.jerry.app`. The same Docker image is what a hosted deploy and a laptop deploy run.
 
@@ -12,7 +12,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 5. **Wake word engine.** Decided: an on-device engine behind an interface, off until the person opts in. While the app is in front it listens on every platform that has a recognizer. The built-in engine uses the platform speech recognizer with on-device recognition where the system allows it. It is not a licensed keyword model. Android can also keep listening after the app leaves the screen, only if the person turns on Always listening. That mode is a foreground service with a notification that does not go away, and the explanation covers battery and the open microphone. It is off by default, and it stays off if the wake phrase itself is off. Windows, macOS, Linux, iOS, and web listen only while the app is open. A licensed spotter can replace the engine later without changing chat or setup.
 
-6. **Which laptop commands need a second confirmation on the laptop?** Decided for the starter set: opening an app, opening a URL, and sending a file stop and ask on the laptop. Finding a file by name and reporting it does not. A later messaging command still confirms.
+6. **Which laptop commands need a second confirmation on the laptop?** Decided: opening an app, opening a URL, sending a file, emailing a file, closing an app, and locking the screen stop and ask on the laptop. Shut down and restart also ask, and they stay off until Settings turns them on. Finding a file, switching apps, volume, mute, brightness, media, a screenshot, settings pages, and Wi-Fi or Bluetooth do not ask again.
 
 7. **Model hosting.** Bring-your-own OpenAI-compatible key only, or a JERRY-hosted model as well? The key will live in the device keystore either way. Nothing is hard-coded.
 
@@ -22,7 +22,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 10. **Tenant naming policy.** Decided: the owner can set unrestricted, an extra blocklist, an allow list, or one required name. The safety filter still runs, so a workspace cannot require a blocked name. Tone and the other personalization fields stay personal inside any bounds the owner sets. With no policy row, names stay unrestricted apart from the safety filter.
 
-11. **Child profiles.** Decided for now: under 13 is a child. Calm, Friendly, Minimal, and Professional are allowed. Humorous, Highly proactive, and Energetic are not, even if a parent asks. A child cannot rename, change the wake phrase, open an app, open a URL, send a file, or email a file unless a parent turns that control on. The safety filter still applies.
+11. **Child profiles.** Decided for now: under 13 is a child. Calm, Friendly, Minimal, and Professional are allowed. Humorous, Highly proactive, and Energetic are not, even if a parent asks. A child cannot rename, change the wake phrase, open or close an app, open a URL, send or email a file, or use the laptop device controls unless a parent turns that control on. Finding a file by name stays allowed. The safety filter still applies.
 
 12. **Seed-pool names that are trademark-adjacent.** Decided: Jarvis, Friday, and Alex stay in the seed pool because you listed them there. Alexa, Siri, Cortana, Bixby, Google, ChatGPT, Claude, Gemini, and Copilot stay blocked.
 
@@ -86,4 +86,4 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 42. **When is the morning briefing spoken?** Decided: it stays off until the person chooses. Setup and Settings ask, and neither “don’t speak it” nor a time is selected for them. A chosen time schedules the briefing on that device. Chat can still ask for it at any time.
 
-43. **Mailbox secrets.** Gmail and Outlook return an authorize URL only when `JERRY_GMAIL_CLIENT_ID` or `JERRY_OUTLOOK_CLIENT_ID` is set. This build does not exchange the OAuth code or open IMAP. The token or IMAP password stays on the device. Which client ids, and whether the device or the relay should complete the token exchange, is still open.
+43. **Mailbox secrets.** Decided: the device finishes the OAuth exchange. Gmail and Outlook are public clients with PKCE. Setup and Settings ask for the client id, and the field starts empty. Access and refresh tokens stay in the device keystore. The relay stores the mailbox address and a `device` status. It never stores a token, a client secret, or an authorize URL. IMAP metadata can still be marked connected. Reading the inbox happens on the device, and the copy sent to JERRY is untrusted text with no token.

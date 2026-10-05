@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'package:flutter/foundation.dart';
+
 import '../api/jerry_api.dart';
+import '../device/control.dart';
+import '../device/phrases.dart';
+import '../device/runner.dart';
 import '../schedule/engines.dart';
 import '../schedule/prompts.dart';
 import '../messages/engines.dart';
@@ -34,6 +39,8 @@ class AccountHome extends StatefulWidget {
     this.wakePhrase,
     this.speed = 1,
     this.pitch = 1,
+    this.device,
+    this.phone,
   });
 
   final JerryApi api;
@@ -54,6 +61,8 @@ class AccountHome extends StatefulWidget {
   final String? wakePhrase;
   final double speed;
   final double pitch;
+  final DeviceControl? device;
+  final PhoneControls? phone;
 
   @override
   State<AccountHome> createState() => _AccountHomeState();
@@ -76,12 +85,16 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   String? _status;
   String? _error;
   List<Map<String, dynamic>> _waiting = const [];
+  var _power = false;
+  late final DeviceControl _local = widget.device ??
+      DesktopDeviceControl(platform: defaultTargetPlatform.name, runner: systemCommandRunner());
 
   @override
   void initState() {
     super.initState();
     _loadDevices();
     _loadRelay();
+    _loadPower();
     WidgetsBinding.instance.addObserver(this);
     _armWake();
   }
@@ -138,6 +151,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       speed: widget.speed,
       pitch: widget.pitch,
       wakePhrase: widget.wakePhrase,
+      phone: widget.phone ?? phoneControlsForPlatform(),
       targetDeviceId: _laptopValue(),
       initialText: initialText,
       notifier: widget.notifier,
@@ -241,7 +255,10 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                   for (final command in _waiting)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: _LaptopReview(command: command, onConfirm: () => _confirmLaptop(command)),
+                      child: _LaptopReview(
+                        command: command,
+                        onConfirm: () => command['status'] == 'queued' ? _runQueued(command) : _confirmLaptop(command),
+                      ),
                     ),
                 ],
                 const SizedBox(height: 8),
@@ -250,6 +267,32 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                   wakeEnabled: widget.wakeEnabled,
                   supported: widget.backgroundWake?.supported ?? false,
                   onChanged: widget.onAlwaysListening ?? (_) {},
+                ),
+                const SizedBox(height: 16),
+                Text('Laptop power', style: text.titleMedium),
+                SwitchListTile(
+                  key: const Key('device-power'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Allow shut down and restart'),
+                  subtitle: const Text(
+                    'Off until you turn this on. Locking the screen, closing an app, and these power actions still ask on the laptop before they run.',
+                  ),
+                  value: _power,
+                  onChanged: (value) async {
+                    try {
+                      final enabled = await widget.api.setDevicePower(widget.session, enabled: value);
+                      if (!mounted) {
+                        return;
+                      }
+                      setState(() {
+                        _power = enabled;
+                        _local.powerEnabled = enabled;
+                        _error = null;
+                      });
+                    } on ApiException catch (error) {
+                      setState(() => _error = error.message);
+                    }
+                  },
                 ),
                 const SizedBox(height: 16),
                 Text('Devices', style: text.titleMedium),
@@ -463,7 +506,10 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
         return;
       }
       setState(() {
-        _waiting = [for (final row in rows) if (row['status'] == 'awaiting_confirmation') row];
+        _waiting = [
+          for (final row in rows)
+            if (row['status'] == 'awaiting_confirmation' || row['status'] == 'queued') row,
+        ];
       });
     } on ApiException {
       // A phone has no laptop inbox.
@@ -472,30 +518,34 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
 
   Future<void> _confirmLaptop(Map<String, dynamic> command) async {
     final id = command['command_id']?.toString() ?? '';
+    final name = command['name']?.toString() ?? '';
     final args = command['args'];
     final to = args is Map ? args['to']?.toString() ?? '' : '';
-    final body = command['result']?.toString() ?? command['name']?.toString() ?? '';
-    final recipient = to.isEmpty ? (command['name']?.toString() ?? 'this command') : to;
+    final body = command['result']?.toString() ?? name;
+    final sending = name == 'email_file' || name == 'send_file';
     final allowed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Send this from the laptop?'),
+        title: Text(sending ? 'Send this from the laptop?' : 'Run this on the laptop?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('To $recipient'),
+            Text(to.isEmpty ? name : 'To $to'),
             const SizedBox(height: 8),
             Text(body),
           ],
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Send')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(sending ? 'Send' : 'Run it')),
         ],
       ),
     );
     if (allowed != true || !mounted) {
+      return;
+    }
+    if (!await _applyLocal(command)) {
       return;
     }
     try {
@@ -505,6 +555,54 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       await _loadRelay();
     } on ApiException catch (error) {
       setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _runQueued(Map<String, dynamic> command) async {
+    final id = command['command_id']?.toString() ?? '';
+    if (!await _applyLocal(command)) {
+      return;
+    }
+    try {
+      final done = await widget.api.executeRelay(widget.session, id);
+      setState(() => _status = done['result']?.toString() ?? 'The laptop ran that.');
+      await _loadRelay();
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<bool> _applyLocal(Map<String, dynamic> command) async {
+    final name = command['name']?.toString() ?? '';
+    if (!localDeviceCommands.contains(name)) {
+      return true;
+    }
+    final args = <String, String>{};
+    final raw = command['args'];
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        args['${entry.key}'] = '${entry.value}';
+      }
+    }
+    final outcome = await _local.perform(name, args);
+    if (!outcome.ok && mounted) {
+      setState(() => _error = outcome.message);
+    }
+    return outcome.ok;
+  }
+
+  Future<void> _loadPower() async {
+    try {
+      final enabled = await widget.api.devicePower(widget.session);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _power = enabled;
+        _local.powerEnabled = enabled;
+      });
+    } on ApiException {
+      // Power stays off when the account cannot be read.
     }
   }
 
@@ -696,35 +794,11 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   }
 
   (String, Map<String, String>)? _parse(String text) {
-    final openApp = RegExp(r'^open ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,40}) on my laptop\.?$', caseSensitive: false);
-    final openUrl = RegExp(r'^open (https?://\S+) on my laptop\.?$', caseSensitive: false);
-    final find = RegExp(r'^find (?:the file )?([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) on my laptop\.?$', caseSensitive: false);
-    final send = RegExp(r'^send ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) to my phone\.?$', caseSensitive: false);
-    final email = RegExp(
-      r'^email ([a-zA-Z0-9][a-zA-Z0-9 ._-]{0,80}) to ([^@\s]+@[^@\s]+\.[^@\s]+) on my laptop\.?$',
-      caseSensitive: false,
-    );
-    final app = openApp.firstMatch(text);
-    if (app != null) {
-      return ('open_app', {'name': app.group(1)!.trim()});
+    final parsed = parseDirectCommand(text);
+    if (parsed == null) {
+      return null;
     }
-    final url = openUrl.firstMatch(text);
-    if (url != null) {
-      return ('open_url', {'url': url.group(1)!.trim()});
-    }
-    final found = find.firstMatch(text);
-    if (found != null) {
-      return ('find_file', {'name': found.group(1)!.trim()});
-    }
-    final sent = send.firstMatch(text);
-    if (sent != null) {
-      return ('send_file', {'name': sent.group(1)!.trim()});
-    }
-    final mailed = email.firstMatch(text);
-    if (mailed != null) {
-      return ('email_file', {'name': mailed.group(1)!.trim(), 'to': mailed.group(2)!.trim()});
-    }
-    return null;
+    return (parsed.name, parsed.args);
   }
 }
 
@@ -740,6 +814,9 @@ class _LaptopReview extends StatelessWidget {
     final to = args is Map ? args['to']?.toString() ?? '' : '';
     final name = args is Map ? args['name']?.toString() ?? '' : '';
     final body = command['result']?.toString() ?? '';
+    final queued = command['status'] == 'queued';
+    final sending = command['name'] == 'email_file' || command['name'] == 'send_file';
+    final label = queued ? 'Run' : (sending ? 'Review and send' : 'Review and confirm');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -747,7 +824,7 @@ class _LaptopReview extends StatelessWidget {
         if (name.isNotEmpty) Text(name),
         if (body.isNotEmpty) Text(body),
         const SizedBox(height: 8),
-        FilledButton(onPressed: onConfirm, child: const Text('Review and send')),
+        FilledButton(key: Key('laptop-run-${command['command_id']}'), onPressed: onConfirm, child: Text(label)),
       ],
     );
   }
