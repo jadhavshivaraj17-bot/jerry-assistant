@@ -230,7 +230,10 @@ class IdentityService:
         now: datetime,
         device_id: str | None = None,
         claimed_assistant_id: str | None = None,
+        name_source: str | None = None,
     ) -> MutationResult:
+        if name_source is not None and name_source not in {item.value for item in NameSource}:
+            raise IdentityError("invalid_name", "name_source is not recognized.")
         self._require_device_owner(session, user_id, device_id)
         profile = self._require_profile(session, user_id)
         self._reject_claimed_id(profile, claimed_assistant_id)
@@ -286,7 +289,7 @@ class IdentityService:
             profile=profile,
             new_name=normalized,
             kind="apply",
-            source=_source_for(channel),
+            source=name_source or _source_for(channel),
             channel=channel,
             actor=actor,
             device_id=device_id,

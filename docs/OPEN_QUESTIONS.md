@@ -1,6 +1,6 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what Phases 1 and 2 use until you say otherwise.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 12, 18, 22, and 23 are decided for now.
 
 1. **Who runs the relay?** The plan is one service the user can self-host or that we host, with device tokens and an audit row for every laptop command. Do you want a JERRY-operated cloud only, self-host only, or both?
 
@@ -24,7 +24,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what Phases 1
 
 11. **Child profiles.** What age cutoff, and which personalities are not allowed? A persona must not override the safety policy.
 
-12. **Seed-pool names that are trademark-adjacent.** Jarvis, Friday, and Alex are in the seed pool from the spec. Alexa, Siri, Cortana, Bixby, Google, ChatGPT, Claude, Gemini, and Copilot are on the blocklist for Phase 2. Should Jarvis, Friday, or Alex move to the blocklist?
+12. **Seed-pool names that are trademark-adjacent.** Decided: Jarvis, Friday, and Alex stay in the seed pool because you listed them there. Alexa, Siri, Cortana, Bixby, Google, ChatGPT, Claude, Gemini, and Copilot stay blocked.
 
 13. **Is `assistant_id` public?** It is an identifier, not a secret and not a password. Confirm it may appear in the client UI and in support logs.
 
@@ -36,7 +36,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what Phases 1
 
 17. **Custom wake phrase vs `Hey <Name>`.** Phase 1 always regenerates `Hey <Name>` unless `wake_phrase_custom` is already set. There is no UI to set that flag yet. Should a custom phrase survive a rename forever, or be cleared when the name changes?
 
-18. **Names outside the seed pool.** Phase 2 accepts any typed name that passes the structural rules and the safety filter, including names that are not in the seed pool. Say if the pool should be a closed list instead.
+18. **Names outside the seed pool.** Decided: the list stays open. Any typed assistant name that passes the structural rules and the safety filter is allowed.
 
 19. **Offline first run.** `assistant_id` is server-generated, so the first profile needs the service. If the phone is offline, do we block setup, or queue it and refuse renames until the id exists?
 
@@ -44,6 +44,14 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what Phases 1
 
 21. **Locale overlay review.** `config/names/locales.json` adds a few Arabic, Hindi, Tamil, and Kannada suggestions with a weight bonus. A native speaker should review that list before a public launch. Should any of those names be removed or replaced?
 
-22. **Do rejected names spend a daily rename?** Phase 2 does not count a blocked or structurally invalid attempt toward the 10 applies per UTC day. Confirm that a person can try “Alexa” and still have the full allowance left.
+22. **Do rejected names spend a daily rename?** Decided: a blocked or structurally invalid attempt does not count toward the 10 applies per UTC day.
 
-23. **When does “choose another” stick?** Suggest returns the next name and leaves the stored name unchanged. The profile changes only on apply, including the existing utterance path. Confirm that onboarding should keep those as two steps.
+23. **When does “choose another” stick?** Decided: suggesting another name and applying a name stay two steps. The stored name changes only on accept.
+
+24. **The person’s own name.** Setup uses the same 2–20 character structural rules and does not run the assistant blocklist, so a person named Siri can use that as what the assistant calls them. Should a person’s name allow more than 20 characters?
+
+25. **Quick setup and an empty “what I’ll call you”.** Quick setup leaves that blank, writes a suggested assistant name, and stops on the summary card. Say if quick setup should ask for the person’s name anyway.
+
+26. **Where permission choices live.** Setup stores them on the profile, not in the security `permissions` table. When should those choices become real grants?
+
+27. **The setup screens and the API.** The Flutter flow follows the same steps on the device. It does not call `/v1/onboarding` yet, because the shell has no sign-in. The service is what resumes a session across devices. Should the next client slice be a token field, or wait for the real sign-in from question 2?

@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app.api.identity import router as identity_router
+from app.api.onboarding import router as onboarding_router
 from app.db import make_engine, upgrade_database
 from app.errors import IdentityError
 from app.settings import Settings
@@ -23,6 +24,10 @@ _ERROR_STATUS = {
     "invalid_name": 422,
     "blocked_name": 422,
     "no_name_available": 409,
+    "onboarding_missing": 404,
+    "invalid_personality": 422,
+    "invalid_action": 400,
+    "onboarding_complete": 409,
 }
 
 
@@ -59,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "service": "jerry"}
 
     app.include_router(identity_router)
+    app.include_router(onboarding_router)
     return app
 
 

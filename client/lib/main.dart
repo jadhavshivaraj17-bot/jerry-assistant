@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'onboarding/controller.dart';
+import 'onboarding/flow.dart';
+import 'onboarding/summary_card.dart';
 import 'product.dart';
 import 'theme.dart';
 
@@ -15,7 +18,9 @@ class JerryApp extends StatefulWidget {
 }
 
 class _JerryAppState extends State<JerryApp> {
+  final DemoOnboarding _onboarding = DemoOnboarding();
   ThemeMode _themeMode = ThemeMode.system;
+  bool _atHome = false;
 
   @override
   Widget build(BuildContext context) {
@@ -25,10 +30,16 @@ class _JerryAppState extends State<JerryApp> {
       theme: jerryTheme(Brightness.light),
       darkTheme: jerryTheme(Brightness.dark),
       themeMode: _themeMode,
-      home: HomeShell(
-        themeMode: _themeMode,
-        onThemeMode: (mode) => setState(() => _themeMode = mode),
-      ),
+      home: _atHome
+          ? HomeShell(
+              themeMode: _themeMode,
+              onThemeMode: (mode) => setState(() => _themeMode = mode),
+              setup: _onboarding.snapshot,
+            )
+          : OnboardingFlow(
+              controller: _onboarding,
+              onHome: () => setState(() => _atHome = true),
+            ),
     );
   }
 }
@@ -38,10 +49,12 @@ class HomeShell extends StatefulWidget {
     super.key,
     required this.themeMode,
     required this.onThemeMode,
+    required this.setup,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeMode;
+  final OnboardingSnapshot setup;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -55,10 +68,11 @@ class _HomeShellState extends State<HomeShell> {
     return Scaffold(
       appBar: AppBar(title: const Text(productName)),
       body: _index == 0
-          ? const HomePage()
+          ? HomePage(setup: widget.setup)
           : SettingsPage(
               themeMode: widget.themeMode,
               onThemeMode: widget.onThemeMode,
+              setup: widget.setup,
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -81,35 +95,30 @@ class _HomeShellState extends State<HomeShell> {
 }
 
 class HomePage extends StatelessWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, required this.setup});
+
+  final OnboardingSnapshot setup;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final name = setup.assistantName ?? 'your assistant';
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
         Text('Personal assistant', style: text.headlineMedium),
         const SizedBox(height: 8),
         Text(
-          'One account, your laptop and your phone. The assistant’s name is chosen with you — it is not preset.',
+          "One account, your laptop and your phone. $name is the name you chose — it is not preset.",
           style: text.bodyLarge,
         ),
         const SizedBox(height: 20),
-        const _InfoCard(
-          title: 'Name',
-          body:
-              'On first run the assistant will propose a name from your personality and language. You can keep it, ask for another, or type your own. “Your name is …” changes the display name only.',
-        ),
+        SummaryCard(snapshot: setup),
+        const SizedBox(height: 8),
         const _InfoCard(
           title: 'This build',
           body:
-              'Phase 1 is the identity service: a server-issued assistant id, name history, and an append-only audit log. Renaming does not change your account, permissions, subscription, or memories.',
-        ),
-        const _InfoCard(
-          title: 'Not in this build yet',
-          body:
-              'Voice, chat, device skills, reminders, and phone-to-laptop remote control are later phases. Nothing here sends a message or runs a command.',
+              'Setup is text-only. The service remembers the step you reached, including names you turned down. Voice playback, chat, device skills, and phone-to-laptop remote control come later.',
         ),
       ],
     );
@@ -121,14 +130,17 @@ class SettingsPage extends StatelessWidget {
     super.key,
     required this.themeMode,
     required this.onThemeMode,
+    required this.setup,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeMode;
+  final OnboardingSnapshot setup;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final name = setup.assistantName ?? 'the assistant';
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
@@ -151,10 +163,10 @@ class SettingsPage extends StatelessWidget {
           body:
               'You will enter an OpenAI-compatible base URL, model, and API key here. The key will be stored in the device keystore. No key is included with the app.',
         ),
-        const _InfoCard(
+        _InfoCard(
           title: 'Identity',
           body:
-              'Display name, wake phrase, and personality are edited after onboarding. This shell does not assign them.',
+              '$name is the display name from setup. Wake phrase checks and a spoken preview are a later update. This screen does not rename the assistant.',
         ),
         const _InfoCard(
           title: 'Laptop and phone',

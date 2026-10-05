@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phase 1 and Phase 2 are implemented. Phase 3 has not been started.
+Phases 1, 2, and 3 are implemented. Phase 4 has not been started.
 
 ## Architecture
 
@@ -39,9 +39,10 @@ Section 76 splits the work into Naming Engine, Safety Filter, Identity Service, 
 
 - **Identity Service** stores the profile, applies a direct rename from an authenticated channel, regenerates `Hey <Name>` unless a custom wake phrase is already flagged, records name history, and refuses changes that would touch account security.
 - **Audit Service** appends rows. It has no update or delete method. The database triggers reject UPDATE and DELETE on `audit_log` and `name_history`.
-- **Naming Engine** draws weighted suggestions from `config/names/`. Pool names start at weight 1. Personality affinity and a locale overlay add to that. Calm and any personality without an affinity row use the whole pool at equal weight. There is no single default name. A caller passes names already rejected in this session, and the previous suggestion, so the same name is not offered twice in a row. The engine does not store that session itself.
+- **Naming Engine** draws weighted suggestions from `config/names/`. Pool names start at weight 1. Personality affinity and a locale overlay add to that. Calm and any personality without an affinity row use the whole pool at equal weight. There is no single default name. Onboarding stores the names turned down in this session, and the previous suggestion, on the onboarding row.
 - **Safety Filter** runs on suggest, validate, create, and rename. It normalizes to NFC, then rejects length outside 2–20, URLs, emoji, and other symbols. Blocklist matching is exact after compacting to letters and marks, so Alex is distinct from Alexa, and `chat gpt` matches ChatGPT. A blocked or invalid name comes back with a short explanation and up to three alternatives. Accepting a name is a separate apply. Undo and revert restore the stored previous name and do not consult the blocklist again. A rejected attempt does not use a daily rename slot.
-- **Wake Phrase Service** is Phase 4. Phase 1 only derives `Hey <Name>` and leaves `wake_phrase_custom` alone when it is set.
+- **Onboarding** is the Phase 3 state machine in `config/onboarding.json`. The full path is welcome, personality, name proposal, name confirm, what to call the person, voice label, devices, permissions, summary, ready. The commercial path is the same seven steps before ready, without the voice and device screens. Quick setup writes valid defaults and stops on the summary card. Each step is saved, and the next visit resumes there. The voice screen stores a label only.
+- **Wake Phrase Service** is Phase 4. Setup still derives `Hey <Name>` and does not play audio.
 - **Command relay, skills, and the LLM** are later. The Flutter shell does not call a model and does not ship an API key.
 
 ### Data model
@@ -64,21 +65,22 @@ Ten renames per UTC day. Undo and revert do not consume a slot, and they do not 
 
 Changing two or more personalization fields on a sensitive device, or with no device id, requires a fresh sign-in. A single display-name change does not. The personalization update cannot set `assistant_id`, `user_id`, or `display_name`.
 
-Onboarding state machine, planned for Phase 3:
+Onboarding state machine:
 
 ```mermaid
 flowchart LR
-  welcome[Welcome] --> userName[User name]
-  userName --> personality[Personality]
+  welcome[Welcome] --> personality[Personality]
   personality --> proposal[Name proposal]
   proposal --> confirm[Name confirm]
-  confirm --> voice[Voice]
+  confirm --> userName[User name]
+  userName --> voice[Voice label]
   voice --> devices[Devices]
   devices --> permissions[Permissions]
-  permissions --> ready[Ready]
+  permissions --> summary[Summary]
+  summary --> ready[Ready]
 ```
 
-Quick setup and resume-from-step are part of Phase 3, not this build.
+The commercial path skips the voice and device screens. Quick setup fills defaults and opens the summary. The client's setup screens follow the same lines and work with text only.
 
 ## Assumptions
 
@@ -88,7 +90,10 @@ Quick setup and resume-from-step are part of Phase 3, not this build.
 - SQLite is the dev and test database. PostgreSQL is the production target. Triggers exist for both in the first migration.
 - The daily rename cap is 10. The undo window is 10 minutes. A capitalization-only change is treated as the same name and is not written. A blocked or invalid rename does not consume a slot.
 - A typed name may be any string that passes the structural rules and the safety filter. It does not have to be one of the seed names.
-- Suggestion memory is caller-supplied (`rejected`, `previous`). Phase 3 can persist it with the onboarding session.
+- Suggestion memory for a setup session is stored on `onboarding_sessions` (`rejected_names`, `previous_name`). A rejected or invalid name still does not consume a daily rename.
+- Jarvis, Friday, and Alex stay in the seed pool. A typed assistant name may be any string that passes the structural rules and the safety filter.
+- “Choose another” and apply stay two steps. The stored name changes when the person accepts it.
+- The commercial setup is seven steps before ready. Quick setup leaves “what I’ll call you” empty until the person types it, and it does not write the security `permissions` table. Those choices sit on the profile.
 - “Bulk change” means two or more personalization fields. A sensitive device is a flag on the device row. The seeded laptop is sensitive; the phone is not.
 - The public HTTP API is the first-party app’s API. Channel labels are honored by the service, so an email ingest must send `channel=email`. A client cannot supply `assistant_id` (`extra=forbid` on write bodies).
 - iOS is generated by Flutter and is not a CI target yet.
@@ -101,7 +106,7 @@ Quick setup and resume-from-step are part of Phase 3, not this build.
 | --- | --- | --- |
 | 1 | Data model, migrations, Identity Service, Audit Service, immutable `assistant_id`, name history, security invariants (spec tests 2, 3, 5, 10 at the service layer) | Done |
 | 2 | Naming engine and validation: weighted suggestions, no shared default, session rejection memory, never the same suggestion twice in a row, blocklist with an explanation and alternatives (spec tests 1 and 4, and the non-Latin storage part of test 11) | Done |
-| 3 | Onboarding state machine, quick setup, summary card, client flow | Not started |
+| 3 | Onboarding state machine, quick setup, summary card, client flow (spec test 8 and the 76.13 dialogue) | Done |
 | 4 | Wake phrase quality checks, custom wake phrase, voice profile, TTS pronunciation | Not started |
 | 5 | Multi-device sync, offline reconcile, and the authenticated relay so the phone can run a laptop command away from home | Not started |
 | 6 | Household separation, speaker or explicit profile switch, tenant naming policy | Not started |
@@ -115,6 +120,7 @@ After the identity phases, the assistant skills (voice in and out, tool-calling 
 client/                 Flutter app (Windows, macOS, Android, iOS, Linux, web)
 server/                 FastAPI identity service and Alembic migrations
 config/names/           Pool, blocklist, personality map, locale overlays, structural rules
+config/onboarding.json  Step lists, prompts, quick-setup defaults
 config/features.json    Feature flags, all off
 docs/PLAN.md            This plan
 docs/OPEN_QUESTIONS.md  Product-owner decisions

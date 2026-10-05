@@ -2,7 +2,7 @@
 
 JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
 
-Phases 1 and 2 are the identity service: a server-issued assistant id, name history, an append-only audit log, and a config-driven naming engine. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Voice, skills, onboarding, and phone-to-laptop remote control are not in this build.
+Phases 1 through 3 cover identity, the naming engine, and onboarding. The assistant’s display name is chosen during setup. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership. Voice playback, skills, and phone-to-laptop remote control are not in this build.
 
 The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
@@ -13,8 +13,9 @@ The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisio
 | Flutter shell, light and dark | Runs. Home and Settings. No assistant name is hard-coded. |
 | Identity API | Create a profile, suggest a name, validate a typed name, apply a name, accept a direct rename utterance, undo, revert, list name history. |
 | Security invariants | Spec section 6 tests 2, 3, 5, and 10 pass at the service layer, plus schema guards. |
-| Naming engine and blocklist | Weighted suggestions, structural checks, and the safety filter. Alexa, Siri, and the other configured blocklist names are rejected on create, validate, apply, and utterance, with alternatives. Onboarding is still Phase 3. |
-| Wake phrase | Set to `Hey <Name>` on rename. Syllable and collision checks are Phase 4. |
+| Naming engine and blocklist | Weighted suggestions, structural checks, and the safety filter. Alexa, Siri, and the other configured blocklist names are rejected on create, validate, apply, utterance, and setup, with alternatives. |
+| Onboarding | Server state machine with resume, quick setup, a 7-step shorter path, and a summary card. The Flutter setup screens are text-only and follow the same lines. |
+| Wake phrase | Set to `Hey <Name>` on rename. The setup voice step stores a label. Playback, syllable checks, and collision checks are Phase 4. |
 | LLM, voice, device skills, relay | Not started. No API key is stored in the repo. |
 
 ## Requirements
@@ -67,6 +68,10 @@ curl -s -H "Authorization: Bearer <token>" \
 ```
 
 Applying a blocked name (`POST /v1/identity/name/apply` or a direct utterance) returns HTTP 422 and leaves the stored name as it was. A successful apply or undo responds with `Done. From now on, I'm <Name>.` when a name is stored.
+
+Start setup with `POST /v1/onboarding/start` and `{"variant":"full"}` or `"commercial"`. `GET /v1/onboarding` returns the saved step. `POST /v1/onboarding/quick` fills valid defaults and returns the summary card. `POST /v1/onboarding/utterance` with `{"text":"Nova it is."}` accepts that name and asks what to call the person. A later `{"text":"Alex"}` answers with `Nice to meet you, Alex. I'm Nova. Let's get things done.`
+
+The app opens on those setup screens. Quick setup, the shorter 7-step path, and the step-by-step path all end on a summary card. The screens do not call the API until sign-in exists.
 
 A client-supplied `assistant_id` is rejected. A rename phrase sent as `channel` `email`, `web`, `document`, `tool_output`, or `other_user_message` does not change the name.
 

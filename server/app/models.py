@@ -154,6 +154,31 @@ class Memory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class OnboardingSession(Base):
+    """In-progress setup. One row per user. Updated as each step is saved."""
+
+    __tablename__ = "onboarding_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), unique=True)
+    variant: Mapped[str] = mapped_column(String(16))
+    step: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16))
+    locale: Mapped[str] = mapped_column(String(16))
+    personality: Mapped[Any] = mapped_column(JSON)
+    proposed_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    rejected_names: Mapped[Any] = mapped_column(JSON)
+    previous_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    assistant_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    name_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    user_display_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    voice_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    device_ids: Mapped[Any] = mapped_column(JSON)
+    permissions: Mapped[Any] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class AuditLog(Base):
     """Append-only. No foreign keys, so a later retention policy can outlive a profile."""
 

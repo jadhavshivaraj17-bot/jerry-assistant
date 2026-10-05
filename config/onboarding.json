@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "description": "Onboarding steps and the lines the assistant says. Voice playback is Phase 4.",
+  "variants": {
+    "full": [
+      "welcome",
+      "personality",
+      "ai_name_proposal",
+      "name_confirm",
+      "user_name",
+      "voice",
+      "devices",
+      "permissions",
+      "summary",
+      "ready"
+    ],
+    "commercial": [
+      "welcome",
+      "personality",
+      "ai_name_proposal",
+      "name_confirm",
+      "user_name",
+      "permissions",
+      "summary",
+      "ready"
+    ]
+  },
+  "voices": [
+    {"id": "default", "label": "Clear"},
+    {"id": "warm", "label": "Warm"},
+    {"id": "bright", "label": "Bright"}
+  ],
+  "permission_keys": ["microphone", "notifications", "files", "messages"],
+  "permission_levels": ["later", "ask", "confirm", "allow", "deny"],
+  "quick_defaults": {
+    "personality": ["Friendly"],
+    "language": "en",
+    "tone": "warm",
+    "formality": "low",
+    "humor_level": "medium",
+    "response_length": "medium",
+    "proactivity": "medium",
+    "voice_id": "default",
+    "permissions": {
+      "microphone": "later",
+      "notifications": "ask",
+      "files": "ask",
+      "messages": "confirm"
+    }
+  },
+  "prompts": {
+    "welcome": "Welcome to JERRY. The assistant's name is one you choose together — it is not preset.",
+    "personality": "Which style should I use? You can pick more than one.",
+    "proposal": "How about {name}?",
+    "confirm": "Would you like me to be {name}?",
+    "name_accepted": "{name} it is.",
+    "user_name": "What would you like me to call you?",
+    "introduced": "Nice to meet you, {user}. I'm {name}. Let's get things done.",
+    "voice": "Pick a voice label. Playback arrives in a later update.",
+    "devices": "Which of your devices should use this assistant?",
+    "permissions": "Choose what I may do. You can change these later.",
+    "summary": "Here's the setup we'll keep.",
+    "ready": "You're set. From now on, I'm {name}."
+  }
+}
