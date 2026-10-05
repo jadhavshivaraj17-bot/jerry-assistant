@@ -440,9 +440,11 @@ class SettingsPage extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           title: const Text('Listen for the wake phrase'),
           subtitle: Text(
-            setup.wakePhrase == null || setup.wakePhrase!.isEmpty
-                ? 'Off unless you turn this on. It listens only while this app is open, then the microphone turns off. Phones do not keep listening in the background.'
-                : 'Off unless you turn this on. While this app is open it can hear “${setup.wakePhrase}”. The microphone turns off when you leave.',
+            wakeEnabled
+                ? (setup.wakePhrase == null || setup.wakePhrase!.isEmpty
+                      ? 'Listening while this app is open. The microphone turns off when you leave. Phones do not keep listening in the background.'
+                      : 'While this app is open it can hear “${setup.wakePhrase}”. The microphone turns off when you leave. Phones do not keep listening in the background.')
+                : 'Off unless you turn this on. It listens only while this app is open. Phones do not keep listening in the background.',
           ),
           value: wakeEnabled,
           onChanged: onWake,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
@@ -231,7 +233,12 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() => _lines.add(_ChatLine(role: 'assistant', text: reply)));
       final voice = widget.speech;
       if (voice != null && reply.isNotEmpty) {
-        await voice.speak(reply, speed: widget.speed, pitch: widget.pitch);
+        unawaited(
+          voice
+              .speak(reply, speed: widget.speed, pitch: widget.pitch)
+              .timeout(const Duration(seconds: 20))
+              .catchError((_) {}),
+        );
       }
     } on ApiException catch (error) {
       if (mounted) {
