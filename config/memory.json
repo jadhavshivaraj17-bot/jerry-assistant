@@ -1,0 +1,19 @@
+{
+  "kinds": ["fact", "preference", "person", "place", "project", "routine", "note"],
+  "sources": ["manual", "conversation", "command", "folder", "email", "calendar", "reminder"],
+  "index_sources": ["folders", "email", "calendar", "reminders"],
+  "max_context": 8,
+  "max_chars": 200,
+  "decay_per_day": 0.01,
+  "floor": 0.15,
+  "explicit_confidence": 0.82,
+  "repeat_step": 0.12,
+  "cap": 0.95,
+  "proactivity": {
+    "off": null,
+    "low": null,
+    "medium": 0.75,
+    "high": 0.55
+  },
+  "embedding": "local-hash"
+}

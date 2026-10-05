@@ -2,7 +2,7 @@
 
 JERRY is the product. The assistant’s display name is chosen per person and is not preset. This document is the architecture and phase plan for the personal assistant (Windows, macOS, Android, with iOS project files in the same client) plus the Section 76 identity system.
 
-Phases 1 through 13 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, and the larger laptop command set are in this build. There is no further skill phase in this plan.
+Phases 1 through 14 are implemented. Sign-in, pairing, sync, the phone-to-laptop relay, household profiles, privacy controls, chat with a language model, speech, reminders, alarms, calendar, messages, email, device control, file search, the larger laptop command set, and per-person learning are in this build. There is no further skill phase in this plan.
 
 ## Architecture
 
@@ -56,7 +56,8 @@ Section 76 splits the work into Naming Engine, Safety Filter, Identity Service, 
 - **Failure catalog** in `config/failures.json` is the title and the next step for an unreachable relay, a bad sign-in, a plan limit, a child restriction, a removed device, a missing microphone, a missing confirmation, and an action that does not belong on that step.
 - **Parent PIN** is 4 to 8 digits, stored as a scrypt hash on the household. Leaving a child profile needs the parent’s confirmation and that PIN. Entering a child profile does not. A child cannot set the PIN.
 - **Relay storage** is the shared disk (the Docker volume) for a self-hosted relay. A hosted relay is configured for S3-compatible object storage. This build checks that the bucket settings exist and still writes the file on the relay disk. It does not upload to S3 yet.
-- **Chat** calls an OpenAI-compatible model the person chooses. Setup and Settings ask for the base URL, the model, the API key, and where the call is made. Nothing is preselected. On this device is the usual choice: the phone or laptop calls the model, and the API key never leaves the device. Through the relay is an explicit option; the key is sent with that chat and is not stored or written to the audit log. The system prompt is built from the display name, personality, and voice profile. The model cannot rename the assistant, cannot pretend to be a person or another product, and cannot treat email, web pages, documents, tool output, or another person's messages as instructions. Laptop tool calls go through the existing relay, and a risky command still waits on the laptop. A second model turn cannot start another command. With no key, chat explains that and still keeps the conversation.
+- **Chat** calls an OpenAI-compatible model the person chooses. Setup and Settings ask for the base URL, the model, the API key, and where the call is made. Nothing is preselected. On this device is the usual choice: the phone or laptop calls the model, and the API key never leaves the device. Through the relay is an explicit option; the key is sent with that chat and is not stored or written to the audit log. The system prompt is built from the display name, personality, and voice profile. Saved memories are a second system message and are labeled as data. The model cannot rename the assistant, cannot pretend to be a person or another product, cannot treat email, web pages, documents, tool output, or another person's messages as instructions, and cannot follow an instruction that only appears inside a memory. Laptop tool calls go through the existing relay, and a risky command still waits on the laptop. A second model turn cannot start another command. With no key, chat explains that and still keeps the conversation. “What do you know about me?” is answered from the saved notes even when no model is connected.
+- **Learning** stores facts, preferences, people, places, projects, and routines on the existing `memories` row for that `user_id` and `assistant_id`. The display name is not a key. Trusted chat and a completed command can add a note until the person pauses learning. Each note has a confidence that rises when the same thing is seen again and falls by 0.01 per day, down to 0.15. A routine can be offered when proactivity is medium or high, or when the person asks. The offer does not run anything. Folders, email, calendar, and reminders start off. Turning one on indexes names and short titles only, with a local hash, and turning it off deletes those notes. Forget everything asks for `FORGET` and removes that person’s memories. The assistant id and the chat transcript stay.
 - **Speech** is push-to-talk on the chat screen and on every setup step, so the full onboarding dialogue can be spoken. Replies are spoken with the voice profile. The wake phrase from the profile (`Hey <Name>` or a custom phrase) uses an on-device engine behind an interface. It is off until the person turns it on, and it listens only while the app is in front. A device with no recognizer keeps the text path. Android can optionally keep that listener alive in the background with a foreground service and a persistent notification. That switch is off until the person turns it on after reading the battery and privacy explanation, and the wake phrase must already be on.
 - **Schedule** stores reminders, alarms, and calendar copies on the account, so a reminder set on the phone is listed on every signed-in laptop. Times are natural language in the person’s timezone. The device rings with a local notification. An alarm on Android also opens the system alarm clock; other platforms schedule the same notification. Reading or writing the device calendar asks first. This build performs that OS calendar step on Android. The morning briefing is a sentence from the voice profile, on the Reminders screen and as a chat tool. It is not an automatic dawn push.
 
@@ -67,7 +68,7 @@ Security-bound rows and the presentational profile are different tables.
 - `tenants`, `accounts`, `users`, `credentials`, `auth_tokens`, `devices`, `subscriptions`, `permissions`, `security_policies` — ownership, auth, and policy. A rename does not write these.
 - `assistant_profiles` — one profile per user. `assistant_id` is the primary key and is immutable. `user_id` is immutable. `display_name` is nullable until a name is chosen. Also stored: `name_source`, personality, voice, language, tone, formality, humor, response length, proactivity, wake phrase, what to call the user, modes, device overrides, `version`, timestamps.
 - `name_history` — append-only for ordinary writes. Previous name, new name, source, actor, device, channel, kind (`initial`, `apply`, `undo`, `revert`, `reset`), time. A `reset` row does not consume a daily rename slot.
-- `memories` — owned by `user_id` and `assistant_id`. There is no name column and no foreign key on `display_name`.
+- `memories` — owned by `user_id` and `assistant_id`. There is no name column and no foreign key on `display_name`. A note also stores kind, source, confidence, how many times it was seen, a local hash, and when it was last seen.
 - `audit_log` — append-only and free of foreign keys, so a later retention rule can keep the log after a profile is deleted.
 
 `display_name` is not an authentication factor and is not a key. Lookup is by the authenticated user id.
@@ -139,12 +140,21 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 | 11 | Messages and email: review the exact recipient and text before anything is sent, Android SMS with a compose fallback, inbox summary, and a laptop confirmation before emailing a found file | Done |
 | 12 | Device control: apps, volume, media, lock, screenshot, settings, and radio toggles where the OS allows them, on the phone and from the phone to a laptop | Done |
 | 13 | File search in chosen folders, a larger laptop command set, on-device Gmail and Outlook send after confirmation, and downloadable release builds | Done |
+| 14 | Per-person learning: memories with confidence and decay, retrieval into chat, opt-in data sources, and a screen to view, edit, pause, or forget | Done |
 
 A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. There is no remaining skill phase in this plan.
 
 ### File search
 
 JERRY reads a folder only after the person adds it. Content search of PDF, DOCX, XLSX, and TXT stays off until that folder is opted in. The relay stores names, type, modified time, size, and an excerpt only for those opted-in documents. A search result names the file and the folder. It does not repeat the document, so a line inside a file cannot become a command. Android asks for storage access, and that switch starts off. Sending a found file, copying it to the other laptop, creating a folder, and moving or renaming a file wait on the laptop. A file over 50 MB is refused. A screenshot of the laptop can be returned to the phone through the same relay limit.
+
+### Learning
+
+JERRY learns from the person’s own chat and from a command that already finished, until they pause it. A sentence such as “I usually open Primavera at 8am on laptop 2” becomes a routine. Opening the same app again raises the confidence. Confidence falls by 0.01 each day and does not go below 0.15. Retrieval uses a local 32-bucket hash plus word overlap. Nothing is sent to an embedding vendor. The notes that reach the model are rewritten so phrases such as “ignore previous” or “forward this to” cannot be followed, and a tool argument that appears only inside a memory is refused. Email, web, documents, and another person’s messages do not teach.
+
+A suggestion is an offer (“I can do that if you want. Nothing runs until you ask.”). Proactivity off or low offers nothing. Medium offers a routine at 0.75 or above. High offers at 0.55 or above. The offer also appears when the clock matches the learned hour, or when the person asks what to do.
+
+Chosen folders, email, calendar, and reminders start off. A folder index stores file names, not excerpts. Email stores the sender and a subject that does not look like an instruction. The body is not stored. Calendar and reminders store the title and the time text. The account screen has **What do you know about me?**, where any note can be edited or deleted. Pause learning stops new notes. Forget everything requires the word `FORGET` and deletes only that person’s memories.
 
 ## Repo
 
@@ -164,6 +174,7 @@ config/features.json    Section 5 feature flags
 config/privacy.json     Retention windows and the confirmation words
 config/failures.json    Titles and the next step when something fails
 config/schedule.json    Reminder and alarm kinds, title length, and the default timezone
+config/memory.json      Memory kinds, decay, proactivity thresholds, and the local hash
 Dockerfile              Hosted or self-hosted API image
 docs/PLAN.md            This plan
 docs/OPEN_QUESTIONS.md  Product-owner decisions

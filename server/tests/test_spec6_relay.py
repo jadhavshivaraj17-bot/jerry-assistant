@@ -1,5 +1,6 @@
 """Relay: unpaired and revoked devices are rejected, injected text cannot command, the phone gets the result."""
 
+import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
@@ -14,6 +15,12 @@ from app.settings import Settings
 from tests.snapshots import security_bytes
 
 NOW = datetime(2026, 10, 5, 13, 0, 0)
+
+
+def _without_memories(blob: bytes) -> bytes:
+    payload = json.loads(blob)
+    payload.pop("memories", None)
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
 
 
 def _accounts(db):
@@ -247,7 +254,8 @@ def test_relay_rejects_unpaired_revoked_and_injected_text_and_returns_the_result
         session = app.state.session_factory()
         audits = session.query(AuditLog).filter(AuditLog.action == "relay_command").all()
         assert audits
-        assert security_bytes(session) == before
+        # A completed command may add a memory. It must not change credentials, tokens, or policy.
+        assert _without_memories(security_bytes(session)) == _without_memories(before)
         session.close()
 
         revoked = client.post("/v1/auth/devices/revoke", headers=phone_headers, json={"device_id": laptop["device_id"]})

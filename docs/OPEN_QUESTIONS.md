@@ -2,7 +2,7 @@
 
 These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise.
 
-Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region), 13 (`assistant_id` in the UI), 15 (iOS release), 19 (offline first run), 20 (LAN when the relay is down), 21 (locale name review), 35 (speaker engine), 37 (fees and provider), 38 (grace period for a lost device). Item 8 is decided for retention periods. Everything else through 43 is decided.
+Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region), 13 (`assistant_id` in the UI), 15 (iOS release), 19 (offline first run), 20 (LAN when the relay is down), 21 (locale name review), 35 (speaker engine), 37 (fees and provider), 38 (grace period for a lost device), 44 (a later embedding model), 45 (whether forget also clears chat). Item 8 is decided for retention periods. Everything else through 43 is decided.
 
 1. **Who runs the relay?** Decided: the installer and the first screen always ask. The person chooses the JERRY cloud or a relay on their own machine. The app does not assume either one. Your own account uses the relay on your laptop. The hosted option stays available for everyone else. The hosted address in `config/relay.json` is `https://relay.jerry.app`. The same Docker image is what a hosted deploy and a laptop deploy run.
 
@@ -89,3 +89,7 @@ Still open: 3 (rename cap), 4 (bulk change), 7 (model hosting), 8 (which region)
 42. **When is the morning briefing spoken?** Decided: it stays off until the person chooses. Setup and Settings ask, and neither “don’t speak it” nor a time is selected for them. A chosen time schedules the briefing on that device. Chat can still ask for it at any time.
 
 43. **Mailbox secrets.** Decided: the device finishes the OAuth exchange. Gmail and Outlook are public clients with PKCE. Setup and Settings ask for the client id, and the field starts empty. Access and refresh tokens stay in the device keystore. The relay stores the mailbox address and a `device` status. It never stores a token, a client secret, or an authorize URL. IMAP metadata can still be marked connected. Reading the inbox happens on the device, and the copy sent to JERRY is untrusted text with no token.
+
+44. **Embeddings.** This build ranks memories with a local hash on the device or the self-hosted relay. No text is sent to an embedding vendor. Should a later self-hosted model replace that hash?
+
+45. **Forget everything and the chat.** Decided for now: `FORGET` deletes that person’s memories and leaves the assistant id and the chat transcript. Should the transcript be removed as well?

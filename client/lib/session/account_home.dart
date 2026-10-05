@@ -9,6 +9,7 @@ import '../device/phrases.dart';
 import '../device/runner.dart';
 import '../schedule/engines.dart';
 import '../schedule/prompts.dart';
+import '../memory/memory_screen.dart';
 import '../files/actions.dart';
 import '../files/catalog.dart';
 import '../files/disk.dart';
@@ -266,6 +267,18 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                     );
                   },
                   child: const Text('Files'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('open-memory'),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => MemoryScreen(api: widget.api, session: widget.session),
+                      ),
+                    );
+                  },
+                  child: const Text('What do you know about me?'),
                 ),
                 if (_waiting.isNotEmpty) ...[
                   const SizedBox(height: 16),

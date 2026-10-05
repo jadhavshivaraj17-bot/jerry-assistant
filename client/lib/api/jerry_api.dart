@@ -280,6 +280,20 @@ abstract class JerryApi {
 
   Future<Map<String, dynamic>> searchFiles(AccountSession session, {required String kind, String query = ''});
 
+  Future<Map<String, dynamic>> memoryState(AccountSession session);
+
+  Future<Map<String, dynamic>> memorySettings(AccountSession session);
+
+  Future<Map<String, dynamic>> editMemory(AccountSession session, String id, {required String content, required String kind});
+
+  Future<void> deleteMemory(AccountSession session, String id);
+
+  Future<Map<String, dynamic>> pauseLearning(AccountSession session, {required bool paused});
+
+  Future<Map<String, dynamic>> forgetMemories(AccountSession session, {required String confirmation});
+
+  Future<Map<String, dynamic>> setMemorySource(AccountSession session, {required String source, required bool enabled});
+
   Future<Map<String, dynamic>> ingestInbox(
     AccountSession session, {
     required String kind,
@@ -815,6 +829,41 @@ class HttpJerryApi implements JerryApi {
   }
 
   @override
+  Future<Map<String, dynamic>> memoryState(AccountSession session) {
+    return _json('GET', '/v1/memory', token: session.token);
+  }
+
+  @override
+  Future<Map<String, dynamic>> memorySettings(AccountSession session) {
+    return _json('GET', '/v1/memory/settings', token: session.token);
+  }
+
+  @override
+  Future<Map<String, dynamic>> editMemory(AccountSession session, String id, {required String content, required String kind}) {
+    return _json('PUT', '/v1/memory/$id', token: session.token, body: {'content': content, 'kind': kind});
+  }
+
+  @override
+  Future<void> deleteMemory(AccountSession session, String id) async {
+    await _json('DELETE', '/v1/memory/$id', token: session.token);
+  }
+
+  @override
+  Future<Map<String, dynamic>> pauseLearning(AccountSession session, {required bool paused}) {
+    return _json('POST', '/v1/memory/pause', token: session.token, body: {'paused': paused});
+  }
+
+  @override
+  Future<Map<String, dynamic>> forgetMemories(AccountSession session, {required String confirmation}) {
+    return _json('POST', '/v1/memory/forget', token: session.token, body: {'confirmation': confirmation});
+  }
+
+  @override
+  Future<Map<String, dynamic>> setMemorySource(AccountSession session, {required String source, required bool enabled}) {
+    return _json('POST', '/v1/memory/sources', token: session.token, body: {'source': source, 'enabled': enabled});
+  }
+
+  @override
   Future<Map<String, dynamic>> ingestInbox(
     AccountSession session, {
     required String kind,
@@ -1304,6 +1353,55 @@ class MemoryJerryApi implements JerryApi {
       indexed.add({...entry, 'folder': folder, 'excerpt': content ? entry['excerpt'] : null});
     }
     return {'folder': folder, 'count': entries.length};
+  }
+
+  @override
+  var learningPaused = false;
+  final memorySources = <String, bool>{'folders': false, 'email': false, 'calendar': false, 'reminders': false};
+  final learned = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>> memoryState(AccountSession session) async {
+    return {'paused': learningPaused, 'assistant_id': session.assistantId, 'memories': learned};
+  }
+
+  @override
+  Future<Map<String, dynamic>> memorySettings(AccountSession session) async {
+    return {'paused': learningPaused, 'sources': memorySources, 'embedding': 'local-hash'};
+  }
+
+  @override
+  Future<Map<String, dynamic>> editMemory(AccountSession session, String id, {required String content, required String kind}) async {
+    final row = learned.firstWhere((item) => item['id'] == id);
+    row['content'] = content;
+    row['kind'] = kind;
+    return row;
+  }
+
+  @override
+  Future<void> deleteMemory(AccountSession session, String id) async {
+    learned.removeWhere((item) => item['id'] == id);
+  }
+
+  @override
+  Future<Map<String, dynamic>> pauseLearning(AccountSession session, {required bool paused}) async {
+    learningPaused = paused;
+    return memorySettings(session);
+  }
+
+  @override
+  Future<Map<String, dynamic>> forgetMemories(AccountSession session, {required String confirmation}) async {
+    if (confirmation != 'FORGET') {
+      throw ApiException('Type FORGET to remove what JERRY has learned. Nothing was deleted.');
+    }
+    learned.clear();
+    return {'forgotten': true, 'memories': 0};
+  }
+
+  @override
+  Future<Map<String, dynamic>> setMemorySource(AccountSession session, {required String source, required bool enabled}) async {
+    memorySources[source] = enabled;
+    return memorySettings(session);
   }
 
   @override

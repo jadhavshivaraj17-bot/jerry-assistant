@@ -189,6 +189,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await reveal(tester, find.byKey(const Key('laptop-run-cmd-volume')), find.byKey(const Key('account-home-list')));
     await tester.tap(find.byKey(const Key('laptop-run-cmd-volume')));
     await tester.pumpAndSettle();
     expect(device.calls.single.name, 'set_volume');

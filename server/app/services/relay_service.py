@@ -221,6 +221,18 @@ class RelayService:
         command.updated_at = now
         profile = self.identity.get_profile(session, user_id=user_id)
         self._audit(session, profile, device.id, now, "relay_command", f"{command.name}:completed")
+        from app.services.memory_service import MemoryService
+
+        target = session.get(Device, command.target_device_id)
+        MemoryService(self.identity).observe_command(
+            session,
+            user_id=user_id,
+            name=command.name,
+            args=command.args if isinstance(command.args, dict) else {},
+            device_name=target.name if target is not None else "",
+            result=str(outcome.get("result") or ""),
+            now=now,
+        )
         session.flush()
         return _command_view(command)
 

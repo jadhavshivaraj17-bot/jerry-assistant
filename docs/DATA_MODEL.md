@@ -25,7 +25,7 @@ Security-bound rows and the presentational profile are different tables. `displa
 | --- | --- |
 | `assistant_profiles` | One row per user. `assistant_id` and `user_id` do not change. Display name, personality, voice, wake phrase, pronunciation, what to call the person, modes, device overrides, and a version for sync. |
 | `name_history` | Append-only for ordinary writes. Kinds: `initial`, `apply`, `undo`, `revert`, `reset`. A `reset` does not use a daily rename slot. Stamp is `changed_at`. |
-| `memories` | Private to `user_id` and `assistant_id`. No name column. |
+| `memories` | Private to `user_id` and `assistant_id`. No name column and no `display_name`. `kind` is fact, preference, person, place, project, routine, or note. `source` is manual, conversation, command, or an approved source. `confidence` and `seen_count` rise when the same text is learned again. `embedding` is a local 32-number hash, not a vendor vector. `last_seen_at` drives decay. |
 | `audit_log` | Append-only for ordinary writes. No foreign keys, so a row can outlive a profile. Stamp is `created_at`. |
 | `onboarding_sessions` | The saved step, including `relay_mode` and `relay_url`. |
 | `device_sync` | The version and wake phrase a device last applied. |
@@ -68,6 +68,8 @@ Self-hosted files use the shared disk (`JERRY_RELAY_DIR`, the Docker volume). Ho
 
 Shut down and restart are not a table. They are `assistant_profiles.modes["device"]["power"]`, and that flag is false until Settings turns it on. The relay still asks on the laptop after the flag is on.
 
+Learning pause and the source switches are `assistant_profiles.modes["learning"]`: `paused`, and `sources` for folders, email, calendar, and reminders. All four sources start false. Pause stops new notes. It does not hide the ones already saved.
+
 Allowed events: `app_opened`, `setup_finished`, `sign_in`, `relay_chosen`, `command_failed`, `export_requested`, `reset_personality`, `reset_everything`, `erase_requested`. A value that looks like an email, or a detail longer than 40 characters, is rejected.
 
 ## Retention
@@ -77,7 +79,7 @@ Allowed events: `app_opened`, `setup_finished`, `sign_in`, `relay_chosen`, `comm
 | Name history | 730 days (24 months) | Deleted immediately for that user |
 | Audit log | 365 days (12 months) | That user’s rows are deleted immediately. One new row is appended: `user_id` null, actor `privacy`, action `account_erased`, detail `personal data removed`. That row then follows the 12-month window. |
 | Relay files | 24 hours | Not part of the account export |
-| Memories, devices, tokens, credentials | Until the person deletes the account or resets | Reset personality keeps memories. Reset everything deletes memories and clears the name, voice, and wake phrase. The assistant id stays. |
+| Memories, devices, tokens, credentials | Until the person deletes the account, resets everything, or forgets | Reset personality keeps memories. Reset everything deletes memories and clears the name, voice, and wake phrase. Forget everything deletes that person’s memories and keeps the assistant id and the chat transcript. |
 | Reminders, alarms, calendar copies | Until the person deletes them, or deletes the account | Reset everything and account erasure delete these rows. They are included in the account export. |
 
 UPDATE on `audit_log` and `name_history` is always rejected. DELETE is rejected unless a matching `privacy_permits` row is visible. The Audit Service still has no delete method. Only `PrivacyService` inserts a permit.

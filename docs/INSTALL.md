@@ -113,7 +113,19 @@ On the phone, name the household and tap **Create household**. Add a child from 
 
 Set a parent PIN of 4 to 8 digits with **Set parent PIN**. Leaving a child profile requires that PIN. Opening a child profile does not. A child cannot set the PIN. The PIN is stored as a hash and is not written into the audit log.
 
-## 8. Export, reset, and delete
+## 8. What do you know about me?
+
+On the signed-in account screen, tap **What do you know about me?**
+
+Learning from your own chat and from a command that already finished is on until you turn on **Pause learning**. Saved notes stay while learning is paused. Another person in the household cannot open this list.
+
+**Chosen folders**, **Email**, **Calendar**, and **Reminders** start off. Turn one on only if you want questions about that data answered from it. A folder index keeps file names, not the text inside the files. Email keeps the sender and a plain subject, not the body. Turning a source off removes the notes that came from it.
+
+Each note can be edited or deleted. **Forget everything** does nothing until the field says `FORGET`. That removes what was learned. The assistant id stays, and the chat transcript stays.
+
+A habit can be offered, for example opening an app around the time you usually do. The offer does not run the command. Proactivity off or low makes no offer.
+
+## 9. Export, reset, and delete
 
 On the signed-in account screen:
 
@@ -138,7 +150,7 @@ export JERRY_S3_SECRET_KEY="..."
 
 Without those four S3 variables, a hosted relay refuses to store a file. With them, this build still writes the file on the relay disk after the check. It does not upload to the bucket yet. The owner’s laptop does not need any of those variables.
 
-## 9. Files, laptop commands, and mail
+## 10. Files, laptop commands, and mail
 
 On each laptop, open **Files**. Type a folder name and, if you want JERRY to index that directory, its location. Content search starts off. Turn it on only for a folder whose PDF, Word, Excel, and text files you want searched. Android also shows **Allow storage access**. That switch starts off. Nothing in a folder is read until you add the folder and, on Android, allow storage.
 

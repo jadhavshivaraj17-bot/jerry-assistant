@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
 
@@ -160,6 +160,13 @@ class Memory(Base):
         ForeignKey("assistant_profiles.assistant_id", ondelete="RESTRICT")
     )
     content: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(16), default="note", server_default="note")
+    source: Mapped[str] = mapped_column(String(16), default="manual", server_default="manual")
+    confidence: Mapped[float] = mapped_column(Float, default=0.6, server_default="0.6")
+    seen_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    embedding: Mapped[Any] = mapped_column(JSON, nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
