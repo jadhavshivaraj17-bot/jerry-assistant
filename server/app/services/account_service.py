@@ -15,8 +15,15 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.errors import IdentityError
-from app.models import Account, AuthToken, Credential, Device, PairingCode, Tenant, User
+from app.models import Account, AuthToken, Credential, Device, PairingCode, Subscription, Tenant, User
 from app.security_hash import hash_password, hash_token, secrets_match
+from app.services.billing import (
+    BillingGateway,
+    consume_entitlement,
+    decide_seat,
+    grant_consumed,
+    plan_name_for,
+)
 from app.services.identity_service import IdentityService
 
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -57,6 +64,17 @@ class AccountService:
                 id=str(uuid.uuid4()),
                 user_id=user_id,
                 secret_hash=hash_password(password),
+                created_at=now,
+            ),
+        )
+        _add(
+            session,
+            Subscription(
+                id=str(uuid.uuid4()),
+                account_id=account_id,
+                plan=plan_name_for(normalized),
+                status="active",
+                external_ref="stub",
                 created_at=now,
             ),
         )
@@ -136,6 +154,7 @@ class AccountService:
         device_name: str,
         platform: str,
         now: datetime,
+        accept_fee: bool = False,
     ) -> dict:
         row = (
             session.query(PairingCode)
@@ -145,6 +164,48 @@ class AccountService:
         if row is None or row.consumed_at is not None or row.expires_at < now:
             raise IdentityError("not_authenticated", "That pairing code is not valid.")
         platform = _platform(platform)
+        role = _role(platform)
+        user = session.get(User, row.user_id)
+        account_id, tenant_id = self.identity._owner_ids(session, row.user_id)
+        profile = self.identity.find_profile(session, user_id=row.user_id)
+        decision = decide_seat(
+            session,
+            email=user.email if user else None,
+            account_id=account_id,
+            user_id=row.user_id,
+            role=role,
+        )
+        if decision.fee and not accept_fee:
+            self.identity.audit.append(
+                session,
+                tenant_id=tenant_id,
+                account_id=account_id,
+                user_id=row.user_id,
+                assistant_id=profile.assistant_id if profile else None,
+                actor=row.user_id,
+                device_id=None,
+                action="pairing_rejected",
+                channel="settings",
+                detail=decision.message,
+                new_value=decision.fee,
+                created_at=now,
+            )
+            session.flush()
+            return {
+                "status": "rejected",
+                "error": "plan_limit",
+                "message": decision.message,
+                "fee": decision.fee,
+            }
+        if decision.action == "transfer":
+            lapsed = (
+                session.query(Device)
+                .filter(Device.user_id == row.user_id, Device.role == role, Device.seat_state == "lapsed")
+                .order_by(Device.created_at.asc())
+                .first()
+            )
+            if lapsed is not None:
+                lapsed.seat_state = "transferred"
         device = _new_device(
             session,
             user_id=row.user_id,
@@ -153,10 +214,36 @@ class AccountService:
             trusted=True,
             now=now,
         )
+        if decision.action == "consume_addon" and decision.entitlement_id:
+            consume_entitlement(session, decision.entitlement_id, device_id=device.id, now=now)
+        elif decision.action == "addon":
+            grant_consumed(session, account_id=account_id, role=role, device_id=device.id, now=now)
+        if decision.fee:
+            BillingGateway().record(
+                session,
+                account_id=account_id,
+                user_id=row.user_id,
+                kind=decision.fee,
+                role=role,
+                device_id=device.id,
+                detail=decision.message or decision.fee,
+                now=now,
+            )
+            self.identity.audit.append(
+                session,
+                tenant_id=tenant_id,
+                account_id=account_id,
+                user_id=row.user_id,
+                assistant_id=profile.assistant_id if profile else None,
+                actor=row.user_id,
+                device_id=device.id,
+                action="billing_recorded",
+                channel="settings",
+                detail=decision.fee,
+                created_at=now,
+            )
         row.consumed_at = now
         token = self.issue_token(session, user_id=row.user_id, device_id=device.id, now=now)
-        profile = self.identity.find_profile(session, user_id=row.user_id)
-        account_id, tenant_id = self.identity._owner_ids(session, row.user_id)
         self.identity.audit.append(
             session,
             tenant_id=tenant_id,
@@ -170,14 +257,34 @@ class AccountService:
             detail=platform,
             created_at=now,
         )
+        from app.services.sync_service import SyncService
+
+        sync = None
+        if profile is not None:
+            sync = SyncService(self.identity).reconcile(
+                session,
+                user_id=row.user_id,
+                device_id=device.id,
+                seen_version=0,
+                pending=None,
+                now=now,
+            )
         session.flush()
-        user = session.get(User, row.user_id)
-        return _session_body(token, row.user_id, device, profile.assistant_id if profile else None, user.email if user else None)
+        body = _session_body(token, row.user_id, device, profile.assistant_id if profile else None, user.email if user else None)
+        body["status"] = "paired"
+        body["fee"] = decision.fee
+        body["seat"] = _seat_label(decision.action, role)
+        if sync is not None:
+            body["sync"] = sync["sync"]
+        return body
 
     def revoke_device(self, session: Session, *, user_id: str, device_id: str, actor_device_id: str | None, now: datetime) -> dict:
         device = self._owned_device(session, user_id, device_id)
-        if device.revoked_at is None:
+        newly_revoked = device.revoked_at is None
+        if newly_revoked:
             device.revoked_at = now
+            if device.role in {"phone", "laptop"} and device.seat_state == "active":
+                device.seat_state = "lapsed"
         tokens = session.query(AuthToken).filter(AuthToken.device_id == device.id, AuthToken.revoked_at.is_(None)).all()
         for token in tokens:
             token.revoked_at = now
@@ -196,11 +303,57 @@ class AccountService:
             detail=device.id,
             created_at=now,
         )
+        if newly_revoked and device.seat_state == "lapsed":
+            self.identity.audit.append(
+                session,
+                tenant_id=tenant_id,
+                account_id=account_id,
+                user_id=user_id,
+                assistant_id=profile.assistant_id if profile else None,
+                actor=user_id,
+                device_id=actor_device_id,
+                action="seat_lapsed",
+                channel="settings",
+                detail=device.role,
+                created_at=now,
+            )
         session.flush()
-        return {"device_id": device.id, "revoked": True}
+        return {"device_id": device.id, "revoked": True, "seat_state": device.seat_state}
+
+    def rename_device(self, session: Session, *, user_id: str, device_id: str, name: str, actor_device_id: str | None, now: datetime) -> dict:
+        device = self._owned_device(session, user_id, device_id)
+        if device.revoked_at is not None:
+            raise IdentityError("device_revoked", "That device was removed. Pair a new one if you still want it.")
+        previous = device.name
+        device.name = _device_name(name)
+        profile = self.identity.find_profile(session, user_id=user_id)
+        account_id, tenant_id = self.identity._owner_ids(session, user_id)
+        self.identity.audit.append(
+            session,
+            tenant_id=tenant_id,
+            account_id=account_id,
+            user_id=user_id,
+            assistant_id=profile.assistant_id if profile else None,
+            actor=user_id,
+            device_id=actor_device_id,
+            action="device_renamed",
+            channel="settings",
+            old_value=previous,
+            new_value=device.name,
+            detail=device.id,
+            created_at=now,
+        )
+        session.flush()
+        return {"device_id": device.id, "name": device.name}
 
     def list_devices(self, session: Session, *, user_id: str) -> dict:
-        rows = session.query(Device).filter(Device.user_id == user_id).order_by(Device.created_at.asc()).all()
+        rows = (
+            session.query(Device)
+            .filter(Device.user_id == user_id)
+            .order_by(Device.created_at.asc(), Device.id.asc())
+            .all()
+        )
+        laptops = [row for row in rows if row.role == "laptop" and row.trusted and row.revoked_at is None]
         return {
             "devices": [
                 {
@@ -210,9 +363,11 @@ class AccountService:
                     "role": row.role,
                     "trusted": bool(row.trusted) and row.revoked_at is None,
                     "revoked": row.revoked_at is not None,
+                    "seat_state": row.seat_state,
                 }
                 for row in rows
-            ]
+            ],
+            "default_target_id": laptops[-1].id if laptops else None,
         }
 
     def issue_token(self, session: Session, *, user_id: str, device_id: str | None, now: datetime) -> str:
@@ -260,6 +415,7 @@ def _new_device(session, *, user_id: str, name: str, platform: str, trusted: boo
         trusted=trusted,
         role=_role(platform),
         revoked_at=None,
+        seat_state="active",
         created_at=now,
     )
     _add(session, device)
@@ -302,6 +458,18 @@ def _device_name(raw: str) -> str:
     if not name or len(name) > 80:
         raise IdentityError("invalid_action", "Name this device in 80 characters or fewer.")
     return name
+
+
+def _seat_label(action: str, role: str) -> str:
+    if role == "other":
+        return "unmetered"
+    if action == "allow":
+        return "included"
+    if action == "transfer":
+        return "transfer"
+    if action in {"addon", "consume_addon"}:
+        return "addon"
+    return action
 
 
 def _role(platform: str) -> str:

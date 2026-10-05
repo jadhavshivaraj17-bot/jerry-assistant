@@ -2,7 +2,7 @@
 
 JERRY is a personal assistant for one person’s Windows, macOS, and Android devices (the iOS project is in the same Flutter app). The product name is JERRY. The assistant’s display name is chosen per person. This build does not preset one.
 
-Phases 1 through 5 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, and the phone-to-laptop relay. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership.
+Phases 1 through 6 cover identity, the naming engine, onboarding, wake phrases, the voice profile, sign-in, the phone-to-laptop relay, household profiles, and device seats. The assistant’s display name is chosen during setup and follows the account onto every paired device. Renaming does not change the account, credentials, subscription, permissions, policies, or memory ownership.
 
 The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisions still open for the product owner are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 
@@ -17,7 +17,8 @@ The architecture and the phase list are in [docs/PLAN.md](docs/PLAN.md). Decisio
 | Onboarding | Server state machine with resume, quick setup, a 7-step shorter path, and a summary card. Quick setup asks what to call you and lets you skip. The Flutter screens follow the same lines and do not call the API yet. |
 | Wake phrase | `Hey <Name>` is the default. The name alone and a custom phrase are options. Short names, everyday words, and other assistants' wake words are checked. A custom phrase survives a rename. |
 | Voice and pronunciation | Speed, pitch, tone, formality, humor, and reply length choose the wording. The voice step plays a preview when the device can speak. “Say it again” replays it. “That’s wrong” saves a pronunciation without changing the display name. |
-| Sign-in and pairing | Email and password (scrypt). A second device pairs with a one-time code. Each device has its own token, and a device can be revoked. |
+| Sign-in and pairing | Email and password (scrypt). A second device pairs with a one-time code. Each device has its own token, and a device can be renamed or removed. The first screen asks for the JERRY cloud or a relay on your own machine. |
+| Device seats | The owner plan has no device limit. A customer’s base plan includes one phone and one laptop. An extra device or a replacement is recorded by a billing stub and is not charged yet. |
 | Sync | One assistant identity per account. Device overrides inherit the base. Version last-write-wins, including an offline edit. Each device records the wake phrase it applied. |
 | Relay | A paired phone can ask the laptop to open an app, open a URL, find a file by name, or send that file back. Risky commands wait on the laptop. The result returns to the phone. |
 | LLM and the rest of the skills | Not started. No API key is stored in the repo. |
@@ -81,19 +82,21 @@ Create an account with `POST /v1/auth/register` and `{"email":"you@example.com",
 
 `POST /v1/sync` pulls the shared identity or sends a pending edit with `candidate_version`. `POST /v1/relay/commands` takes a signed envelope from the phone. The laptop lists `GET /v1/relay/inbox`, confirms a risky command, and posts the result with `POST /v1/relay/commands/{id}/execute`. The phone reads that result back.
 
-The app opens on the setup screens and can sign in from the welcome screen. Quick setup, the shorter 7-step path, and the step-by-step path still end on a summary card. After sign-in, the account screen shows the pairing code, a laptop command, and a household name. The device token is stored in the platform keystore and removed on sign out. The service listens on `http://127.0.0.1:8787`. A browser on `127.0.0.1` or `localhost` may call it; other origins may not.
+The app opens on the setup screens. Nothing is selected until the person taps **JERRY cloud** or **On my own machine**. Setup and sign-in stay disabled until that choice. Quick setup, the shorter 7-step path, and the step-by-step path still end on a summary card. The devices step can add a friendly name. After sign-in, the account screen lists devices, shows a pairing code, lets the phone pick a laptop by name, and can start a household. The device token and the relay choice are stored in the platform keystore. Signing out removes the token. The service listens on `http://127.0.0.1:8787` when you choose your own machine. A browser on `127.0.0.1` or `localhost` may call it; other origins may not.
 
 A client-supplied `assistant_id` is rejected. A rename phrase sent as `channel` `email`, `web`, `document`, `tool_output`, or `other_user_message` does not change the name.
 
 The dev database is SQLite at `server/data/jerry.db`. Set `JERRY_DATABASE_URL` for Postgres (`postgresql+psycopg://...` needs a driver installed). `JERRY_RENAME_RATE_LIMIT_PER_DAY` defaults to 10. `JERRY_UNDO_WINDOW_MINUTES` defaults to 10. `JERRY_RELAY_DIR` is where streamed files sit until the retention window in `config/relay.json` (50 MB, 24 hours).
 
-The same API can be hosted or run at home:
+The same API can be hosted or run at home. The owner’s relay is the one on his laptop:
 
 ```bash
 docker compose up --build
 ```
 
-That listens on port 8787 and keeps the database and relay files in a volume.
+That listens on port 8787 and keeps the database and relay files in a volume. The app still asks before it uses that address. The hosted address in config is `https://relay.jerry.app`.
+
+`POST /v1/auth/pair` with `{"accept_fee": false}` refuses a second laptop or a replacement with HTTP 402. Send `accept_fee: true` to record the stub fee and pair. `POST /v1/auth/devices/rename` changes a live device’s name. `GET /v1/auth/devices` includes `default_target_id`, the newest paired laptop. `POST /v1/onboarding/step` with `{"action":"set_relay","value":{"mode":"self_hosted","url":"http://127.0.0.1:8787"}}` stores the choice. Finish refuses until that choice exists.
 
 `POST /v1/household` starts a household for the signed-in person. `POST /v1/household/members` adds an adult or a child. `POST /v1/household/switch` changes who the device is acting as. `POST /v1/household/shared` opts in to a shared note space. `POST /v1/household/naming-policy` sets a workspace name rule. Speaker enrollment is `POST /v1/household/speaker` and stays off unless `speaker_recognition` is turned on in `config/features.json`.
 
@@ -150,4 +153,4 @@ config/     Name pool, blocklist, personality map, feature flags
 docs/       Plan and open questions
 ```
 
-Name pools, weights, locale overlays, and blocklists are versioned JSON under `config/names/`. The rename path loads them at startup. Feature flags in `config/features.json` are off.
+Name pools, weights, locale overlays, and blocklists are versioned JSON under `config/names/`. The rename path loads them at startup. Household, shared space, child profiles, and tenant naming policy are on in `config/features.json`. Speaker recognition stays off.

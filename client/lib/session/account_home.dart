@@ -17,18 +17,28 @@ class AccountHome extends StatefulWidget {
 class _AccountHomeState extends State<AccountHome> {
   PairingTicket? _ticket;
   final _pairCode = TextEditingController();
-  final _laptopId = TextEditingController();
   final _command = TextEditingController(text: 'Find budget.pdf on my laptop.');
   final _householdName = TextEditingController(text: 'Home');
+  final _rename = TextEditingController();
+  String? _renameId;
+  List<AccountDevice> _devices = const [];
+  String? _targetId;
+  bool _acceptFee = false;
   String? _status;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _loadDevices();
+  }
+
+  @override
   void dispose() {
     _pairCode.dispose();
-    _laptopId.dispose();
     _command.dispose();
     _householdName.dispose();
+    _rename.dispose();
     super.dispose();
   }
 
@@ -56,7 +66,48 @@ class _AccountHomeState extends State<AccountHome> {
                   style: text.bodyLarge,
                 ),
                 const SizedBox(height: 16),
-                FilledButton(onPressed: _showCode, child: const Text('Show pairing code')),
+                Text('Devices', style: text.titleMedium),
+                const SizedBox(height: 8),
+                Text(
+                  'Pick the laptop this phone should command. The newest paired laptop is selected until you choose another. A base plan includes one phone and one laptop. Another device, or a replacement, asks you to accept the fee before it is paired.',
+                  style: text.bodyMedium,
+                ),
+                const SizedBox(height: 8),
+                for (final device in _devices.where((item) => !item.revoked))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(device.name, style: text.titleSmall),
+                        Text('${device.role} · ${device.platform}', style: text.bodyMedium),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            TextButton(
+                              onPressed: () => setState(() {
+                                _renameId = device.id;
+                                _rename.text = device.name;
+                              }),
+                              child: const Text('Rename'),
+                            ),
+                            TextButton(onPressed: () => _remove(device), child: const Text('Remove')),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_renameId != null) ...[
+                  TextField(
+                    key: const Key('rename-device-field'),
+                    controller: _rename,
+                    decoration: const InputDecoration(labelText: 'New device name', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(onPressed: _saveName, child: const Text('Save name')),
+                ],
+                const SizedBox(height: 8),
+                FilledButton(onPressed: _showCode, child: const Text('Add a device')),
                 if (_ticket != null) ...[
                   const SizedBox(height: 12),
                   Text(_ticket!.code, key: const Key('pairing-code'), style: text.displaySmall),
@@ -80,6 +131,13 @@ class _AccountHomeState extends State<AccountHome> {
                   decoration: const InputDecoration(labelText: 'Pairing code', border: OutlineInputBorder()),
                 ),
                 const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _acceptFee,
+                  onChanged: (value) => setState(() => _acceptFee = value ?? false),
+                  title: const Text('Accept the extra-device or transfer fee'),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
                 OutlinedButton(onPressed: _pair, child: const Text('Pair laptop')),
                 const SizedBox(height: 20),
                 Text('Ask the laptop', style: text.titleMedium),
@@ -89,10 +147,16 @@ class _AccountHomeState extends State<AccountHome> {
                   style: text.bodyMedium,
                 ),
                 const SizedBox(height: 8),
-                TextField(
+                DropdownButton<String>(
                   key: const Key('laptop-device-field'),
-                  controller: _laptopId,
-                  decoration: const InputDecoration(labelText: 'Laptop device id', border: OutlineInputBorder()),
+                  isExpanded: true,
+                  value: _laptopValue(),
+                  hint: const Text('Choose a laptop'),
+                  items: [
+                    for (final laptop in _devices.where((item) => item.role == 'laptop' && item.trusted && !item.revoked))
+                      DropdownMenuItem(value: laptop.id, child: Text(laptop.name)),
+                  ],
+                  onChanged: (value) => setState(() => _targetId = value),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -135,6 +199,67 @@ class _AccountHomeState extends State<AccountHome> {
     );
   }
 
+  String? _laptopValue() {
+    final laptops = _devices.where((item) => item.role == 'laptop' && item.trusted && !item.revoked);
+    if (_targetId != null && laptops.any((item) => item.id == _targetId)) {
+      return _targetId;
+    }
+    return null;
+  }
+
+  Future<void> _loadDevices() async {
+    try {
+      final roster = await widget.api.listDevices(widget.session);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _devices = roster.devices;
+        _targetId = roster.defaultTargetId ?? _targetId;
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    }
+  }
+
+  Future<void> _saveName() async {
+    final id = _renameId;
+    if (id == null) {
+      return;
+    }
+    try {
+      await widget.api.renameDevice(widget.session, id, _rename.text.trim());
+      setState(() {
+        _renameId = null;
+        _status = 'Device renamed.';
+        _error = null;
+      });
+      await _loadDevices();
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _remove(AccountDevice device) async {
+    try {
+      await widget.api.revokeDevice(widget.session, device.id);
+      if (device.id == widget.session.deviceId) {
+        widget.onSignedOut();
+        return;
+      }
+      setState(() {
+        _status = '${device.name} was removed. Its seat has lapsed.';
+        _error = null;
+      });
+      await _loadDevices();
+    } on ApiException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
   Future<void> _showCode() async {
     try {
       final ticket = await widget.api.createPairingCode(widget.session);
@@ -149,7 +274,12 @@ class _AccountHomeState extends State<AccountHome> {
 
   Future<void> _pair() async {
     try {
-      await widget.api.pair(code: _pairCode.text.trim(), deviceName: 'Laptop', platform: 'macos');
+      await widget.api.pair(
+        code: _pairCode.text.trim(),
+        deviceName: 'Laptop',
+        platform: 'macos',
+        acceptFee: _acceptFee,
+      );
       setState(() {
         _status = 'Laptop paired. It now shares this account.';
         _error = null;
@@ -172,7 +302,12 @@ class _AccountHomeState extends State<AccountHome> {
   }
 
   Future<void> _send() async {
+    final target = _laptopValue();
     final parsed = _parse(_command.text.trim());
+    if (target == null) {
+      setState(() => _error = 'Pick a laptop first.');
+      return;
+    }
     if (parsed == null) {
       setState(() => _error = 'Say a direct command, such as “Find budget.pdf on my laptop.”');
       return;
@@ -180,7 +315,7 @@ class _AccountHomeState extends State<AccountHome> {
     try {
       final sent = await widget.api.sendCommand(
         session: widget.session,
-        targetDeviceId: _laptopId.text.trim(),
+        targetDeviceId: target,
         name: parsed.$1,
         args: parsed.$2,
         utterance: _command.text.trim(),

@@ -42,6 +42,7 @@ _ERROR_STATUS = {
     "wake_collision": 409,
     "child_restricted": 403,
     "naming_policy": 422,
+    "plan_limit": 402,
 }
 
 

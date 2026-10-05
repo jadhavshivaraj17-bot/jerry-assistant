@@ -1,8 +1,8 @@
 # Open questions
 
-These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 2, 6, 9 through 12, 17, 18, and 22 through 33 are decided for now. Item 1 is still yours; the service can be hosted or self-hosted.
+These are product decisions. The assumptions in `docs/PLAN.md` are what the current build uses until you say otherwise. Items 1, 2, 6, 9 through 12, 17, 18, and 22 through 33 are decided for now.
 
-1. **Who runs the relay?** Still with you: a JERRY-operated cloud, self-host only, or both. This build can do either. `Dockerfile` and `docker-compose.yml` run the same API a hosted deploy would run.
+1. **Who runs the relay?** Decided: the installer and the first screen always ask. The person chooses the JERRY cloud or a relay on their own machine. The app does not assume either one. Your own account uses the relay on your laptop. The hosted option stays available for everyone else. The hosted address in `config/relay.json` is `https://relay.jerry.app`. The same Docker image is what a hosted deploy and a laptop deploy run.
 
 2. **How does a person sign in?** Decided: email and password. Passwords are stored with scrypt. The seeded dev bearer token is still a random token hash, not a password. Magic link and SSO are later. A second device joins with a one-time pairing code, not with the password alone.
 
@@ -32,7 +32,7 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 15. **iOS.** The Flutter project includes it. CI does not build it. Is iOS in the first installable release or explicitly later?
 
-16. **Billing.** Is a subscription charged in the first public version, or is the `subscriptions` table only there so a rename can be proven not to touch it?
+16. **Billing.** A plan is enforced at pairing. The owner plan is unlimited. A customer’s base plan includes one phone and one laptop. An extra device and a replacement are recorded by a billing stub and are not charged yet. See 37 and 38 for the amounts, the provider, and a grace period.
 
 17. **Custom wake phrase vs `Hey <Name>`.** Decided: a custom phrase survives a rename. `Hey <Name>` and the name alone are regenerated from the new display name. A blocked phrase (another assistant, or an everyday word by itself) cannot be kept. A short name can be kept after the warning.
 
@@ -72,4 +72,8 @@ These are product decisions. The assumptions in `docs/PLAN.md` are what the curr
 
 35. **Speaker recognition engine.** The flag stores a placeholder reference, not audio and not a model. Which on-device engine should run when you turn the flag on?
 
-36. **Relay file disk.** A single container keeps streamed files on its volume until the 24-hour purge. A hosted fleet with more than one machine needs a shared volume or object store. Which do you want when you pick who runs the relay?
+36. **Relay file disk.** A single container keeps streamed files on its volume until the 24-hour purge. A hosted fleet with more than one machine needs a shared volume or object store. Which do you want for the JERRY cloud?
+
+37. **Device fees and the payment provider.** The extra-device fee and the device-transfer fee have no amounts yet (`addon_fee_cents` and `transfer_fee_cents` are null). No card is charged. Which provider should collect them, and what should each fee be?
+
+38. **A lost or broken device.** Replacing a phone or a laptop lapses the old seat and asks for a transfer fee before the new device can pair. Should a lost or broken device have a grace period where the replacement is free?

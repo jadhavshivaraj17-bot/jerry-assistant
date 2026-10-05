@@ -42,6 +42,14 @@ class SummaryCard extends StatelessWidget {
                 label: 'Devices',
                 value: snapshot.devices.isEmpty ? 'None selected' : snapshot.devices.join(', '),
               ),
+              _Row(
+                label: 'Relay',
+                value: snapshot.relayMode == 'hosted'
+                    ? 'JERRY cloud'
+                    : snapshot.relayMode == 'self_hosted'
+                    ? 'On my own machine'
+                    : 'Not chosen yet',
+              ),
               _Row(label: 'Messages', value: _permission('messages')),
               _Row(label: 'Notifications', value: _permission('notifications')),
               _Row(label: 'Files', value: _permission('files')),

@@ -254,6 +254,8 @@ class OnboardingService:
         if row.status == "ready":
             raise IdentityError("onboarding_complete", "Setup is already finished.")
         self.identity._require_device_owner(session, user_id, device_id)
+        if action == "set_relay":
+            return self._set_relay(session, row, value, actor, device_id, now)
         if action == "back":
             return self._back(session, row, actor, device_id, now)
         if action == "continue" and row.step == "welcome":
@@ -572,9 +574,34 @@ class OnboardingService:
         self._write_setup_fields(session, profile, row, actor, device_id, now)
         return self._move(session, row, "summary", actor, device_id, now)
 
+    def _set_relay(self, session, row, value, actor, device_id, now) -> OnboardingView:
+        if not isinstance(value, dict):
+            raise IdentityError("invalid_action", "Choose the JERRY cloud or a relay on your own machine.")
+        mode = value.get("mode")
+        if mode not in {"hosted", "self_hosted"}:
+            raise IdentityError("invalid_action", "Choose the JERRY cloud or a relay on your own machine.")
+        relay = load_json("config/relay.json")
+        if mode == "hosted":
+            url = relay["hosted_base_url"]
+        else:
+            url = str(value.get("url") or "").strip()
+            if not (url.startswith("http://") or url.startswith("https://")):
+                raise IdentityError("invalid_action", "Enter the address of the relay on your machine.")
+        row.relay_mode = mode
+        row.relay_url = url
+        row.updated_at = now
+        self._audit(session, row, actor, device_id, now, "relay_chosen", f"{mode} {url}")
+        session.flush()
+        return self._view(session, row)
+
     def _finish(self, session, row, actor, device_id, now) -> OnboardingView:
         self._expect(row, "summary")
         profile = self.identity.get_profile(session, user_id=row.user_id)
+        if not row.relay_mode:
+            raise IdentityError(
+                "invalid_action",
+                "Choose the JERRY cloud or a relay on your own machine before finishing.",
+            )
         if not profile.display_name:
             raise IdentityError("invalid_action", "Choose an assistant name before finishing.")
         row.step = "ready"
@@ -734,6 +761,8 @@ class OnboardingService:
                 "device_ids": list(row.device_ids or []),
                 "permissions": dict(row.permissions or {}),
                 "name_source": profile.name_source,
+                "relay_mode": row.relay_mode,
+                "relay_url": row.relay_url,
             },
             summary=summary,
         )
@@ -776,6 +805,7 @@ class OnboardingService:
             "permissions": permissions,
             "variant": row.variant,
             "greeting": greeting,
+            "relay": {"mode": row.relay_mode, "url": row.relay_url},
         }
 
     def _prompt(self, row: OnboardingSession, name: str | None) -> str:

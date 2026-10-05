@@ -50,6 +50,8 @@ Section 76 splits the work into Naming Engine, Safety Filter, Identity Service, 
 - **Permissions** chosen during setup stay on `assistant_profiles.modes`. A deny there, or a deny row for that command, blocks the relay. They are not otherwise copied into the security `permissions` table. The skills layer still turns the rest of those choices into grants. A child profile also refuses opening an app, opening a URL, and sending a file unless a parent turns that control on.
 - **Household** is several users on one workspace. Each person has their own assistant id, memories, and permissions. A shared device switches the active profile explicitly. Speaker recognition is off until the flag and an explicit yes; deleting that enrollment leaves the profile and memories. A shared note exists only after the household opts in. A child is under 13, with a short personality list. A workspace owner can require a name or bound personalization; the safety filter still wins.
 - **Relay files** stream to disk, up to the limit in `config/relay.json` (50 MB), and are removed 24 hours after they arrive. The same image can be hosted or run with Docker Compose.
+- **Relay choice** is asked on the first screen. The app does not pick the JERRY cloud or a machine on the person’s behalf. The owner’s own relay runs on his laptop. The commercial setup stays seven steps; the choice is not an extra step.
+- **Device seats** are checked when a device pairs. The owner plan has no limit. A customer’s base plan includes one phone and one laptop. An extra device or a replacement is recorded by the billing stub. A browser sign-in is not a phone or laptop seat. Removing a device lapses its seat.
 - **The LLM** is later. The Flutter shell does not call a model and does not ship an API key.
 
 ### Data model
@@ -110,6 +112,8 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 - The LLM stays provider-agnostic and user-supplied. No key is in the repo. The Settings screen does not save one yet.
 - Feature flags in `config/features.json`: household multi-user, shared space, child profiles, and tenant naming policy are on. Speaker recognition, device-specific personalities, and advanced self-identity stay off.
 - A streamed relay file is at most 50 MB and is not kept longer than 24 hours. The device token is stored in the platform keystore. Offline sync still uses the version tie-break: the higher version wins, and an equal version goes to the edit that arrives last.
+- The first screen asks for the JERRY cloud or a relay on the person’s own machine, and that choice is remembered. It is never filled in by itself. The owner’s relay is the one on his laptop. `https://relay.jerry.app` is the hosted address in config. It is not a live host in this build.
+- A customer account includes one phone and one laptop. Another device needs an add-on, and replacing a device needs a transfer, both recorded by the billing stub. The owner plan is not limited. A newly paired device syncs the account identity immediately. The phone picks a laptop by name. The newest paired laptop is selected until the person picks another.
 
 ## Phases
 
@@ -120,8 +124,8 @@ The commercial path skips the voice and device screens. Quick setup fills defaul
 | 3 | Onboarding state machine, quick setup, summary card, client flow (spec test 8 and the 76.13 dialogue) | Done |
 | 4 | Wake phrase quality checks, custom wake phrase, voice profile, TTS pronunciation, and the “say it again / that’s wrong” correction (spec tests 9 and the pronunciation part of test 11) | Done |
 | 5 | Sign-in, device pairing, per-device tokens, multi-device sync, offline reconcile, and the authenticated relay (spec test 6 and the relay cases) | Done |
-| 6 | Household separation, explicit profile switch, speaker-recognition scaffold, wake collisions, shared space, child profiles, and tenant naming policy (spec test 7) | Done |
-| 7 | Remaining spec tests, privacy export/delete, retention, and docs hardening | Not started |
+| 6 | Household separation, explicit profile switch, speaker-recognition scaffold, wake collisions, shared space, child profiles, tenant naming policy, the first-run relay choice, named laptops, and device-seat plans (spec test 7) | Done |
+| 7 | Remaining spec tests, privacy export/delete, retention, and docs hardening. A real payment provider waits on the fee amounts, the provider, and any grace period for a lost device. | Not started |
 
 After the identity phases, the assistant skills (voice in and out, tool-calling LLM, apps and device control, reminders, messages with a confirmation step, file search) sit on this profile and on the relay. They are not part of Phase 2.
 
@@ -135,7 +139,8 @@ config/onboarding.json  Step lists, prompts, quick-setup defaults
 config/wake.json        Wake-phrase length, common words, and other assistants' wake words
 config/voice.json       Voice labels, speed and pitch bounds, and the preview sentences
 config/commands.json    Starter laptop command registry
-config/relay.json       Relay file size and retention
+config/relay.json       Relay file size, retention, and the hosted and self-hosted addresses
+config/billing.json     Plans, included phone and laptop slots, and the billing stub
 config/household.json   Child age, personalities, and parental controls
 config/features.json    Section 5 feature flags
 Dockerfile              Hosted or self-hosted API image

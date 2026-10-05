@@ -1,3 +1,4 @@
+import '../product.dart';
 import 'onboarding_copy.dart';
 import 'wake_check.dart';
 
@@ -34,6 +35,8 @@ class OnboardingSnapshot {
     this.devices = const ['Phone'],
     this.permissions = OnboardingCopy.defaultPermissions,
     this.ready = false,
+    this.relayMode,
+    this.relayUrl,
   });
 
   final String step;
@@ -67,6 +70,8 @@ class OnboardingSnapshot {
   final List<String> devices;
   final Map<String, String> permissions;
   final bool ready;
+  final String? relayMode;
+  final String? relayUrl;
 
   String get voiceLabel => OnboardingCopy.voiceLabels[voiceId] ?? 'Clear';
 
@@ -110,6 +115,8 @@ class OnboardingSnapshot {
     List<String>? devices,
     Map<String, String>? permissions,
     bool? ready,
+    String? relayMode,
+    String? relayUrl,
     bool clearError = false,
     bool clearReply = false,
     bool clearUserName = false,
@@ -149,6 +156,8 @@ class OnboardingSnapshot {
       devices: devices ?? this.devices,
       permissions: permissions ?? this.permissions,
       ready: ready ?? this.ready,
+      relayMode: relayMode ?? this.relayMode,
+      relayUrl: relayUrl ?? this.relayUrl,
     );
   }
 }
@@ -196,6 +205,17 @@ class DemoOnboarding {
       permissions: OnboardingCopy.defaultPermissions,
       wakeStyle: 'hey_name',
       wakePhrase: 'Hey $name',
+      relayMode: snapshot.relayMode,
+      relayUrl: snapshot.relayUrl,
+    );
+  }
+
+  void chooseRelay(String mode) {
+    final hosted = mode == 'hosted';
+    snapshot = snapshot.copy(
+      relayMode: hosted ? 'hosted' : 'self_hosted',
+      relayUrl: hosted ? hostedRelayUrl : selfHostedRelayUrl,
+      clearError: true,
     );
   }
 
@@ -436,6 +456,19 @@ class DemoOnboarding {
     playPreview();
   }
 
+  void addDevice(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed.length > 80) {
+      snapshot = snapshot.copy(error: 'Name this device in 80 characters or fewer.');
+      return;
+    }
+    if (snapshot.devices.contains(trimmed)) {
+      snapshot = snapshot.copy(clearError: true);
+      return;
+    }
+    snapshot = snapshot.copy(devices: [...snapshot.devices, trimmed], clearError: true);
+  }
+
   void toggleDevice(String name) {
     final next = [...snapshot.devices];
     if (next.contains(name)) {
@@ -461,6 +494,10 @@ class DemoOnboarding {
   }
 
   void finish() {
+    if (snapshot.relayMode == null || snapshot.relayUrl == null) {
+      snapshot = snapshot.copy(error: 'Choose the JERRY cloud or a relay on your own machine before finishing.');
+      return;
+    }
     final name = snapshot.assistantName;
     if (name == null || name.isEmpty) {
       snapshot = snapshot.copy(error: 'Choose an assistant name before finishing.');

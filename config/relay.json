@@ -2,5 +2,7 @@
   "version": 1,
   "description": "The relay streams a file and deletes it when the retention window ends. Both numbers are configuration, not hard-coded in the handler.",
   "max_file_bytes": 52428800,
-  "retention_hours": 24
+  "retention_hours": 24,
+  "hosted_base_url": "https://relay.jerry.app",
+  "self_hosted_example": "http://127.0.0.1:8787"
 }

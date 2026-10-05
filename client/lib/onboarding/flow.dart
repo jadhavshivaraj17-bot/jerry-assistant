@@ -11,12 +11,14 @@ class OnboardingFlow extends StatefulWidget {
     required this.controller,
     required this.onHome,
     this.onSignIn,
+    this.onRelay,
     this.speech,
   });
 
   final DemoOnboarding controller;
   final VoidCallback onHome;
   final VoidCallback? onSignIn;
+  final ValueChanged<String>? onRelay;
   final SpeechPreview? speech;
 
   @override
@@ -94,6 +96,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   onChanged: _refresh,
                   onHome: widget.onHome,
                   onSignIn: widget.onSignIn,
+                  onRelay: widget.onRelay,
                 ),
               ],
             ),
@@ -114,6 +117,7 @@ class _StepBody extends StatelessWidget {
     required this.onChanged,
     required this.onHome,
     this.onSignIn,
+    this.onRelay,
   });
 
   final OnboardingSnapshot snapshot;
@@ -124,12 +128,19 @@ class _StepBody extends StatelessWidget {
   final VoidCallback onChanged;
   final VoidCallback onHome;
   final VoidCallback? onSignIn;
+  final ValueChanged<String>? onRelay;
 
   @override
   Widget build(BuildContext context) {
     switch (snapshot.step) {
       case 'welcome':
-        return _Welcome(controller: controller, onChanged: onChanged, onSignIn: onSignIn);
+        return _Welcome(
+          controller: controller,
+          snapshot: snapshot,
+          onChanged: onChanged,
+          onSignIn: onSignIn,
+          onRelay: onRelay,
+        );
       case 'personality':
         return _Personality(controller: controller, snapshot: snapshot, onChanged: onChanged);
       case 'ai_name_proposal':
@@ -164,17 +175,59 @@ class _StepBody extends StatelessWidget {
 }
 
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.controller, required this.onChanged, this.onSignIn});
+  const _Welcome({
+    required this.controller,
+    required this.snapshot,
+    required this.onChanged,
+    this.onSignIn,
+    this.onRelay,
+  });
 
   final DemoOnboarding controller;
+  final OnboardingSnapshot snapshot;
   final VoidCallback onChanged;
   final VoidCallback? onSignIn;
+  final ValueChanged<String>? onRelay;
 
   @override
   Widget build(BuildContext context) {
+    final chosen = snapshot.relayMode != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Text(
+          'Choose how this device reaches the relay. JERRY will not pick one for you.',
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+        const SizedBox(height: 12),
+        _Primary(
+          label: 'JERRY cloud',
+          onPressed: () {
+            controller.chooseRelay('hosted');
+            onRelay?.call('hosted');
+            onChanged();
+          },
+        ),
+        const SizedBox(height: 8),
+        _Secondary(
+          label: 'On my own machine',
+          onPressed: () {
+            controller.chooseRelay('self_hosted');
+            onRelay?.call('self_hosted');
+            onChanged();
+          },
+        ),
+        if (snapshot.relayUrl != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            snapshot.relayMode == 'hosted'
+                ? 'Commands go through the JERRY cloud at ${snapshot.relayUrl}.'
+                : 'Commands stay on your machine at ${snapshot.relayUrl}.',
+            key: const Key('relay-choice'),
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ],
+        const SizedBox(height: 16),
         Text(
           'You can answer in text. On the voice step, this device can say a short preview out loud. Setup can finish if it stays quiet.',
           style: Theme.of(context).textTheme.bodyLarge,
@@ -183,22 +236,26 @@ class _Welcome extends StatelessWidget {
         if (onSignIn != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: _Primary(label: 'Sign in', onPressed: onSignIn!),
+            child: _Primary(label: 'Sign in', onPressed: chosen ? onSignIn : null),
           ),
         _Primary(
           label: 'Set up step by step',
-          onPressed: () {
-            controller.chooseVariant('full');
-            onChanged();
-          },
+          onPressed: chosen
+              ? () {
+                  controller.chooseVariant('full');
+                  onChanged();
+                }
+              : null,
         ),
         const SizedBox(height: 8),
         _Secondary(
           label: 'Shorter setup',
-          onPressed: () {
-            controller.chooseVariant('commercial');
-            onChanged();
-          },
+          onPressed: chosen
+              ? () {
+                  controller.chooseVariant('commercial');
+                  onChanged();
+                }
+              : null,
         ),
         const SizedBox(height: 4),
         Text(
@@ -208,10 +265,12 @@ class _Welcome extends StatelessWidget {
         const SizedBox(height: 12),
         _Secondary(
           label: 'Quick setup',
-          onPressed: () {
-            controller.quickSetup();
-            onChanged();
-          },
+          onPressed: chosen
+              ? () {
+                  controller.quickSetup();
+                  onChanged();
+                }
+              : null,
         ),
         const SizedBox(height: 4),
         Text(
@@ -687,7 +746,7 @@ class _ChoiceRow extends StatelessWidget {
   }
 }
 
-class _Devices extends StatelessWidget {
+class _Devices extends StatefulWidget {
   const _Devices({required this.controller, required this.snapshot, required this.onChanged});
 
   final DemoOnboarding controller;
@@ -695,7 +754,21 @@ class _Devices extends StatelessWidget {
   final VoidCallback onChanged;
 
   @override
+  State<_Devices> createState() => _DevicesState();
+}
+
+class _DevicesState extends State<_Devices> {
+  final _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final snapshot = widget.snapshot;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -703,22 +776,45 @@ class _Devices extends StatelessWidget {
           CheckboxListTile(
             value: snapshot.devices.contains(name),
             onChanged: (_) {
-              controller.toggleDevice(name);
-              onChanged();
+              widget.controller.toggleDevice(name);
+              widget.onChanged();
             },
             title: Text(name),
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
           ),
         const SizedBox(height: 8),
+        TextField(
+          key: const Key('device-name-field'),
+          controller: _name,
+          decoration: const InputDecoration(labelText: 'Friendly name', border: OutlineInputBorder()),
+        ),
+        const SizedBox(height: 8),
+        _Secondary(
+          label: 'Add a device',
+          onPressed: () {
+            widget.controller.addDevice(_name.text);
+            widget.onChanged();
+          },
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'After you sign in, Settings shows a pairing code. The new device syncs your assistant and settings on its own.',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        if (snapshot.devices.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(snapshot.devices.join(', '), key: const Key('device-list')),
+        ],
+        const SizedBox(height: 8),
         _Primary(
           label: 'Continue',
           onPressed: () {
-            controller.continueDevices();
-            onChanged();
+            widget.controller.continueDevices();
+            widget.onChanged();
           },
         ),
-        _Back(controller: controller, onChanged: onChanged),
+        _Back(controller: widget.controller, onChanged: widget.onChanged),
       ],
     );
   }
@@ -897,7 +993,7 @@ class _Primary extends StatelessWidget {
   const _Primary({required this.label, required this.onPressed});
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -913,7 +1009,7 @@ class _Secondary extends StatelessWidget {
   const _Secondary({required this.label, required this.onPressed});
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {

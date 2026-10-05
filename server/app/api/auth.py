@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -37,12 +38,20 @@ class PairIn(BaseModel):
     code: str
     device_name: str
     platform: str
+    accept_fee: bool = False
 
 
 class RevokeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     device_id: str
+
+
+class RenameIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: str
+    name: str
 
 
 def get_accounts(identity: IdentityService = Depends(get_identity)) -> AccountService:
@@ -95,13 +104,17 @@ def pair(
     session: Session = Depends(get_session),
     accounts: AccountService = Depends(get_accounts),
 ) -> dict:
-    return accounts.pair(
+    result = accounts.pair(
         session,
         code=body.code,
         device_name=body.device_name,
         platform=body.platform,
         now=utcnow(),
+        accept_fee=body.accept_fee,
     )
+    if result.get("status") == "rejected":
+        return JSONResponse(result, status_code=402)
+    return result
 
 
 @router.post("/devices/revoke")
@@ -115,6 +128,23 @@ def revoke(
         session,
         user_id=access.user.id,
         device_id=body.device_id,
+        actor_device_id=access.device.id if access.device else None,
+        now=utcnow(),
+    )
+
+
+@router.post("/devices/rename")
+def rename_device(
+    body: RenameIn,
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    accounts: AccountService = Depends(get_accounts),
+) -> dict:
+    return accounts.rename_device(
+        session,
+        user_id=access.user.id,
+        device_id=body.device_id,
+        name=body.name,
         actor_device_id=access.device.id if access.device else None,
         now=utcnow(),
     )

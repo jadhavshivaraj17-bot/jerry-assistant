@@ -147,6 +147,28 @@ def test_spec6_8_quick_setup_uses_valid_defaults_and_a_summary_card(db):
     assert verdict.ok is True
     assert security_bytes(db) == before
 
+    with pytest.raises(IdentityError) as missing_relay:
+        _go(onboard, db, seeded.user_id, "finish", minutes=1, device_id=seeded.phone_device_id)
+    assert missing_relay.value.code == "invalid_action"
+    assert "own machine" in str(missing_relay.value)
+    still = onboard.current(db, user_id=seeded.user_id)
+    assert still.step == "summary"
+    assert still.status == "in_progress"
+
+    chosen = _go(
+        onboard,
+        db,
+        seeded.user_id,
+        "set_relay",
+        {"mode": "hosted", "url": "http://127.0.0.1:8787"},
+        minutes=1,
+        device_id=seeded.phone_device_id,
+    )
+    assert chosen.step == "summary"
+    assert chosen.collected["relay_mode"] == "hosted"
+    assert chosen.collected["relay_url"] == "https://relay.jerry.app"
+    assert chosen.summary["relay"]["url"] == "https://relay.jerry.app"
+
     ready = _go(onboard, db, seeded.user_id, "finish", minutes=1, device_id=seeded.phone_device_id)
     assert ready.status == "ready"
     assert ready.step == "ready"

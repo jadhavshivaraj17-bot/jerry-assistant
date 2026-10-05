@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "Device seats are enforced at pairing. Amounts stay unset until a provider is chosen. The stub records the fee and does not charge a card.",
+  "provider": "stub",
+  "currency": "USD",
+  "addon_fee_cents": null,
+  "transfer_fee_cents": null,
+  "transfer_fee_required": true,
+  "owner_emails": ["alex@example.com"],
+  "plans": {
+    "base": {
+      "unlimited": false,
+      "slots": {"phone": 1, "laptop": 1}
+    },
+    "owner": {
+      "unlimited": true,
+      "slots": {}
+    }
+  }
+}

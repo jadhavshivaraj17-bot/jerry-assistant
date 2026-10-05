@@ -66,6 +66,45 @@ class PairingTicket {
   final String qrPayload;
 }
 
+class AccountDevice {
+  const AccountDevice({
+    required this.id,
+    required this.name,
+    required this.platform,
+    required this.role,
+    required this.trusted,
+    this.revoked = false,
+    this.seatState = 'active',
+  });
+
+  final String id;
+  final String name;
+  final String platform;
+  final String role;
+  final bool trusted;
+  final bool revoked;
+  final String seatState;
+
+  AccountDevice copy({String? name, bool? trusted, bool? revoked, String? seatState}) {
+    return AccountDevice(
+      id: id,
+      name: name ?? this.name,
+      platform: platform,
+      role: role,
+      trusted: trusted ?? this.trusted,
+      revoked: revoked ?? this.revoked,
+      seatState: seatState ?? this.seatState,
+    );
+  }
+}
+
+class DeviceRoster {
+  const DeviceRoster({required this.devices, this.defaultTargetId});
+
+  final List<AccountDevice> devices;
+  final String? defaultTargetId;
+}
+
 class RelayView {
   const RelayView({
     required this.commandId,
@@ -100,7 +139,12 @@ abstract class JerryApi {
     required String code,
     required String deviceName,
     required String platform,
+    bool acceptFee = false,
   });
+
+  Future<DeviceRoster> listDevices(AccountSession session);
+
+  Future<void> renameDevice(AccountSession session, String deviceId, String name);
 
   Future<void> revokeDevice(AccountSession session, String deviceId);
 
@@ -171,11 +215,43 @@ class HttpJerryApi implements JerryApi {
     required String code,
     required String deviceName,
     required String platform,
+    bool acceptFee = false,
   }) {
     return _session('POST', '/v1/auth/pair', email: '', body: {
       'code': code,
       'device_name': deviceName,
       'platform': platform,
+      'accept_fee': acceptFee,
+    });
+  }
+
+  @override
+  Future<DeviceRoster> listDevices(AccountSession session) async {
+    final json = await _json('GET', '/v1/auth/devices', token: session.token);
+    final rows = (json['devices'] as List?) ?? const [];
+    return DeviceRoster(
+      defaultTargetId: json['default_target_id'] as String?,
+      devices: [
+        for (final row in rows)
+          if (row is Map<String, dynamic>)
+            AccountDevice(
+              id: row['id'] as String,
+              name: row['name'] as String,
+              platform: row['platform'] as String,
+              role: row['role'] as String,
+              trusted: row['trusted'] == true,
+              revoked: row['revoked'] == true,
+              seatState: (row['seat_state'] as String?) ?? 'active',
+            ),
+      ],
+    );
+  }
+
+  @override
+  Future<void> renameDevice(AccountSession session, String deviceId, String name) async {
+    await _json('POST', '/v1/auth/devices/rename', token: session.token, body: {
+      'device_id': deviceId,
+      'name': name,
     });
   }
 
@@ -303,6 +379,12 @@ class MemoryJerryApi implements JerryApi {
   AccountSession? last;
   PairingTicket ticket = const PairingTicket(code: 'AB12CD34', qrPayload: 'jerry://pair?code=AB12CD34');
   RelayView? lastCommand;
+  String? defaultTargetId = 'laptop-2';
+  List<AccountDevice> devices = const [
+    AccountDevice(id: 'phone-1', name: 'Phone', platform: 'android', role: 'phone', trusted: true),
+    AccountDevice(id: 'laptop-1', name: 'Office laptop', platform: 'macos', role: 'laptop', trusted: true),
+    AccountDevice(id: 'laptop-2', name: 'Home laptop', platform: 'windows', role: 'laptop', trusted: true),
+  ];
 
   @override
   Future<AccountSession> register({
@@ -344,6 +426,7 @@ class MemoryJerryApi implements JerryApi {
     required String code,
     required String deviceName,
     required String platform,
+    bool acceptFee = false,
   }) async {
     if (code != ticket.code) {
       throw ApiException('That pairing code is not valid.');
@@ -362,7 +445,28 @@ class MemoryJerryApi implements JerryApi {
   }
 
   @override
-  Future<void> revokeDevice(AccountSession session, String deviceId) async {}
+  Future<DeviceRoster> listDevices(AccountSession session) async {
+    return DeviceRoster(devices: devices, defaultTargetId: defaultTargetId);
+  }
+
+  @override
+  Future<void> renameDevice(AccountSession session, String deviceId, String name) async {
+    devices = [
+      for (final device in devices) device.id == deviceId ? device.copy(name: name) : device,
+    ];
+  }
+
+  @override
+  Future<void> revokeDevice(AccountSession session, String deviceId) async {
+    devices = [
+      for (final device in devices)
+        device.id == deviceId ? device.copy(trusted: false, revoked: true, seatState: 'lapsed') : device,
+    ];
+    if (defaultTargetId == deviceId) {
+      final laptops = devices.where((device) => device.role == 'laptop' && device.trusted && !device.revoked);
+      defaultTargetId = laptops.isEmpty ? null : laptops.last.id;
+    }
+  }
 
   @override
   Future<RelayView> sendCommand({

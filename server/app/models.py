@@ -55,6 +55,7 @@ class Device(Base):
     trusted: Mapped[bool] = mapped_column(Boolean, default=True)
     role: Mapped[str] = mapped_column(String(16), default="unknown")
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    seat_state: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -183,6 +184,8 @@ class OnboardingSession(Base):
     voice_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     device_ids: Mapped[Any] = mapped_column(JSON)
     permissions: Mapped[Any] = mapped_column(JSON)
+    relay_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    relay_url: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -351,3 +354,36 @@ class TenantNamingPolicy(Base):
     names: Mapped[Any] = mapped_column(JSON)
     bounds: Mapped[Any] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class BillingEvent(Base):
+    """A fee the stub recorded. No payment provider is called."""
+
+    __tablename__ = "billing_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    kind: Mapped[str] = mapped_column(String(16))
+    role: Mapped[str] = mapped_column(String(16))
+    provider: Mapped[str] = mapped_column(String(32))
+    amount_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    currency: Mapped[str] = mapped_column(String(8))
+    device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class DeviceEntitlement(Base):
+    """An add-on seat. available means it was granted and not used yet."""
+
+    __tablename__ = "device_entitlements"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"))
+    role: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

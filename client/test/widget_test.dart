@@ -10,6 +10,13 @@ import 'package:jerry/session/token_store.dart';
 import 'package:jerry/speech/speech_preview.dart';
 import 'package:jerry/speech/voice_match.dart';
 
+Future<void> chooseOwnMachine(WidgetTester tester) async {
+  await tester.ensureVisible(find.text('On my own machine'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('On my own machine'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   test('the product name is not a hard-coded assistant name', () {
     expect(productName, 'JERRY');
@@ -62,10 +69,36 @@ void main() {
     expect(find.text('Set up step by step'), findsOneWidget);
     expect(find.text('Shorter setup'), findsOneWidget);
     expect(find.text('Quick setup'), findsOneWidget);
+    expect(find.text('JERRY cloud'), findsOneWidget);
+    expect(find.textContaining('will not pick one'), findsOneWidget);
+    await tester.ensureVisible(find.text('Quick setup'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quick setup'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('will not pick one'), findsOneWidget);
+  });
+
+  test('setup cannot finish until the relay is chosen, and a device name can be added', () {
+    final setup = DemoOnboarding();
+    setup.quickSetup();
+    setup.skipUserName();
+    setup.finish();
+    expect(setup.snapshot.ready, isFalse);
+    expect(setup.snapshot.error, contains('own machine'));
+    setup.chooseRelay('hosted');
+    expect(setup.snapshot.relayUrl, hostedRelayUrl);
+    setup.addDevice('Home laptop');
+    expect(setup.snapshot.devices, contains('Home laptop'));
+    setup.finish();
+    expect(setup.snapshot.ready, isTrue);
+    expect(setup.snapshot.relayMode, 'hosted');
   });
 
   testWidgets('Nova it is, then Alex, on the setup screens', (tester) async {
     await tester.pumpWidget(const JerryApp());
+    await chooseOwnMachine(tester);
+    await tester.ensureVisible(find.text('Set up step by step'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Set up step by step'));
     await tester.pumpAndSettle();
 
@@ -165,7 +198,12 @@ void main() {
   });
 
   testWidgets('quick setup summary leads home and settings', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const JerryApp());
+    await chooseOwnMachine(tester);
     await tester.ensureVisible(find.text('Quick setup'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Quick setup'));
@@ -194,15 +232,18 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Language model'), findsOneWidget);
-    expect(find.textContaining('No key is included'), findsOneWidget);
     expect(find.text('Light'), findsOneWidget);
-
     await tester.tap(find.text('Light'));
     await tester.pumpAndSettle();
 
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.themeMode, ThemeMode.light);
+
+    await tester.ensureVisible(find.text('Add a device'));
+    await tester.pumpAndSettle();
+    expect(find.text('Language model'), findsOneWidget);
+    expect(find.textContaining('No key is included'), findsOneWidget);
+    expect(find.text('Add a device'), findsOneWidget);
   });
 
   test('a pronunciation hint may be 40 characters', () {
@@ -241,6 +282,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final api = MemoryJerryApi();
     await tester.pumpWidget(JerryApp(api: api));
+    await chooseOwnMachine(tester);
+    await tester.ensureVisible(find.text('Sign in'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('account-email')), 'alex@example.com');
@@ -249,13 +293,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('JRY-1234-ABCD'), findsOneWidget);
-    await tester.tap(find.text('Show pairing code'));
+    await tester.ensureVisible(find.text('Add a device'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add a device'));
     await tester.pumpAndSettle();
     expect(find.text('AB12CD34'), findsWidgets);
+    expect(find.text('Home laptop'), findsWidgets);
 
-    await tester.ensureVisible(find.byKey(const Key('laptop-device-field')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('laptop-device-field')), 'laptop-1');
     await tester.ensureVisible(find.text('Send to laptop'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Send to laptop'));
@@ -303,6 +347,9 @@ void main() {
   testWidgets('the voice step speaks a preview and accepts a pronunciation', (tester) async {
     final speech = MemorySpeech();
     await tester.pumpWidget(JerryApp(speech: speech));
+    await chooseOwnMachine(tester);
+    await tester.ensureVisible(find.text('Set up step by step'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Set up step by step'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Futuristic'));

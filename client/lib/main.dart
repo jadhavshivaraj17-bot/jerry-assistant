@@ -13,16 +13,24 @@ import 'speech/voice_match.dart';
 import 'theme.dart';
 
 void main() {
-  runApp(JerryApp(tokenStore: SecureTokenStore()));
+  runApp(JerryApp(tokenStore: SecureTokenStore(), relayStore: SecureRelayStore()));
 }
 
 class JerryApp extends StatefulWidget {
-  const JerryApp({super.key, this.speech, this.api, this.installedVoices = const [], this.tokenStore});
+  const JerryApp({
+    super.key,
+    this.speech,
+    this.api,
+    this.installedVoices = const [],
+    this.tokenStore,
+    this.relayStore,
+  });
 
   final SpeechPreview? speech;
   final JerryApi? api;
   final List<InstalledVoice> installedVoices;
   final TokenStore? tokenStore;
+  final RelayChoiceStore? relayStore;
 
   @override
   State<JerryApp> createState() => _JerryAppState();
@@ -30,7 +38,7 @@ class JerryApp extends StatefulWidget {
 
 class _JerryAppState extends State<JerryApp> {
   final DemoOnboarding _onboarding = DemoOnboarding();
-  late final JerryApi _api = widget.api ?? HttpJerryApi();
+  late JerryApi _api = widget.api ?? HttpJerryApi();
   ThemeMode _themeMode = ThemeMode.system;
   bool _atHome = false;
   bool _signingIn = false;
@@ -41,20 +49,38 @@ class _JerryAppState extends State<JerryApp> {
   @override
   void initState() {
     super.initState();
-    final store = widget.tokenStore;
-    if (store == null) {
+    if (widget.tokenStore == null && widget.relayStore == null) {
       return;
     }
     _restoring = true;
-    store.read().then((session) {
-      if (!mounted) {
-        return;
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    final session = await widget.tokenStore?.read();
+    final relay = await widget.relayStore?.read();
+    if (!mounted) {
+      return;
+    }
+    if (relay != null) {
+      _onboarding.chooseRelay(relay.mode);
+      if (widget.api == null) {
+        _api = HttpJerryApi(baseUrl: relay.url);
       }
-      setState(() {
-        _session = session;
-        _restoring = false;
-      });
+    }
+    setState(() {
+      _session = session;
+      _restoring = false;
     });
+  }
+
+  void _rememberRelay(String mode) {
+    final choice = choiceFor(mode);
+    _onboarding.chooseRelay(mode);
+    widget.relayStore?.write(choice);
+    if (widget.api == null) {
+      _api = HttpJerryApi(baseUrl: choice.url);
+    }
   }
 
   @override
@@ -96,11 +122,14 @@ class _JerryAppState extends State<JerryApp> {
                       installedVoices: widget.installedVoices,
                       chosenVoice: _chosenVoice,
                       onChooseVoice: (name) => setState(() => _chosenVoice = name),
+                      onAddDevice: () => setState(() => _signingIn = true),
+                      onRelay: (mode) => setState(() => _rememberRelay(mode)),
                     )
                   : OnboardingFlow(
                       controller: _onboarding,
                       speech: widget.speech,
                       onSignIn: () => setState(() => _signingIn = true),
+                      onRelay: (mode) => setState(() => _rememberRelay(mode)),
                       onHome: () => setState(() => _atHome = true),
                     ),
     );
@@ -116,6 +145,8 @@ class HomeShell extends StatefulWidget {
     this.installedVoices = const [],
     this.chosenVoice,
     this.onChooseVoice,
+    this.onAddDevice,
+    this.onRelay,
   });
 
   final ThemeMode themeMode;
@@ -124,6 +155,8 @@ class HomeShell extends StatefulWidget {
   final List<InstalledVoice> installedVoices;
   final String? chosenVoice;
   final ValueChanged<String?>? onChooseVoice;
+  final VoidCallback? onAddDevice;
+  final ValueChanged<String>? onRelay;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -145,6 +178,8 @@ class _HomeShellState extends State<HomeShell> {
               installedVoices: widget.installedVoices,
               chosenVoice: widget.chosenVoice,
               onChooseVoice: widget.onChooseVoice,
+              onAddDevice: widget.onAddDevice,
+              onRelay: widget.onRelay,
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -206,6 +241,8 @@ class SettingsPage extends StatelessWidget {
     this.installedVoices = const [],
     this.chosenVoice,
     this.onChooseVoice,
+    this.onAddDevice,
+    this.onRelay,
   });
 
   final ThemeMode themeMode;
@@ -214,6 +251,8 @@ class SettingsPage extends StatelessWidget {
   final List<InstalledVoice> installedVoices;
   final String? chosenVoice;
   final ValueChanged<String?>? onChooseVoice;
+  final VoidCallback? onAddDevice;
+  final ValueChanged<String>? onRelay;
 
   @override
   Widget build(BuildContext context) {
@@ -269,8 +308,27 @@ class SettingsPage extends StatelessWidget {
         const _InfoCard(
           title: 'Laptop and phone',
           body:
-              'Sign in on the welcome screen to pair a laptop and send a command through the relay. A household keeps a separate assistant, memory, and permissions for each person.',
+              'Add a phone or a laptop at any time. After you sign in, the account screen shows a pairing code. The new device picks up your assistant, settings, and the data that belongs on it.',
         ),
+        Text('Relay', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Text(
+          setup.relayMode == null
+              ? 'Choose the JERRY cloud or a relay on your own machine. Nothing is selected until you tap one.'
+              : setup.relayMode == 'hosted'
+              ? 'Using the JERRY cloud at ${setup.relayUrl}.'
+              : 'Using the relay on your machine at ${setup.relayUrl}.',
+          style: text.bodyMedium,
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: onRelay == null ? null : () => onRelay!('hosted'), child: const Text('JERRY cloud')),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: onRelay == null ? null : () => onRelay!('self_hosted'),
+          child: const Text('On my own machine'),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: onAddDevice, child: const Text('Add a device')),
       ],
     );
   }

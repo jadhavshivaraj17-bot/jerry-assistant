@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/jerry_api.dart';
+import '../product.dart';
 
 /// Where the signed-in device token lives. Production uses the platform keystore.
 abstract class TokenStore {
@@ -56,4 +57,67 @@ class SecureTokenStore implements TokenStore {
 
   @override
   Future<void> clear() => _storage.delete(key: key);
+}
+
+class RelayChoice {
+  const RelayChoice({required this.mode, required this.url});
+
+  final String mode;
+  final String url;
+}
+
+/// The explicit hosted or self-hosted choice. It is never filled in silently.
+abstract class RelayChoiceStore {
+  Future<RelayChoice?> read();
+
+  Future<void> write(RelayChoice choice);
+}
+
+class MemoryRelayStore implements RelayChoiceStore {
+  RelayChoice? choice;
+
+  @override
+  Future<RelayChoice?> read() async => choice;
+
+  @override
+  Future<void> write(RelayChoice value) async {
+    choice = value;
+  }
+}
+
+class SecureRelayStore implements RelayChoiceStore {
+  SecureRelayStore({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
+
+  static const key = 'jerry.relay-choice';
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<RelayChoice?> read() async {
+    final raw = await _storage.read(key: key);
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      return null;
+    }
+    final mode = decoded['mode'];
+    final url = decoded['url'];
+    if (mode is! String || url is! String || (mode != 'hosted' && mode != 'self_hosted')) {
+      return null;
+    }
+    return RelayChoice(mode: mode, url: url);
+  }
+
+  @override
+  Future<void> write(RelayChoice choice) {
+    return _storage.write(key: key, value: jsonEncode({'mode': choice.mode, 'url': choice.url}));
+  }
+}
+
+RelayChoice choiceFor(String mode) {
+  if (mode == 'hosted') {
+    return const RelayChoice(mode: 'hosted', url: hostedRelayUrl);
+  }
+  return const RelayChoice(mode: 'self_hosted', url: selfHostedRelayUrl);
 }
