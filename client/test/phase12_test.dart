@@ -92,6 +92,9 @@ void main() {
     expect(mac.outcome.arguments, ['-a', 'Notes']);
     expect(desktopPlan('linux', 'set_brightness', {'level': '40'}, powerEnabled: false).outcome.mode, 'unsupported');
     expect(desktopPlan('macos', 'set_brightness', {'level': '40'}, powerEnabled: false).outcome.mode, 'unsupported');
+    expect(desktopPlan('windows', 'open_app', {'name': 'Notes"; calc'}, powerEnabled: false).outcome.mode, 'rejected');
+    expect(desktopPlan('windows', 'open_file', {'path': r'C:\temp\a;calc.exe'}, powerEnabled: false).outcome.mode, 'rejected');
+    expect(desktopPlan('windows', 'open_app', {'name': 'Notes'}, powerEnabled: false).outcome.executable, 'powershell');
     final runner = ScriptedRunner();
     final control = DesktopDeviceControl(platform: 'windows', runner: runner, powerEnabled: false);
     final blocked = await control.perform('shutdown', {});

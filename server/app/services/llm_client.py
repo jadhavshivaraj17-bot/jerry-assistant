@@ -36,8 +36,13 @@ class OpenAiCompatibleClient:
         messages: list[dict],
         tools: list[dict] | None,
     ) -> LlmTurn:
-        path = load_json("config/llm.json").get("chat_path") or "/v1/chat/completions"
-        url = base_url.rstrip("/") + path
+        from app.services.ssrf import RefuseRedirect, assert_public_url
+
+        safe = assert_public_url(base_url.strip(), https_only=True)
+        path = str(load_json("config/llm.json").get("chat_path") or "/v1/chat/completions")
+        if not path.startswith("/"):
+            path = "/" + path
+        url = safe.rstrip("/") + path
         body: dict = {"model": model, "messages": messages}
         if tools:
             body["tools"] = tools
@@ -51,8 +56,9 @@ class OpenAiCompatibleClient:
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             method="POST",
         )
+        opener = urllib.request.build_opener(RefuseRedirect)
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with opener.open(request, timeout=30) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise IdentityError(

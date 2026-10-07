@@ -581,6 +581,9 @@ class PilotService:
                 "confirmation_required",
                 "That number is new. Wait 24 hours after you first save it. Nothing was dialed.",
             )
+        from app.services.integrations import call_estimate_cents
+
+        self.authorize_live_call(session, profile=profile, estimate_cents=call_estimate_cents(), now=moment)
         recorded = recording_allowed(region=settings.recording_region, record_opt_in=settings.recording_opt_in, callee_consent=callee_consent)
         script = f"{RECORDING_LINE}\n{row.body}" if recorded else row.body
         result = self.phone.place(row.title, script)

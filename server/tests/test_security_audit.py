@@ -224,3 +224,51 @@ def test_messages_refuse_secrets_and_updates_require_https(db, world):
     with pytest.raises(IdentityError):
         accept_update_url("https://downloads.jerry.app/jerry.exe", "short")
     assert accept_update_url("https://downloads.jerry.app/jerry.exe", "a" * 64).startswith("https://")
+
+
+def test_model_base_url_must_be_public_https():
+    from app.services.llm_client import OpenAiCompatibleClient
+
+    client = OpenAiCompatibleClient()
+    for url in ("http://169.254.169.254/latest", "https://127.0.0.1:11434/v1", "http://models.example/v1"):
+        with pytest.raises(IdentityError) as blocked:
+            client.complete(
+                base_url=url,
+                api_key="secret",
+                model="m",
+                messages=[{"role": "user", "content": "hi"}],
+                tools=None,
+            )
+        assert "not a public" in str(blocked.value)
+
+
+def test_shell_args_reject_command_breakout():
+    from app.services.relay_service import assert_shell_args
+
+    with pytest.raises(IdentityError):
+        assert_shell_args("open_app", {"name": 'Notes"; calc'})
+    with pytest.raises(IdentityError):
+        assert_shell_args("open_file", {"path": r"C:\temp\a;calc.exe"})
+    with pytest.raises(IdentityError):
+        assert_shell_args("set_volume", {"level": "140"})
+    assert_shell_args("open_app", {"name": "Notes"}) is None
+
+
+def test_daily_call_cap_is_checked_when_the_call_is_placed(db, world):
+    profile = world.svc.get_profile(db, user_id=world.seed.user_id)
+    pilot = PilotService()
+    call = pilot.draft_call(db, profile=profile, number="+971500000000", goal="ask about cement", now=NOW)
+    pilot.remember_counterparty(db, profile=profile, kind="number", value="+971500000000", seen_at=datetime(2020, 1, 1))
+    with pytest.raises(IdentityError) as capped:
+        pilot.place_call(db, profile=profile, call_id=call["id"], confirmation="CALL", callee_consent=False, now=NOW)
+    assert "daily" in str(capped.value)
+    pilot.set_daily_limit(db, profile=profile, cents=5)
+    placed = pilot.place_call(db, profile=profile, call_id=call["id"], confirmation="CALL", callee_consent=False, now=NOW)
+    assert placed["status"] == "placed"
+
+
+def test_privacy_events_require_a_token(tmp_path):
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'events.db'}"))
+    with TestClient(app) as client:
+        refused = client.post("/v1/privacy/events", json={"event": "app_opened"})
+        assert refused.status_code == 401

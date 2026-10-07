@@ -257,6 +257,7 @@ def test_twilio_calls_recording_inbound_and_daily_limit(db, world):
     pilot.set_region(db, profile=profile, region="AE")
     call = pilot.draft_call(db, profile=profile, number="+971500000000", goal="ask about cement", now=NOW)
     pilot.remember_counterparty(db, profile=profile, kind="number", value="+971500000000", seen_at=datetime(2020, 1, 1))
+    pilot.set_daily_limit(db, profile=profile, cents=20)
     placed = pilot.place_call(db, profile=profile, call_id=call["id"], confirmation="CALL", callee_consent=True)
     assert placed["recorded"] is True
     assert placed["body"].startswith(RECORDING_LINE)

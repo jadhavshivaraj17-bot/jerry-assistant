@@ -21,7 +21,9 @@ JERRY is sold as a product. The relay is the authority for identity, seats, and 
 - A device token expires after 30 days. `POST /v1/auth/rotate` replaces the current token. **Remove lost device** (`POST /v1/auth/devices/revoke`) retires that device's tokens.
 - Every relay endpoint except `/health`, register, sign-in, and pair requires a bearer token. Pair and sign-in are rate limited. CORS allows only `localhost` and `127.0.0.1`.
 - Laptop commands are an allowlist. The phone signs the envelope with its token. A nonce cannot be replayed. Shutdown, file send, mail, and other risky commands wait for the laptop to confirm. The audit log records the command.
-- Research fetches resolve the host and refuse private, loopback, link-local, multicast, and cloud-metadata addresses, including `169.254.169.254`. Redirects are refused. Relay uploads are size-capped and limited to txt, pdf, png, jpg, docx, xlsx, and csv. Names cannot be paths.
+- Research fetches resolve the host and refuse private, loopback, link-local, multicast, and cloud-metadata addresses, including `169.254.169.254`. Redirects are refused. A model base URL sent through the relay has to be public HTTPS. The same private-address and redirect rules apply, so a client cannot aim the relay at the cloud metadata service or a machine on the relay's network. Keep a local model on the device. Relay uploads are size-capped and limited to txt, pdf, png, jpg, jpeg, docx, xlsx, csv, and zip. Names cannot be paths.
+- Laptop commands that open an app, a file, or a settings page only accept a plain name, a simple path, a level from 0 to 100, or a known settings page. A quote, semicolon, or other shell character is refused before the laptop builds the command.
+- The daily call cap is checked when the call is placed. The default cap is zero, so a call is not dialed until the owner raises it. The spoken script on the device always says it is an AI assistant.
 - `POST`, `APPLY`, `CALL`, `BUY`, `RECORD`, and `AUTO` are accepted only as typed text from an unlocked device. Voice, and the word sitting inside an email or a page, does not count. Spending limits and the daily purchase cap are checked on the relay. A new payee or a new phone number waits 24 hours. Premium-rate numbers are refused. Outbound calls must say they are an AI assistant and cannot be redirected.
 - The assistant will not read out or forward a password, a one-time code, or a card number. Likely scam messages (urgent payment, gift cards, OTP requests, impersonation, look-alike domains, hidden instructions) are stored as warnings and are not acted on.
 - Child profiles cannot perform those owner actions. Extra device seats are decided on the relay. A client cannot send `unlimited: true` and skip the check.
@@ -35,6 +37,8 @@ JERRY is sold as a product. The relay is the authority for identity, seats, and 
 - Billing is still a stub. The relay decides whether a seat is included, a transfer, or an extra device, and a client cannot send its own plan. Until a payment provider is connected, `accept_fee: true` records the fee locally and still pairs. Do not sell extra seats until that charge is real.
 - A modified copy of the app can still claim a confirmation was typed. Ship only the signed builds so customers are not on a cracked client.
 - DNS for a research fetch is checked immediately before the connection. A resolver that changes its answer in that gap is not fully closed.
+- A child who is only a mode on the parent's already signed-in device still presents that device token. Relay commands check the active profile. Owner screens such as erase and the spending limit follow the account on the token. Give a child a separate sign-in before you rely on that separation.
+- Privacy failure text (`GET /v1/privacy/failures`) is still public. It is the in-app copy for known errors, with no customer data.
 
 ## What the owner must do
 

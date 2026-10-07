@@ -27,11 +27,18 @@ _METADATA_HOSTS = frozenset(
 _MESSAGE = "That address is not a public web page."
 
 
-def assert_public_url(url: str, *, resolve: Callable[[str], list[str]] | None = None, resolve_names: bool = True) -> str:
+def assert_public_url(
+    url: str,
+    *,
+    resolve: Callable[[str], list[str]] | None = None,
+    resolve_names: bool = True,
+    https_only: bool = False,
+) -> str:
     parsed = urlparse((url or "").strip())
     if parsed.username or parsed.password:
         raise IdentityError("invalid_action", _MESSAGE)
-    if parsed.scheme not in {"http", "https"}:
+    allowed = {"https"} if https_only else {"http", "https"}
+    if parsed.scheme not in allowed:
         raise IdentityError("invalid_action", _MESSAGE)
     host = (parsed.hostname or "").strip().lower().rstrip(".")
     if not host or host in {"localhost"} or host.endswith(".local") or host.endswith(".internal"):

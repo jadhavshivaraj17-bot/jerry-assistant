@@ -87,6 +87,7 @@ void main() {
     final quiet = twilioCall(accountSid: 'AC123', authToken: 'auth-token', from: '+100', to: '+200', say: 'Ask about cement.', record: false);
     expect(quiet.url.contains('/Calls.json'), isTrue);
     expect(quiet.headers['Authorization']!.startsWith('Basic '), isTrue);
+    expect(Uri.decodeQueryComponent(quiet.body!), contains('This is an AI assistant'));
     expect(quiet.body!.contains(recordingLine), isFalse);
     final recorded = twilioCall(accountSid: 'AC123', authToken: 'auth-token', from: '+100', to: '+200', say: 'Ask about cement.', record: true);
     expect(Uri.decodeQueryComponent(recorded.body!), contains(recordingLine));

@@ -155,6 +155,7 @@ def test_posts_tasks_calls_and_orders_wait_for_a_yes(db, world):
     with pytest.raises(IdentityError):
         pilot.set_recording(db, profile=profile, enabled=True, confirmation="")
     assert pilot.state(db, profile=profile)["recording_opt_in"] is False
+    pilot.set_daily_limit(db, profile=profile, cents=20)
     pilot.remember_counterparty(db, profile=profile, kind="number", value="+971500000000", seen_at=datetime(2020, 1, 1))
     placed = pilot.place_call(db, profile=profile, call_id=call["id"], confirmation="CALL", callee_consent=False)
     assert placed["recorded"] is False

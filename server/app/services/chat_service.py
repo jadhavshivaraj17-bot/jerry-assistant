@@ -264,7 +264,9 @@ class ChatService:
                 messages=messages,
                 tools=_tool_schema(),
             )
-        except IdentityError:
+        except IdentityError as exc:
+            if "not a public" in str(exc):
+                return "That model address has to be a public HTTPS service. Nothing was sent.", []
             return "The language model didn't answer. Check the base URL, model, and API key.", []
         if not first.tool_calls:
             return _guard_reply(first.content, profile), []

@@ -34,6 +34,7 @@ class ScriptedPilotTransport {
 }
 
 const recordingLine = 'This call is being recorded.';
+const disclosureLine = 'This is an AI assistant calling on behalf of the owner.';
 const graphVersion = 'v21.0';
 
 const _hosts = {
@@ -314,7 +315,7 @@ String _basic(String accountSid, String authToken) {
 String _xml(String text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 PilotCall twilioCall({required String accountSid, required String authToken, required String from, required String to, required String say, required bool record}) {
-  final spoken = record ? '$recordingLine $say' : say;
+  final spoken = record ? '$disclosureLine $recordingLine $say' : '$disclosureLine $say';
   final twiml = '<Response><Say>${_xml(spoken)}</Say></Response>';
   return PilotCall(
     method: 'POST',

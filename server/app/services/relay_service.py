@@ -108,6 +108,7 @@ class RelayService:
         args = body.get("args") if isinstance(body.get("args"), dict) else None
         if args is None:
             raise IdentityError("invalid_action", "The command needs its arguments.")
+        assert_shell_args(name, args)
         utterance = body.get("utterance")
         if utterance is not None:
             parsed = parse_direct_command(str(utterance))
@@ -682,6 +683,31 @@ def _device_result(name: str, args: dict) -> str:
     if name == "restart":
         return "Restart the laptop."
     raise IdentityError("invalid_action", "That laptop command is not one I can run.")
+
+
+_APP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,80}$")
+_SETTINGS_PAGES = frozenset({"general", "wifi", "bluetooth", "display", "sound"})
+_SIMPLE_PATH = re.compile(r"^(?:[A-Za-z0-9/]|[A-Za-z]:[\\/])[A-Za-z0-9 ._:\\/-]{0,259}$")
+_APP_COMMANDS = frozenset({"open_app", "close_app", "switch_app"})
+_LEVEL_COMMANDS = frozenset({"set_volume", "set_brightness"})
+_PATH_COMMANDS = frozenset({"open_file", "reveal_file"})
+
+
+def assert_shell_args(name: str, args: dict) -> None:
+    """Names, paths, and levels that the laptop will paste into a command."""
+
+    if name in _APP_COMMANDS and not _APP_NAME.fullmatch(str(args.get("name") or "").strip()):
+        raise IdentityError("invalid_action", "That app name is not allowed.")
+    if name in _LEVEL_COMMANDS:
+        _percent(args.get("level"))
+    if name == "open_settings" and str(args.get("page") or "general").strip().lower() not in _SETTINGS_PAGES:
+        raise IdentityError("invalid_action", "That settings page is not allowed.")
+    if name in {"set_wifi", "set_bluetooth"} and str(args.get("state") or "on") not in {"on", "off"}:
+        raise IdentityError("invalid_action", "That switch only accepts on or off.")
+    if name in _PATH_COMMANDS:
+        path = str(args.get("path") or "").strip()
+        if not _SIMPLE_PATH.fullmatch(path) or ".." in path:
+            raise IdentityError("invalid_action", "That file path is not allowed.")
 
 
 def _plain_report(text: str) -> str:

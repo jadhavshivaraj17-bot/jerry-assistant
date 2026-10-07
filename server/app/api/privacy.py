@@ -74,6 +74,7 @@ def erase(
 @router.post("/events")
 def events(
     body: EventIn,
+    _access: Access = Depends(get_access),
     session: Session = Depends(get_session),
     privacy: PrivacyService = Depends(get_privacy),
 ) -> dict:

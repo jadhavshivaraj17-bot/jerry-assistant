@@ -33,6 +33,10 @@ DevicePlan desktopPlan(String platform, String name, Map<String, String> args, {
     final which = normalized == 'macos' ? 'macOS does not expose brightness to this app.' : 'Brightness is not available on this Linux session.';
     return DevicePlan(outcome: DeviceOutcome(ok: false, mode: 'unsupported', message: which));
   }
+  final rejected = _rejectedArgs(name, args);
+  if (rejected != null) {
+    return DevicePlan(outcome: DeviceOutcome(ok: false, mode: 'rejected', message: rejected));
+  }
   final command = _desktopCommand(normalized, name, args);
   if (command == null) {
     return DevicePlan(outcome: DeviceOutcome(ok: false, mode: 'unsupported', message: 'That control is not available on $normalized.'));
@@ -48,7 +52,39 @@ class _Command {
   final String message;
 }
 
-String _safe(String value) => value.replaceAll('"', '').replaceAll("'", '');
+final _appName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ._-]{0,80}$');
+final _simplePath = RegExp(r'^(?:[A-Za-z0-9/]|[A-Za-z]:[\\/])[A-Za-z0-9 ._:\\/-]{0,259}$');
+const _settingsPages = {'general', 'wifi', 'bluetooth', 'display', 'sound'};
+
+String? _rejectedArgs(String name, Map<String, String> args) {
+  if (name == 'open_app' || name == 'close_app' || name == 'switch_app') {
+    final app = (args['name'] ?? '').trim();
+    if (!_appName.hasMatch(app)) {
+      return 'That app name is not allowed.';
+    }
+  }
+  if (name == 'set_volume' || name == 'set_brightness') {
+    final level = int.tryParse((args['level'] ?? '').trim());
+    if (level == null || level < 0 || level > 100) {
+      return 'Use a level from 0 to 100.';
+    }
+  }
+  if (name == 'open_settings' && !_settingsPages.contains((args['page'] ?? 'general').trim().toLowerCase())) {
+    return 'That settings page is not allowed.';
+  }
+  if ((name == 'set_wifi' || name == 'set_bluetooth') && args['state'] != null && args['state'] != 'on' && args['state'] != 'off') {
+    return 'That switch only accepts on or off.';
+  }
+  if (name == 'open_file' || name == 'reveal_file') {
+    final path = (args['path'] ?? '').trim();
+    if (!_simplePath.hasMatch(path) || path.contains('..')) {
+      return 'That file path is not allowed.';
+    }
+  }
+  return null;
+}
+
+String _safe(String value) => value.trim();
 
 String? _filePath(String value) {
   final path = value.trim();
