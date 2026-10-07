@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import timedelta
 
 from fastapi import Depends, Header, Request
 from sqlalchemy.orm import Session
 
+from app.clock import utcnow
 from app.errors import IdentityError
 from app.models import AuthToken, Device, User
 from app.security_hash import hash_token
@@ -58,6 +60,9 @@ def get_access(
         if not device.trusted:
             raise IdentityError("device_unpaired", "Pair this device before using it.")
     if row.revoked_at is not None:
+        raise IdentityError("not_authenticated", "Sign in is required.")
+    expires = row.expires_at if row.expires_at is not None else row.created_at + timedelta(days=30)
+    if expires < utcnow():
         raise IdentityError("not_authenticated", "Sign in is required.")
     return Access(user=user, token=token, device=device)
 

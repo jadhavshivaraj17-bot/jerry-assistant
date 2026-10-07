@@ -114,6 +114,7 @@ def seed_account(session: Session, *, now: datetime, secret: str = "dev-secret")
             id=_id(),
             user_id=user_id,
             token_hash=hash_token(token),
+            expires_at=datetime(2099, 1, 1),
             created_at=now,
         )
     )

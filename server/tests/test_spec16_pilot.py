@@ -1,5 +1,7 @@
 """Phase 16: the owner's pilot. Nothing is posted, applied, called, or bought without a yes."""
 
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -153,6 +155,7 @@ def test_posts_tasks_calls_and_orders_wait_for_a_yes(db, world):
     with pytest.raises(IdentityError):
         pilot.set_recording(db, profile=profile, enabled=True, confirmation="")
     assert pilot.state(db, profile=profile)["recording_opt_in"] is False
+    pilot.remember_counterparty(db, profile=profile, kind="number", value="+971500000000", seen_at=datetime(2020, 1, 1))
     placed = pilot.place_call(db, profile=profile, call_id=call["id"], confirmation="CALL", callee_consent=False)
     assert placed["recorded"] is False
     assert placed["commitments"] is False
@@ -163,6 +166,7 @@ def test_posts_tasks_calls_and_orders_wait_for_a_yes(db, world):
 
     pilot.set_recording(db, profile=profile, enabled=True, confirmation="RECORD")
     consented = pilot.draft_call(db, profile=profile, number="+971500000001", goal="confirm delivery", now=NOW)
+    pilot.remember_counterparty(db, profile=profile, kind="number", value="+971500000001", seen_at=datetime(2020, 1, 1))
     recorded = pilot.place_call(db, profile=profile, call_id=consented["id"], confirmation="CALL", callee_consent=True)
     assert recorded["recorded"] is False
     assert recorded["commitments"] is False
@@ -179,6 +183,7 @@ def test_posts_tasks_calls_and_orders_wait_for_a_yes(db, world):
     assert "over the spending limit" in str(over.value)
     assert db.get(PilotItem, order["id"]).status == "prepared"
     pilot.set_limit(db, profile=profile, cents=2500)
+    pilot.remember_counterparty(db, profile=profile, kind="payee", value="Cement", seen_at=datetime(2020, 1, 1))
     bought = pilot.buy(db, profile=profile, order_id=order["id"], confirmation="BUY")
     assert bought["status"] == "purchased"
     with pytest.raises(IdentityError):

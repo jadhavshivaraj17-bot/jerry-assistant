@@ -1,0 +1,14 @@
+title = "JERRY"
+
+[allowlist]
+description = "Fixtures and docs. These are not live credentials."
+paths = [
+  '''docs/SECURITY.md''',
+  '''docs/RELEASE_SECURITY_CHECKLIST.md''',
+  '''server/tests/.*''',
+  '''client/test/.*''',
+]
+regexes = [
+  '''correct-horse''',
+  '''auth-token''',
+]

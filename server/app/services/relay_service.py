@@ -385,6 +385,9 @@ class RelayService:
         url = str(command.args.get("url") or "")
         if not _URL.fullmatch(url):
             raise IdentityError("invalid_action", "Only an http or https address can be opened.")
+        from app.services.ssrf import assert_public_url
+
+        assert_public_url(url, resolve_names=False)
         return {"result": f"Opened {url} on the laptop."}
 
     def _find_file(self, session, command: RelayCommand, now: datetime) -> dict:
@@ -699,8 +702,14 @@ def _percent(raw: object) -> str:
     return str(int(text))
 
 
+_ALLOWED_FILE_TYPES = frozenset({".txt", ".pdf", ".png", ".jpg", ".jpeg", ".docx", ".xlsx", ".csv", ".zip"})
+
+
 def _file_name(raw: str) -> str:
     name = raw.strip()
     if not _FILE_NAME.fullmatch(name) or "/" in name or "\\" in name or ".." in name:
         raise IdentityError("invalid_action", "Use a file name, not a path.")
+    suffix = Path(name).suffix.lower()
+    if suffix not in _ALLOWED_FILE_TYPES:
+        raise IdentityError("invalid_action", "That file type is not allowed on the relay.")
     return name

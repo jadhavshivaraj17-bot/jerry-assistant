@@ -2,7 +2,8 @@ services:
   jerry:
     build: .
     ports:
-      - "8787:8787"
+      # Host loopback only. A tunnel is an explicit choice. See docs/SECURITY.md.
+      - "127.0.0.1:8787:8787"
     environment:
       JERRY_DATABASE_URL: sqlite:////data/jerry.db
       JERRY_RELAY_DIR: /data/relay

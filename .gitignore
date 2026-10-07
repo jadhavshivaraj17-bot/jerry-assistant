@@ -6,3 +6,8 @@ __pycache__/
 server/data/
 *.db
 .DS_Store
+*.jks
+*.keystore
+*.p12
+*.pfx
+client/build/obfuscation-symbols/

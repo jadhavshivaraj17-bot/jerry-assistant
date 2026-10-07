@@ -98,6 +98,7 @@ class AuthToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -598,6 +599,9 @@ class PilotSettings(Base):
     daily_call_limit_cents: Mapped[int] = mapped_column(Integer, default=0)
     daily_spent_cents: Mapped[int] = mapped_column(Integer, default=0)
     spent_on: Mapped[str] = mapped_column(String(16), default="")
+    known_parties: Mapped[str] = mapped_column(Text, default="{}")
+    daily_purchase_cents: Mapped[int] = mapped_column(Integer, default=0)
+    purchase_day: Mapped[str] = mapped_column(String(16), default="")
 
 
 class PilotItem(Base):

@@ -12,6 +12,8 @@ import secrets
 import uuid
 from datetime import datetime, timedelta
 
+from app.clock import utcnow as wall_clock
+
 from sqlalchemy.orm import Session
 
 from app.errors import IdentityError
@@ -106,9 +108,14 @@ class AccountService:
         now: datetime,
         device_id: str | None = None,
     ) -> dict:
-        user = session.query(User).filter(User.email == _email(email)).one_or_none()
+        normalized = _email(email)
+        from app.services.rate_limit import clear, hit
+
+        user = session.query(User).filter(User.email == normalized).one_or_none()
         if user is None or not _password_ok(session, user.id, password):
+            hit(f"sign-in:{normalized}", now)
             raise IdentityError("not_authenticated", "That email or password is wrong.")
+        clear(f"sign-in:{normalized}")
         profile = self.identity.find_profile(session, user_id=user.id)
         assistant_id = profile.assistant_id if profile else None
         if device_id:
@@ -155,14 +162,19 @@ class AccountService:
         platform: str,
         now: datetime,
         accept_fee: bool = False,
+        attempt_key: str = "local",
     ) -> dict:
+        from app.services.rate_limit import clear, hit
+
         row = (
             session.query(PairingCode)
             .filter(PairingCode.code_hash == hash_token((code or "").strip().upper()))
             .one_or_none()
         )
         if row is None or row.consumed_at is not None or row.expires_at < now:
+            hit(f"pair:{attempt_key}", now)
             raise IdentityError("not_authenticated", "That pairing code is not valid.")
+        clear(f"pair:{attempt_key}")
         platform = _platform(platform)
         role = _role(platform)
         user = session.get(User, row.user_id)
@@ -370,8 +382,16 @@ class AccountService:
             "default_target_id": laptops[-1].id if laptops else None,
         }
 
+    def rotate_token(self, session: Session, *, user_id: str, token: str, device_id: str | None, now: datetime) -> str:
+        row = session.query(AuthToken).filter(AuthToken.token_hash == hash_token(token), AuthToken.user_id == user_id).one_or_none()
+        if row is None or row.revoked_at is not None:
+            raise IdentityError("not_authenticated", "Sign in is required.")
+        row.revoked_at = now
+        return self.issue_token(session, user_id=user_id, device_id=device_id or row.device_id, now=now)
+
     def issue_token(self, session: Session, *, user_id: str, device_id: str | None, now: datetime) -> str:
         token = secrets.token_urlsafe(32)
+        start = now if now > wall_clock() else wall_clock()
         _add(
             session,
             AuthToken(
@@ -380,6 +400,7 @@ class AccountService:
                 token_hash=hash_token(token),
                 device_id=device_id,
                 revoked_at=None,
+                expires_at=start + timedelta(days=30),
                 created_at=now,
             ),
         )

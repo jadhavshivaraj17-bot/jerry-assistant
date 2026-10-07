@@ -238,6 +238,9 @@ class MessageService:
             raise IdentityError("needs_confirmation", "Review the recipient and the text, then confirm. Nothing was sent.")
         target = _recipient(row.kind, recipient)
         text = _body(body, self.config)
+        from app.services.fraud import refuse_secret_share
+
+        refuse_secret_share(f"{target}\n{text}")
         if target != row.recipient or text != row.body:
             raise IdentityError(
                 "needs_confirmation",
@@ -288,6 +291,9 @@ class MessageService:
             raise IdentityError("invalid_action", "That message is not waiting to be sent from this device.")
         target = _recipient(row.kind, recipient)
         text = _body(body, self.config)
+        from app.services.fraud import refuse_secret_share
+
+        refuse_secret_share(f"{target}\n{text}")
         if target != row.recipient or text != row.body:
             raise IdentityError("needs_confirmation", "The recipient or the text does not match the draft. Nothing was sent.")
         row.status = "sent"

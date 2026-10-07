@@ -27,6 +27,9 @@ class AutoIn(BaseModel):
 
     enabled: bool
     confirmation: str = ""
+    confirmation_channel: str = "typed"
+    device_unlocked: bool = True
+    untrusted_text: str = ""
 
 
 class FlagIn(BaseModel):
@@ -39,6 +42,9 @@ class ApplyIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     confirmation: str = ""
+    confirmation_channel: str = "typed"
+    device_unlocked: bool = True
+    untrusted_text: str = ""
 
 
 class BrandIn(BaseModel):
@@ -60,6 +66,9 @@ class PostIn(BaseModel):
     action: str
     text: str = ""
     confirmation: str = ""
+    confirmation_channel: str = "typed"
+    device_unlocked: bool = True
+    untrusted_text: str = ""
 
 
 class TaskIn(BaseModel):
@@ -95,6 +104,9 @@ class PlaceIn(BaseModel):
 
     confirmation: str = ""
     callee_consent: bool = False
+    confirmation_channel: str = "typed"
+    device_unlocked: bool = True
+    untrusted_text: str = ""
 
 
 class LimitIn(BaseModel):
@@ -157,6 +169,14 @@ def get_pilot() -> PilotService:
     return PilotService()
 
 
+def _typed(body) -> dict:
+    return {
+        "confirmation_channel": body.confirmation_channel,
+        "device_unlocked": body.device_unlocked,
+        "untrusted_text": body.untrusted_text,
+    }
+
+
 @router.get("")
 def state(
     access: Access = Depends(get_access),
@@ -189,7 +209,7 @@ def auto_apply(
     pilot: PilotService = Depends(get_pilot),
 ) -> dict:
     profile = identity.get_profile(session, user_id=access.user.id)
-    return pilot.set_auto_apply(session, profile=profile, enabled=body.enabled, confirmation=body.confirmation)
+    return pilot.set_auto_apply(session, profile=profile, enabled=body.enabled, confirmation=body.confirmation, **_typed(body))
 
 
 @router.post("/browser")
@@ -237,7 +257,7 @@ def apply(
     pilot: PilotService = Depends(get_pilot),
 ) -> dict:
     profile = identity.get_profile(session, user_id=access.user.id)
-    return pilot.apply(session, profile=profile, application_id=application_id, confirmation=body.confirmation)
+    return pilot.apply(session, profile=profile, application_id=application_id, confirmation=body.confirmation, **_typed(body))
 
 
 @router.post("/brand")
@@ -294,6 +314,7 @@ def review_post(
         text=body.text,
         confirmation=body.confirmation,
         now=utcnow(),
+        **_typed(body),
     )
 
 
@@ -373,6 +394,7 @@ def place_call(
         call_id=call_id,
         confirmation=body.confirmation,
         callee_consent=body.callee_consent,
+        **_typed(body),
     )
 
 
@@ -385,7 +407,7 @@ def recording(
     pilot: PilotService = Depends(get_pilot),
 ) -> dict:
     profile = identity.get_profile(session, user_id=access.user.id)
-    return pilot.set_recording(session, profile=profile, enabled=body.enabled, confirmation=body.confirmation)
+    return pilot.set_recording(session, profile=profile, enabled=body.enabled, confirmation=body.confirmation, **_typed(body))
 
 
 @router.post("/limit")
@@ -428,7 +450,7 @@ def buy(
     pilot: PilotService = Depends(get_pilot),
 ) -> dict:
     profile = identity.get_profile(session, user_id=access.user.id)
-    return pilot.buy(session, profile=profile, order_id=order_id, confirmation=body.confirmation)
+    return pilot.buy(session, profile=profile, order_id=order_id, confirmation=body.confirmation, **_typed(body))
 
 
 @router.post("/region")

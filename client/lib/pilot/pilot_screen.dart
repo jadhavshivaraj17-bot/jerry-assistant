@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
+import '../security/guards.dart';
 
 class PilotScreen extends StatefulWidget {
   const PilotScreen({super.key, required this.api, required this.session});
@@ -172,7 +173,7 @@ class _PilotScreenState extends State<PilotScreen> {
                           widget.session,
                           method: 'POST',
                           path: '/v1/pilot/auto-apply',
-                          body: {'enabled': value, 'confirmation': _autoWord.text},
+                          body: typedBody(_autoWord.text, {'enabled': value}),
                         );
                         if (!mounted) {
                           return;
@@ -344,7 +345,7 @@ class _PilotScreenState extends State<PilotScreen> {
                           widget.session,
                           method: 'POST',
                           path: '/v1/pilot/posts/$postId',
-                          body: {'action': 'publish', 'confirmation': _post.text},
+                          body: typedBody(_post.text, {'action': 'publish'}),
                         ),
                       );
                     },
@@ -410,7 +411,7 @@ class _PilotScreenState extends State<PilotScreen> {
                           widget.session,
                           method: 'POST',
                           path: '/v1/pilot/recording',
-                          body: {'enabled': value, 'confirmation': _recordWord.text},
+                          body: typedBody(_recordWord.text, {'enabled': value}),
                         );
                         if (mounted) {
                           setState(() => _recording = result['recording_opt_in'] == true);
@@ -450,7 +451,7 @@ class _PilotScreenState extends State<PilotScreen> {
                           widget.session,
                           method: 'POST',
                           path: '/v1/pilot/calls/${draft['id']}/place',
-                          body: {'confirmation': _call.text, 'callee_consent': false},
+                          body: typedBody(_call.text, {'callee_consent': false}),
                         );
                         if (mounted) {
                           setState(() {

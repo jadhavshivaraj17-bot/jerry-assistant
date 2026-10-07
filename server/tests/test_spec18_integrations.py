@@ -1,6 +1,7 @@
 """Phase 18: real Pilot integrations behind the same confirmation words. HTTP is mocked."""
 
 import json
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -255,6 +256,7 @@ def test_twilio_calls_recording_inbound_and_daily_limit(db, world):
     pilot.set_recording(db, profile=profile, enabled=True, confirmation="RECORD")
     pilot.set_region(db, profile=profile, region="AE")
     call = pilot.draft_call(db, profile=profile, number="+971500000000", goal="ask about cement", now=NOW)
+    pilot.remember_counterparty(db, profile=profile, kind="number", value="+971500000000", seen_at=datetime(2020, 1, 1))
     placed = pilot.place_call(db, profile=profile, call_id=call["id"], confirmation="CALL", callee_consent=True)
     assert placed["recorded"] is True
     assert placed["body"].startswith(RECORDING_LINE)

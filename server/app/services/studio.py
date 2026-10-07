@@ -16,7 +16,7 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from datetime import datetime
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
@@ -530,20 +530,9 @@ def export_document(fmt: str, text: str, name: str = "draft") -> dict:
 
 
 def _public_http(url: str) -> str:
-    parsed = urlparse(url.strip())
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme not in {"http", "https"} or not host:
-        raise IdentityError("invalid_action", "That address is not a public web page.")
-    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local"):
-        raise IdentityError("invalid_action", "That address is not a public web page.")
-    if host.startswith("10.") or host.startswith("192.168.") or host.startswith("169.254."):
-        raise IdentityError("invalid_action", "That address is not a public web page.")
-    parts = host.split(".")
-    if len(parts) == 4 and all(part.isdigit() for part in parts):
-        first, second = int(parts[0]), int(parts[1])
-        if first == 172 and 16 <= second <= 31:
-            raise IdentityError("invalid_action", "That address is not a public web page.")
-    return url.strip()
+    from app.services.ssrf import assert_public_url
+
+    return assert_public_url(url)
 
 
 class WebSource:
@@ -595,10 +584,15 @@ class UrllibWeb(WebSource):
     def fetch(self, url: str) -> dict:
         import urllib.request
 
+        from app.services.ssrf import RefuseRedirect
+
         safe = _public_http(url)
         try:
-            with urllib.request.urlopen(safe, timeout=8) as response:
+            opener = urllib.request.build_opener(RefuseRedirect)
+            with opener.open(safe, timeout=8) as response:
                 raw = response.read(200_000).decode("utf-8", errors="replace")
+        except IdentityError:
+            raise
         except Exception as exc:
             raise IdentityError("invalid_action", "That page didn't load.") from exc
         text = re.sub(r"(?is)<script.*?>.*?</script>|<style.*?>.*?</style>|<[^>]+>", " ", raw)

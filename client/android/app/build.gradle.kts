@@ -30,11 +30,30 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            val store = System.getenv("JERRY_ANDROID_KEYSTORE")
+            if (!store.isNullOrBlank()) {
+                storeFile = file(store)
+                storePassword = System.getenv("JERRY_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("JERRY_ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("JERRY_ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            val store = System.getenv("JERRY_ANDROID_KEYSTORE")
+            val requireRelease = System.getenv("JERRY_REQUIRE_RELEASE_SIGNING") == "1"
+            if (!store.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (requireRelease) {
+                throw GradleException("Release signing secrets are missing. See docs/SECURITY.md. Nothing was signed with the debug key.")
+            } else {
+                // Local and CI builds keep the debug keystore until the owner sets the secrets above.
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 }

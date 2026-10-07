@@ -972,7 +972,11 @@ class HttpJerryApi implements JerryApi {
       throw ApiException('No matching jobs. Nothing was sent.');
     }
     final draft = await _json('POST', '/v1/pilot/jobs/${jobs.first['id']}/draft', token: session.token);
-    return _json('POST', '/v1/pilot/applications/${draft['id']}/apply', token: session.token, body: {'confirmation': confirmation});
+    return _json('POST', '/v1/pilot/applications/${draft['id']}/apply', token: session.token, body: {
+      'confirmation': confirmation,
+      'confirmation_channel': 'typed',
+      'device_unlocked': true,
+    });
   }
 
   @override
@@ -983,7 +987,11 @@ class HttpJerryApi implements JerryApi {
         {'name': 'Cement', 'qty': 1, 'cents': 2500},
       ],
     });
-    return _json('POST', '/v1/pilot/orders/${prepared['id']}/buy', token: session.token, body: {'confirmation': confirmation});
+    return _json('POST', '/v1/pilot/orders/${prepared['id']}/buy', token: session.token, body: {
+      'confirmation': confirmation,
+      'confirmation_channel': 'typed',
+      'device_unlocked': true,
+    });
   }
 }
 

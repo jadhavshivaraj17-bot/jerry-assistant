@@ -151,12 +151,28 @@ class PilotService:
         session.flush()
         return {"cv_saved": True, "auto_apply": settings.auto_apply}
 
-    def set_auto_apply(self, session: Session, *, profile: AssistantProfile, enabled: bool, confirmation: str) -> dict:
+    def set_auto_apply(
+        self,
+        session: Session,
+        *,
+        profile: AssistantProfile,
+        enabled: bool,
+        confirmation: str,
+        confirmation_channel: str = "typed",
+        device_unlocked: bool = True,
+        untrusted_text: str = "",
+    ) -> dict:
         settings = self._settings(session, profile)
-        if enabled and confirmation != self.config["confirmations"]["auto"]:
-            raise IdentityError(
-                "confirmation_required",
-                f"{self.config['linkedin_warning']} Type AUTO to turn auto-submit on. Nothing was changed.",
+        if enabled:
+            self._owner_word(
+                session,
+                profile,
+                confirmation=confirmation,
+                expected=self.config["confirmations"]["auto"],
+                channel=confirmation_channel,
+                device_unlocked=device_unlocked,
+                untrusted_text=untrusted_text,
+                failure=f"{self.config['linkedin_warning']} Type AUTO to turn auto-submit on. Nothing was changed.",
             )
         settings.auto_apply = bool(enabled)
         session.flush()
@@ -211,10 +227,28 @@ class PilotService:
         )
         return _view(row)
 
-    def apply(self, session: Session, *, profile: AssistantProfile, application_id: str, confirmation: str) -> dict:
+    def apply(
+        self,
+        session: Session,
+        *,
+        profile: AssistantProfile,
+        application_id: str,
+        confirmation: str,
+        confirmation_channel: str = "typed",
+        device_unlocked: bool = True,
+        untrusted_text: str = "",
+    ) -> dict:
         row = self._owned(session, profile, application_id, kind="application")
-        if confirmation != self.config["confirmations"]["apply"]:
-            raise IdentityError("confirmation_required", "Type APPLY to send this application. Nothing was sent.")
+        self._owner_word(
+            session,
+            profile,
+            confirmation=confirmation,
+            expected=self.config["confirmations"]["apply"],
+            channel=confirmation_channel,
+            device_unlocked=device_unlocked,
+            untrusted_text=untrusted_text,
+            failure="Type APPLY to send this application. Nothing was sent.",
+        )
         settings = self._settings(session, profile)
         payload = dict(row.payload or {})
         source = str(payload.get("source") or "")
@@ -313,7 +347,20 @@ class PilotService:
         )
         return _view(row)
 
-    def review_post(self, session: Session, *, profile: AssistantProfile, post_id: str, action: str, text: str, confirmation: str, now: datetime) -> dict:
+    def review_post(
+        self,
+        session: Session,
+        *,
+        profile: AssistantProfile,
+        post_id: str,
+        action: str,
+        text: str,
+        confirmation: str,
+        now: datetime,
+        confirmation_channel: str = "typed",
+        device_unlocked: bool = True,
+        untrusted_text: str = "",
+    ) -> dict:
         row = self._owned(session, profile, post_id, kind="post")
         if action == "edit":
             cleaned = (text or "").strip()
@@ -330,8 +377,16 @@ class PilotService:
                 raise IdentityError("invalid_action", "A rejected post is not scheduled.")
             row.status = "scheduled"
         elif action == "publish":
-            if confirmation != self.config["confirmations"]["post"]:
-                raise IdentityError("confirmation_required", "Type POST to publish this. Nothing was published.")
+            self._owner_word(
+                session,
+                profile,
+                confirmation=confirmation,
+                expected=self.config["confirmations"]["post"],
+                channel=confirmation_channel,
+                device_unlocked=device_unlocked,
+                untrusted_text=untrusted_text,
+                failure="Type POST to publish this. Nothing was published.",
+            )
             if row.status == "rejected":
                 raise IdentityError("invalid_action", "A rejected post is not published.")
             network = str((row.payload or {}).get("network") or "")
@@ -437,7 +492,9 @@ class PilotService:
             payload={"acted": False},
             now=now,
         )
-        return {**_view(row), "acted": False}
+        from app.services.fraud import scam_warning
+
+        return {**_view(row), "acted": False, "warning": scam_warning(text)}
 
     def draft_call(self, session: Session, *, profile: AssistantProfile, number: str, goal: str, now: datetime) -> dict:
         who = profile.user_display_name or profile.display_name or "the owner"
@@ -455,21 +512,75 @@ class PilotService:
         )
         return _view(row)
 
-    def set_recording(self, session: Session, *, profile: AssistantProfile, enabled: bool, confirmation: str) -> dict:
-        if enabled and confirmation != self.config["confirmations"]["record"]:
-            raise IdentityError("confirmation_required", f"{self.config['recording_note']} Type RECORD to allow it. Nothing was changed.")
+    def set_recording(
+        self,
+        session: Session,
+        *,
+        profile: AssistantProfile,
+        enabled: bool,
+        confirmation: str,
+        confirmation_channel: str = "typed",
+        device_unlocked: bool = True,
+        untrusted_text: str = "",
+    ) -> dict:
+        if enabled:
+            self._owner_word(
+                session,
+                profile,
+                confirmation=confirmation,
+                expected=self.config["confirmations"]["record"],
+                channel=confirmation_channel,
+                device_unlocked=device_unlocked,
+                untrusted_text=untrusted_text,
+                failure=f"{self.config['recording_note']} Type RECORD to allow it. Nothing was changed.",
+            )
         settings = self._settings(session, profile)
         settings.recording_opt_in = bool(enabled)
         session.flush()
         return {"recording_opt_in": settings.recording_opt_in, "note": self.config["recording_note"]}
 
-    def place_call(self, session: Session, *, profile: AssistantProfile, call_id: str, confirmation: str, callee_consent: bool) -> dict:
+    def place_call(
+        self,
+        session: Session,
+        *,
+        profile: AssistantProfile,
+        call_id: str,
+        confirmation: str,
+        callee_consent: bool,
+        confirmation_channel: str = "typed",
+        device_unlocked: bool = True,
+        untrusted_text: str = "",
+        now: datetime | None = None,
+    ) -> dict:
+        from app.clock import utcnow
+        from app.services.fraud import assert_ai_disclosure, assert_customer_number, assert_no_redirect, touch_counterparty
+
         row = self._owned(session, profile, call_id, kind="call")
-        if confirmation != self.config["confirmations"]["call"]:
-            raise IdentityError("confirmation_required", "Type CALL to place this call. Nothing was dialed.")
+        self._owner_word(
+            session,
+            profile,
+            confirmation=confirmation,
+            expected=self.config["confirmations"]["call"],
+            channel=confirmation_channel,
+            device_unlocked=device_unlocked,
+            untrusted_text=untrusted_text,
+            failure="Type CALL to place this call. Nothing was dialed.",
+        )
         if not row.title or row.title == "number missing":
             raise IdentityError("invalid_action", "Add the number you want called.")
+        number = assert_customer_number(row.title)
+        assert_ai_disclosure(row.body)
+        assert_no_redirect(row.body, number)
         settings = self._settings(session, profile)
+        moment = now or utcnow()
+        stored, ready = touch_counterparty(settings.known_parties, "number", number, moment)
+        settings.known_parties = stored
+        if not ready:
+            session.flush()
+            raise IdentityError(
+                "confirmation_required",
+                "That number is new. Wait 24 hours after you first save it. Nothing was dialed.",
+            )
         recorded = recording_allowed(region=settings.recording_region, record_opt_in=settings.recording_opt_in, callee_consent=callee_consent)
         script = f"{RECORDING_LINE}\n{row.body}" if recorded else row.body
         result = self.phone.place(row.title, script)
@@ -556,7 +667,9 @@ class PilotService:
             payload={"acted": False},
             now=now,
         )
-        return {**_view(row), "acted": False}
+        from app.services.fraud import scam_warning
+
+        return {**_view(row), "acted": False, "warning": scam_warning(message["text"])}
 
     def hangup(self, session: Session, *, profile: AssistantProfile, call_id: str) -> dict:
         row = self._owned(session, profile, call_id, kind="call")
@@ -586,14 +699,53 @@ class PilotService:
         )
         return _view(row)
 
-    def buy(self, session: Session, *, profile: AssistantProfile, order_id: str, confirmation: str) -> dict:
+    def buy(
+        self,
+        session: Session,
+        *,
+        profile: AssistantProfile,
+        order_id: str,
+        confirmation: str,
+        confirmation_channel: str = "typed",
+        device_unlocked: bool = True,
+        untrusted_text: str = "",
+        now: datetime | None = None,
+    ) -> dict:
+        from app.clock import utcnow
+        from app.services.fraud import charge_daily, touch_counterparty
+
         row = self._owned(session, profile, order_id, kind="order")
-        if confirmation != self.config["confirmations"]["buy"]:
-            raise IdentityError("confirmation_required", "Type BUY to place this order. Nothing was bought.")
+        self._owner_word(
+            session,
+            profile,
+            confirmation=confirmation,
+            expected=self.config["confirmations"]["buy"],
+            channel=confirmation_channel,
+            device_unlocked=device_unlocked,
+            untrusted_text=untrusted_text,
+            failure="Type BUY to place this order. Nothing was bought.",
+        )
         settings = self._settings(session, profile)
         total = int((row.payload or {}).get("total_cents") or 0)
-        if total > settings.spend_limit_cents:
-            raise IdentityError("invalid_action", "That total is over the spending limit. Nothing was bought.")
+        moment = now or utcnow()
+        spent, day = charge_daily(
+            settings.daily_purchase_cents,
+            settings.purchase_day,
+            total,
+            settings.spend_limit_cents,
+            moment.date().isoformat(),
+        )
+        payee = (row.title or "Order").strip()
+        stored, ready = touch_counterparty(settings.known_parties, "payee", payee, moment)
+        settings.known_parties = stored
+        if not ready:
+            session.flush()
+            raise IdentityError(
+                "confirmation_required",
+                "That payee is new. Wait 24 hours after you first save them. Nothing was bought.",
+            )
+        settings.daily_purchase_cents = spent
+        settings.purchase_day = day
         payload = dict(row.payload or {})
         payload["purchased"] = True
         row.payload = payload
@@ -617,12 +769,54 @@ class PilotService:
                 daily_call_limit_cents=0,
                 daily_spent_cents=0,
                 spent_on="",
+                known_parties="{}",
+                daily_purchase_cents=0,
+                purchase_day="",
             )
             session.add(row)
             session.flush()
         if row.assistant_id != profile.assistant_id:
             raise IdentityError("invariant", "Those pilot settings belong to another assistant.")
         return row
+
+    def remember_counterparty(self, session: Session, *, profile: AssistantProfile, kind: str, value: str, seen_at: datetime) -> None:
+        import json
+
+        settings = self._settings(session, profile)
+        try:
+            data = json.loads(settings.known_parties or "{}")
+        except json.JSONDecodeError:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        data[f"{kind}:{value}"] = seen_at.isoformat()
+        settings.known_parties = json.dumps(data, sort_keys=True)
+        session.flush()
+
+    def _owner_word(
+        self,
+        session: Session,
+        profile: AssistantProfile,
+        *,
+        confirmation: str,
+        expected: str,
+        channel: str,
+        device_unlocked: bool,
+        untrusted_text: str,
+        failure: str,
+    ) -> None:
+        from app.services.fraud import require_owner_confirmation
+
+        require_owner_confirmation(
+            session,
+            user_id=profile.user_id,
+            confirmation=confirmation,
+            expected=expected,
+            channel=channel,
+            device_unlocked=device_unlocked,
+            untrusted_text=untrusted_text,
+            failure=failure,
+        )
 
     def _owned(self, session: Session, profile: AssistantProfile, item_id: str, *, kind: str) -> PilotItem:
         row = session.get(PilotItem, item_id)

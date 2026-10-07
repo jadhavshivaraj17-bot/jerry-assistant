@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
@@ -101,9 +101,11 @@ def pairing_code(
 @router.post("/pair")
 def pair(
     body: PairIn,
+    request: Request,
     session: Session = Depends(get_session),
     accounts: AccountService = Depends(get_accounts),
 ) -> dict:
+    host = request.client.host if request.client is not None else "unknown"
     result = accounts.pair(
         session,
         code=body.code,
@@ -111,10 +113,27 @@ def pair(
         platform=body.platform,
         now=utcnow(),
         accept_fee=body.accept_fee,
+        attempt_key=host,
     )
     if result.get("status") == "rejected":
         return JSONResponse(result, status_code=402)
     return result
+
+
+@router.post("/rotate")
+def rotate(
+    access: Access = Depends(get_access),
+    session: Session = Depends(get_session),
+    accounts: AccountService = Depends(get_accounts),
+) -> dict:
+    token = accounts.rotate_token(
+        session,
+        user_id=access.user.id,
+        token=access.token,
+        device_id=access.device.id if access.device else None,
+        now=utcnow(),
+    )
+    return {"token": token, "device_id": access.device.id if access.device else None}
 
 
 @router.post("/devices/revoke")

@@ -20,6 +20,14 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Test
         run: pytest -q
+      - name: Dependency audit
+        run: |
+          python -m pip install --upgrade pip
+          pip install pip-audit
+          pip-audit
+      - name: Release security checks
+        working-directory: ${{ github.workspace }}
+        run: python scripts/check_release_security.py
       - name: Live smoke skips without keys
         run: python ../scripts/live_smoke.py
 
@@ -41,11 +49,15 @@ jobs:
       - name: Test
         run: flutter test
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --obfuscate --split-debug-info=build/obfuscation-symbols
+      - name: Checksum
+        run: sha256sum build/app/outputs/flutter-apk/app-release.apk > build/app/outputs/flutter-apk/app-release.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: jerry-android-release
-          path: client/build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            client/build/app/outputs/flutter-apk/app-release.apk
+            client/build/app/outputs/flutter-apk/app-release.apk.sha256
 
   windows:
     name: Windows desktop
@@ -66,11 +78,16 @@ jobs:
         run: flutter build windows --release
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath jerry-windows.zip
+        run: |
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath jerry-windows.zip
+          $hash = (Get-FileHash jerry-windows.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  jerry-windows.zip" | Out-File -Encoding ascii jerry-windows.zip.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: jerry-windows
-          path: client/jerry-windows.zip
+          path: |
+            client/jerry-windows.zip
+            client/jerry-windows.zip.sha256
 
   macos:
     name: macOS desktop
@@ -90,11 +107,28 @@ jobs:
       - name: Build
         run: flutter build macos --release
       - name: Zip
-        run: ditto -c -k --keepParent build/macos/Build/Products/Release/*.app jerry-macos.zip
+        run: |
+          ditto -c -k --keepParent build/macos/Build/Products/Release/*.app jerry-macos.zip
+          shasum -a 256 jerry-macos.zip > jerry-macos.zip.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: jerry-macos
-          path: client/jerry-macos.zip
+          path: |
+            client/jerry-macos.zip
+            client/jerry-macos.zip.sha256
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
 
   relay-image:
     name: Relay Docker image
