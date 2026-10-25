@@ -105,6 +105,7 @@ class PluginDesktopSession extends DesktopSession with WindowListener, TrayListe
       return;
     }
     await prepare();
+    await windowManager.restore();
     await windowManager.show();
     await windowManager.focus();
     _visible = true;

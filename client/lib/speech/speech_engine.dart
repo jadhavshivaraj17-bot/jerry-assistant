@@ -47,18 +47,43 @@ class ScriptedSpeech implements SpeechToTextEngine {
   }
 }
 
-/// What was said after the stored wake phrase, or null when the phrase was not heard.
+/// Always accepted, plus whatever phrase setup stored.
+const jerryWakeAliases = ['hi jerry', 'hey jerry', 'jerry'];
+
+/// What was said after the wake phrase, or null when no wake phrase was heard.
+/// The stored phrase and Hi Jerry, Hey Jerry, and Jerry all count. The longest match wins.
 String? commandAfterPhrase(String heard, String phrase) {
-  final spoken = heard.trim().toLowerCase().replaceAll(RegExp(r'[.!?]+$'), '');
-  final wake = phrase.trim().toLowerCase();
-  if (wake.isEmpty || spoken.isEmpty) {
+  final trimmed = heard.trim();
+  final spoken = trimmed.toLowerCase().replaceAll(RegExp(r'[.!?]+$'), '');
+  if (spoken.isEmpty) {
     return null;
   }
-  if (spoken == wake) {
-    return '';
+  final wakes = <String>[];
+  final stored = phrase.trim().toLowerCase();
+  if (stored.isNotEmpty) {
+    wakes.add(stored);
   }
-  if (spoken.startsWith('$wake ')) {
-    return heard.trim().substring(phrase.trim().length).trim();
+  for (final alias in jerryWakeAliases) {
+    if (!wakes.contains(alias)) {
+      wakes.add(alias);
+    }
+  }
+  if (wakes.isEmpty) {
+    return null;
+  }
+  wakes.sort((a, b) => b.length.compareTo(a.length));
+  for (final wake in wakes) {
+    if (spoken == wake) {
+      return '';
+    }
+    if (!spoken.startsWith(wake)) {
+      continue;
+    }
+    final rest = spoken.substring(wake.length);
+    if (!RegExp(r'^[.!?,]*($|\s)').hasMatch(rest)) {
+      continue;
+    }
+    return rest.replaceFirst(RegExp(r'^[.!?,]+\s*'), '').trim();
   }
   return null;
 }

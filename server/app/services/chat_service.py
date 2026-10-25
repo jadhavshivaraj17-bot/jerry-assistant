@@ -194,8 +194,11 @@ class ChatService:
             raise IdentityError("invalid_action", "Say something first.")
         if len(cleaned) > 4000:
             raise IdentityError("invalid_action", "That message is too long.")
-        self._store(session, profile, "user", cleaned, channel, now)
-        if _trusted(channel):
+        from app.services.fraud import financial_refusal
+
+        stored = "[financial request withheld]" if financial_refusal(cleaned) else cleaned
+        self._store(session, profile, "user", stored, channel, now)
+        if _trusted(channel) and stored == cleaned:
             from app.services.memory_service import MemoryService
 
             MemoryService(self.identity).learn_text(session, user_id=profile.user_id, text=cleaned, channel=channel, now=now)
@@ -230,6 +233,11 @@ class ChatService:
             return "Text from that channel can't instruct me."
         if _asks_for_rename(text):
             return "I can't change my name from chat. Change it in Settings."
+        from app.services.fraud import financial_refusal
+
+        blocked = financial_refusal(text)
+        if blocked:
+            return blocked
         return self._impersonation(text)
 
     def _answer(

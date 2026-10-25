@@ -11,6 +11,7 @@ from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.device import router as device_router
 from app.api.files import router as files_router
+from app.api.handoff import router as handoff_router
 from app.api.household import router as household_router
 from app.api.pilot import router as pilot_router
 from app.api.privacy import router as privacy_router
@@ -110,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(memory_router)
     app.include_router(studio_router)
     app.include_router(pilot_router)
+    app.include_router(handoff_router)
     return app
 
 

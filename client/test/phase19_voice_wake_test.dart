@@ -93,7 +93,8 @@ void main() {
     await desktop.setLaunchAtLogin(true);
     expect(desktop.launchAtLogin, isTrue);
 
-    expect(planWakeAnswer('', locked: true).speech, 'Yes?');
+    expect(planWakeAnswer('', locked: true).speech, defaultWakeGreeting);
+    expect(planWakeAnswer('', locked: true).listenAgain, isTrue);
     expect(planWakeAnswer('', locked: true).run, isFalse);
     expect(planWakeAnswer('what time is it', locked: true).run, isTrue);
     final blocked = planWakeAnswer('buy milk', locked: true);

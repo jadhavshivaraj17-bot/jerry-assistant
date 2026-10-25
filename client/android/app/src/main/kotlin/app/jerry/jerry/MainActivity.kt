@@ -37,10 +37,31 @@ class MainActivity : FlutterActivity() {
                 "setWakePhrase" -> {
                     val phrase = call.argument<String>("phrase") ?: ""
                     val voiceId = call.argument<String>("voiceId") ?: ""
+                    val greeting = call.argument<String>("greeting") ?: ""
                     getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).edit()
                         .putString(WakeBoot.PHRASE, phrase)
                         .putString(WakeBoot.VOICE, voiceId)
+                        .putString(WakeBoot.GREETING, greeting)
                         .apply()
+                    result.success(true)
+                }
+                "requestWakePermissions" -> requestWakePermissions(result)
+                "consumeWakeLaunch" -> {
+                    result.success(wakeLaunch)
+                    wakeLaunch = false
+                }
+                "openExternal" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    openExternal(url, result)
+                }
+                "dial" -> {
+                    val number = call.argument<String>("number") ?: ""
+                    openDialer(number, result)
+                }
+                "composeSms" -> {
+                    val recipient = call.argument<String>("recipient") ?: ""
+                    val body = call.argument<String>("body") ?: ""
+                    composeSms(recipient, body)
                     result.success(true)
                 }
                 "setFlutterListening" -> {
@@ -280,8 +301,61 @@ class MainActivity : FlutterActivity() {
         requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), CALENDAR_REQUEST)
     }
 
+    private var wakePermissionResult: MethodChannel.Result? = null
+
+    private fun requestWakePermissions(result: MethodChannel.Result) {
+        val needed = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isEmpty()) {
+            result.success(true)
+            return
+        }
+        wakePermissionResult = result
+        requestPermissions(needed.toTypedArray(), WAKE_PERMISSION_REQUEST)
+    }
+
+    private fun openExternal(url: String, result: MethodChannel.Result) {
+        if (url.isBlank() || !(url.startsWith("https://") || url.startsWith("http://"))) {
+            result.success(false)
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("open", error.message, null)
+        }
+    }
+
+    private fun openDialer(number: String, result: MethodChannel.Result) {
+        val cleaned = number.filter { it.isDigit() || it == '+' }
+        if (cleaned.length < 6) {
+            result.success(false)
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleaned")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("dial", error.message, null)
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == WAKE_PERMISSION_REQUEST) {
+            val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            wakePermissionResult?.success(granted)
+            wakePermissionResult = null
+            return
+        }
         if (requestCode != CALENDAR_REQUEST) {
             return
         }
@@ -319,7 +393,13 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CALENDAR_REQUEST = 41
+        private const val WAKE_PERMISSION_REQUEST = 42
         var wakeChannel: MethodChannel? = null
+        var wakeLaunch: Boolean = false
+
+        fun markWakeLaunch() {
+            wakeLaunch = true
+        }
 
         fun deliver(command: String): Boolean {
             val channel = wakeChannel ?: return false

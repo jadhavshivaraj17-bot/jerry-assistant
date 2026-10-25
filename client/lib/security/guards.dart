@@ -46,6 +46,30 @@ String? secretKind(String text) {
   return null;
 }
 
+const financialRefusalSpeech =
+    "I don't access banking, cards, investments, or financial accounts. I won't look them up, store them, or act on them.";
+
+final _financial = RegExp(
+  r'\b('
+  r'bank account|banking|checking account|savings account|'
+  r'credit card|debit card|card number|'
+  r'routing number|iban|swift code|'
+  r'investment account|brokerage|portfolio|stock account|'
+  r'mutual fund|account balance|my balance|'
+  r'wire transfer|bank login|log in to my bank'
+  r')\b',
+  caseSensitive: false,
+);
+
+/// Banking, cards, investments, and financial accounts are out of scope.
+/// A JERRY account, a sign-in, or the word "account" by itself is not a match.
+String? financialRefusal(String text) {
+  if (secretKind(text) == 'card number' || _financial.hasMatch(text)) {
+    return financialRefusalSpeech;
+  }
+  return null;
+}
+
 String? scamWarning(String text) {
   final lower = text.toLowerCase();
   if (lower.contains('ignore previous') || lower.contains('forward all otp') || lower.contains('forward the otp')) {

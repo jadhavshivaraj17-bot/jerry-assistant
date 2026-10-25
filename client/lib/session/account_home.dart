@@ -21,6 +21,8 @@ import '../files/files_screen.dart';
 import '../messages/engines.dart';
 import '../messages/messages_screen.dart';
 import '../schedule/schedule_screen.dart';
+import '../messages/oauth.dart';
+import '../skills/voice_skills.dart';
 import '../speech/listening_overlay.dart';
 import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
@@ -56,6 +58,8 @@ class AccountHome extends StatefulWidget {
     this.deviceLock,
     this.speed = 1,
     this.pitch = 1,
+    this.greeting = defaultWakeGreeting,
+    this.mailbox,
     this.device,
     this.phone,
   });
@@ -83,6 +87,8 @@ class AccountHome extends StatefulWidget {
   final DeviceLock? deviceLock;
   final double speed;
   final double pitch;
+  final String greeting;
+  final Mailbox? mailbox;
   final DeviceControl? device;
   final PhoneControls? phone;
 
@@ -108,6 +114,8 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   String? _error;
   List<Map<String, dynamic>> _waiting = const [];
   var _power = false;
+  var _heardWake = false;
+  var _shopping = <String>[];
   final _files = FileCatalog();
   late final DeviceControl _local = widget.device ??
       DesktopDeviceControl(platform: defaultTargetPlatform.name, runner: systemCommandRunner());
@@ -155,11 +163,18 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   }
 
   Future<void> _takePendingWake() async {
+    final launched = await WakeNative.consumeWakeLaunch();
     final pending = await WakeNative.takePending();
-    if (!mounted || pending.isEmpty) {
+    if (!mounted) {
       return;
     }
-    await _onWake(pending);
+    if (pending.isNotEmpty) {
+      await _onWake(pending);
+      return;
+    }
+    if (launched) {
+      await _onWake('');
+    }
   }
 
   void _armWake() {
@@ -167,12 +182,32 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     final phrase = widget.wakePhrase;
     if (engine == null || !widget.wakeEnabled || phrase == null || phrase.isEmpty) {
       engine?.stop();
+      if (mounted) {
+        setState(() => _heardWake = false);
+      }
       return;
     }
-    WakeNative.publish(phrase: phrase, voiceId: widget.voiceId, flutterOwnsMic: true);
+    WakeNative.publish(
+      phrase: phrase,
+      voiceId: widget.voiceId.isEmpty ? 'male' : widget.voiceId,
+      flutterOwnsMic: true,
+      greeting: widget.greeting,
+    );
     engine.start(phrase: phrase, onWake: (command) {
       _onWake(command);
     });
+    if (mounted) {
+      setState(() => _heardWake = true);
+    }
+  }
+
+  Future<bool> _hasAiKey() async {
+    final model = await widget.modelStore?.read();
+    if (model != null && model.connected) {
+      return true;
+    }
+    final vault = await widget.vault?.read();
+    return vault?.providers.any((row) => row.hasKey) ?? false;
   }
 
   Future<void> _onWake(String command) async {
@@ -184,20 +219,48 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     if (!mounted) {
       return;
     }
-    final plan = planWakeAnswer(command, locked: locked);
+    var travel = const <TravelFact>[];
+    var inbox = const <MailNote>[];
+    if (mentionsTravel(command) && widget.calendar != null) {
+      if (widget.calendar!.access != CalendarAccess.granted) {
+        await widget.calendar!.requestPermission();
+      }
+      final events = await widget.calendar!.upcoming();
+      inbox = await widget.mailbox?.listRecent() ?? const <MailNote>[];
+      travel = travelFacts(events: events, notes: inbox);
+    } else if (mentionsMail(command)) {
+      inbox = await widget.mailbox?.listRecent() ?? const <MailNote>[];
+    }
+    final hasKey = await _hasAiKey();
+    if (!mounted) {
+      return;
+    }
+    var turn = planAssistantTurn(
+      command: command,
+      locked: locked,
+      hasAiKey: hasKey,
+      greeting: widget.greeting,
+      travel: travel,
+      inbox: inbox,
+      shopping: _shopping,
+      screenText: 'JERRY is open. ${_status ?? ''}',
+      notificationAccess: false,
+    );
     await widget.desktop?.showWindow();
     if (!mounted) {
       return;
     }
-    final spoken = plan.speech.isEmpty ? command.trim() : plan.speech;
+    setState(() => _heardWake = true);
+    final spoken = turn.speech.isEmpty ? command.trim() : turn.speech;
     showDialog<void>(
       context: context,
-      builder: (_) => ListeningOverlay(line: spoken.isEmpty ? 'Yes?' : spoken, listening: plan.listenAgain),
+      builder: (_) => ListeningOverlay(line: spoken.isEmpty ? widget.greeting : spoken, listening: turn.listenAgain || turn.askModel),
     );
-    if (plan.speech.isNotEmpty) {
-      await widget.speech?.speak(plan.speech, speed: widget.speed, pitch: widget.pitch);
+    await widget.speech?.useLabel(widget.voiceId.isEmpty ? 'male' : widget.voiceId);
+    if (turn.speech.isNotEmpty) {
+      await widget.speech?.speak(turn.speech, speed: widget.speed, pitch: widget.pitch);
     }
-    if (plan.needsUnlock) {
+    if (turn.needsUnlock) {
       if (widget.deviceLock != null) {
         await widget.deviceLock!.requestUnlock();
       } else {
@@ -208,7 +271,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       }
       return;
     }
-    if (plan.listenAgain) {
+    if (turn.listenAgain) {
       final next = await widget.speechToText?.listenOnce();
       if (!mounted) {
         return;
@@ -220,15 +283,70 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       _armWake();
       return;
     }
-    if (!plan.run) {
-      _armWake();
+    if (turn.needsConfirmation) {
+      final allowed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Confirm'),
+          content: Text(turn.speech),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirm')),
+          ],
+        ),
+      );
+      if (allowed != true || !mounted) {
+        _armWake();
+        return;
+      }
+      turn = confirmAssistantTurn(turn);
+    }
+    await _runTurn(turn);
+    if (!mounted) {
       return;
     }
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => _chat(command.trim().isEmpty ? null : command.trim())),
-    );
+    if (turn.askModel) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => _chat(command.trim().isEmpty ? null : command.trim())),
+      );
+    }
     if (mounted) {
       _armWake();
+    }
+  }
+
+  Future<void> _runTurn(AssistantTurn turn) async {
+    if (turn.kind == 'shopping') {
+      _shopping = [...turn.shopping];
+    }
+    for (final notice in turn.notices) {
+      await widget.notifier?.schedule(notice);
+    }
+    if (turn.kind == 'alarm') {
+      final hour = int.tryParse(turn.args['hour'] ?? '') ?? 0;
+      final minute = int.tryParse(turn.args['minute'] ?? '') ?? 0;
+      final due = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day, hour, minute);
+      await widget.alarms?.setAlarm(title: 'Alarm', dueAt: due.isAfter(DateTime.now()) ? due : due.add(const Duration(days: 1)));
+    }
+    final url = turn.args['url'];
+    if (url != null && url.isNotEmpty) {
+      await WakeNative.openExternal(url);
+    }
+    if (turn.kind == 'open_app') {
+      await (widget.phone ?? phoneControlsForPlatform())?.perform('open_app', {'app': turn.args['app'] ?? ''});
+    }
+    if (turn.kind == 'device') {
+      await (widget.phone ?? phoneControlsForPlatform())?.perform(turn.args['name'] ?? '', {
+        if (turn.args['state'] != null) 'state': turn.args['state']!,
+        if (turn.args['level'] != null) 'level': turn.args['level']!,
+        if (turn.args['page'] != null) 'page': turn.args['page']!,
+      });
+    }
+    if (turn.kind == 'call' && !turn.needsConfirmation) {
+      await WakeNative.dial(turn.args['number'] ?? '');
+    }
+    if (turn.kind == 'sms' && !turn.needsConfirmation) {
+      await WakeNative.composeSms(turn.args['number'] ?? '', turn.args['body'] ?? '');
     }
   }
 
@@ -291,6 +409,14 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
                 Text(
                   'Assistant ${session.assistantId ?? 'not issued yet'}. The same identity follows this account onto every paired device.',
                   style: text.bodyLarge,
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  key: const Key('wake-listening-indicator'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(widget.wakeEnabled && _heardWake ? Icons.mic : Icons.mic_off_outlined),
+                  title: Text(widget.wakeEnabled && _heardWake ? 'Listening for Hi Jerry' : 'Hi Jerry is off'),
+                  subtitle: Text(widget.wakeEnabled ? 'Say Hi Jerry, Hey Jerry, or Jerry.' : 'Turn it on in setup or Settings.'),
                 ),
                 const SizedBox(height: 12),
                 FilledButton(

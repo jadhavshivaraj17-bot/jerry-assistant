@@ -12,7 +12,15 @@ import 'package:jerry/speech/speech_preview.dart';
 import 'package:jerry/speech/voice_match.dart';
 import 'package:jerry/text/bidi.dart';
 
+Future<void> openAdvanced(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('setup-advanced')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('setup-advanced')));
+  await tester.pumpAndSettle();
+}
+
 Future<void> chooseOwnMachine(WidgetTester tester) async {
+  await openAdvanced(tester);
   await tester.ensureVisible(find.text('On my own machine'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('On my own machine'));
@@ -68,6 +76,10 @@ void main() {
     expect(find.text('JERRY'), findsOneWidget);
     expect(find.textContaining('not preset'), findsOneWidget);
     expect(find.textContaining("I'm Jerry"), findsNothing);
+    expect(find.byKey(const Key('personal-sign-in')), findsOneWidget);
+    expect(find.byKey(const Key('personal-relay-url')), findsOneWidget);
+    expect(find.text('Set up step by step'), findsNothing);
+    await openAdvanced(tester);
     expect(find.text('Set up step by step'), findsOneWidget);
     expect(find.text('Shorter setup'), findsOneWidget);
     expect(find.text('Quick setup'), findsOneWidget);
@@ -453,6 +465,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const JerryApp());
     await tester.pumpAndSettle();
+    await openAdvanced(tester);
     expect(find.text('JERRY cloud'), findsOneWidget);
     await tester.ensureVisible(find.text('On my own machine'));
     await tester.pumpAndSettle();

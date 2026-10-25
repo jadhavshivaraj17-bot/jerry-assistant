@@ -65,6 +65,31 @@ def secret_kind(text: str) -> str | None:
     return None
 
 
+_FINANCIAL = re.compile(
+    r"(?i)\b("
+    r"bank account|banking|checking account|savings account|"
+    r"credit card|debit card|card number|"
+    r"routing number|iban|swift code|"
+    r"investment account|brokerage|portfolio|stock account|"
+    r"mutual fund|account balance|my balance|"
+    r"wire transfer|bank login|log in to my bank"
+    r")\b"
+)
+
+FINANCIAL_REFUSAL = (
+    "I don't access banking, cards, investments, or financial accounts. "
+    "I won't look them up, store them, or act on them."
+)
+
+
+def financial_refusal(text: str) -> str | None:
+    """A JERRY account or the word account by itself is not financial data."""
+
+    if secret_kind(text or "") == "card number" or _FINANCIAL.search(text or ""):
+        return FINANCIAL_REFUSAL
+    return None
+
+
 def refuse_secret_share(text: str) -> None:
     kind = secret_kind(text)
     if kind:

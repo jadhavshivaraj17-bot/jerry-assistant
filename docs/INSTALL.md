@@ -1,5 +1,21 @@
 # Install for the owner
 
+Android first. The phone install that avoids Play Protect and Samsung Auto Blocker is Google Play internal testing, not a sideloaded APK. Follow [PLAY_STORE.md](PLAY_STORE.md). The privacy-policy draft is [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
+
+## Android first launch (v0.1.1)
+
+1. On the laptop, start the relay and set `JERRY_OWNER_EMAILS` to the email you will type on the phone. Check `http://127.0.0.1:8787/health` on the laptop.
+2. On the phone, install JERRY from the Play internal-testing opt-in link while signed in as that tester. Leave Auto Blocker on. The GitHub APK is a checksummed fallback and is still an unknown-source install.
+3. Open JERRY. Personal mode is the first screen. In **Relay on your laptop**, replace `127.0.0.1` with the laptop’s address on the home network, for example `http://192.168.1.20:8787`. Tap **Sign in** and create the relay account with that email. This is not a Google account and not a bank.
+4. Allow the microphone and notifications. The screen should say **Listening for Hi Jerry**. Say “Hi Jerry”.
+5. Studio: add a Gemini API key (`gemini-3.8-flash` is already the model name). Add an OpenRouter key only if you want the free fallback.
+6. Messages: Gmail or Outlook client id, then sign in, if you want mail triage and the travel calendar. Notification access is optional and only for “read my notifications”.
+7. **Advanced** still has the JERRY cloud and the longer setup. You do not need it for this phone.
+
+Jerry will not open banking, cards, or investments. Calls and texts wait until you confirm. The email skill does not send.
+
+The notes below are the earlier Windows-and-phone walkthrough. The APK hash in that table is the old debug-signed universal build. Do not install that file.
+
 This is the setup for one person who has a Windows laptop and an Android phone. The relay runs on that laptop. The owner’s email is not in the repository. You type it when the relay starts.
 
 ## Owner walkthrough
@@ -81,7 +97,7 @@ CI publishes four downloadable artifacts on a green run:
 
 | Artifact | What it is |
 | --- | --- |
-| `jerry-android-release` | Android release APK. It is signed with the debug key until you add your own keystore. No keystore is in this repository. |
+| `jerry-android-release` | Android arm64 APK and Play app bundle. Signed with the upload key when the Actions secrets are set. Without those secrets the CI file is debug-signed; install the Play bundle or the `v0.1.1-test` release instead. The private keystore is not in this repository. |
 | `jerry-windows` | Zip of the Windows release build. Unzip it and run `jerry.exe`. |
 | `jerry-macos` | Zip of the macOS `.app`. |
 | `jerry-relay-image` | `docker save` of `jerry-relay:local`. Load it with `docker load -i jerry-relay.tar` if you do not want to build the image on the laptop. |

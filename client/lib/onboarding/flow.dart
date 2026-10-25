@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../product.dart';
 import '../messages/mail_setup.dart';
 import '../messages/oauth.dart';
 import '../schedule/briefing_choice.dart';
@@ -36,6 +37,7 @@ class OnboardingFlow extends StatefulWidget {
     this.onAlwaysListening,
     this.onPreviewCloud,
     this.onVoiceSaved,
+    this.onPersonal,
   });
 
   final DemoOnboarding controller;
@@ -56,6 +58,7 @@ class OnboardingFlow extends StatefulWidget {
   final ValueChanged<bool>? onAlwaysListening;
   final Future<String?> Function(String engine, String voice, String text)? onPreviewCloud;
   final VoidCallback? onVoiceSaved;
+  final VoidCallback? onPersonal;
 
   @override
   State<OnboardingFlow> createState() => _OnboardingFlowState();
@@ -193,6 +196,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   onHome: widget.onHome,
                   onSignIn: widget.onSignIn,
                   onRelay: widget.onRelay,
+                  onPersonal: widget.onPersonal,
                   onModel: widget.onModel,
                   wakeEnabled: widget.wakeEnabled,
                   onWake: widget.onWake,
@@ -238,6 +242,7 @@ class _StepBody extends StatelessWidget {
     required this.onHome,
     this.onSignIn,
     this.onRelay,
+    this.onPersonal,
     this.onModel,
     this.wakeEnabled = false,
     this.onWake,
@@ -261,6 +266,7 @@ class _StepBody extends StatelessWidget {
   final VoidCallback onHome;
   final VoidCallback? onSignIn;
   final ValueChanged<String>? onRelay;
+  final VoidCallback? onPersonal;
   final ValueChanged<ModelChoice>? onModel;
   final bool wakeEnabled;
   final ValueChanged<bool>? onWake;
@@ -284,6 +290,7 @@ class _StepBody extends StatelessWidget {
           onChanged: onChanged,
           onSignIn: onSignIn,
           onRelay: onRelay,
+          onPersonal: onPersonal,
         );
       case 'personality':
         return _Personality(controller: controller, snapshot: snapshot, onChanged: onChanged);
@@ -334,13 +341,14 @@ class _StepBody extends StatelessWidget {
   }
 }
 
-class _Welcome extends StatelessWidget {
+class _Welcome extends StatefulWidget {
   const _Welcome({
     required this.controller,
     required this.snapshot,
     required this.onChanged,
     this.onSignIn,
     this.onRelay,
+    this.onPersonal,
   });
 
   final DemoOnboarding controller;
@@ -348,13 +356,74 @@ class _Welcome extends StatelessWidget {
   final VoidCallback onChanged;
   final VoidCallback? onSignIn;
   final ValueChanged<String>? onRelay;
+  final VoidCallback? onPersonal;
+
+  @override
+  State<_Welcome> createState() => _WelcomeState();
+}
+
+class _WelcomeState extends State<_Welcome> {
+  var _advanced = false;
+  late final TextEditingController _relay = TextEditingController(text: selfHostedRelayUrl);
+
+  @override
+  void dispose() {
+    _relay.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final snapshot = widget.snapshot;
+    final onChanged = widget.onChanged;
+    final onSignIn = widget.onSignIn;
+    final onRelay = widget.onRelay;
     final chosen = snapshot.relayMode != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!_advanced) ...[
+          Text(
+            'Personal mode. One step: sign in to the relay on your laptop. Hi Jerry, a male voice, and Gemini gemini-3.8-flash are filled in. OpenRouter free models are the fallback. Add those keys in Studio. A listening indicator shows while the microphone is on.',
+            key: const Key('personal-setup'),
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('personal-relay-url'),
+            controller: _relay,
+            decoration: const InputDecoration(
+              labelText: 'Relay on your laptop',
+              helperText: 'On a phone, replace 127.0.0.1 with the laptop address, for example http://192.168.1.20:8787.',
+            ),
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            key: const Key('personal-sign-in'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            onPressed: () {
+              controller.personalSetup();
+              controller.setSelfHostedUrl(_relay.text);
+              widget.onPersonal?.call();
+              if (widget.onPersonal == null) {
+                onRelay?.call('self_hosted');
+                onSignIn?.call();
+              }
+              onChanged();
+            },
+            child: const Text('Sign in'),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            key: const Key('setup-advanced'),
+            onPressed: () => setState(() => _advanced = true),
+            child: const Text('Advanced'),
+          ),
+        ],
+        if (_advanced) ...[
         Text(
           'Choose how this device reaches the relay. JERRY will not pick one for you.',
           style: Theme.of(context).textTheme.bodyLarge,
@@ -437,6 +506,7 @@ class _Welcome extends StatelessWidget {
           'Friendly style and a suggested name. I still ask what to call you, and you can skip that. The summary comes before anything is finished.',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
+        ],
       ],
     );
   }
@@ -899,6 +969,12 @@ class _VoiceState extends State<_Voice> {
         Text(
           'These stay off until you turn one on. Saying the name does nothing until listening is on.',
           style: text.bodyMedium,
+        ),
+        const SizedBox(height: 8),
+        FilledButton(
+          key: const Key('enable-hi-jerry'),
+          onPressed: () => widget.onWake?.call(true),
+          child: const Text('Enable Hi Jerry'),
         ),
         SwitchListTile(
           key: const Key('setup-wake-toggle'),

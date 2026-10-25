@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'skills/voice_skills.dart';
 import 'speech/cloud_player.dart';
 import 'speech/desktop_session.dart';
 import 'speech/desktop_session_io.dart' if (dart.library.html) 'speech/desktop_session_web.dart';
@@ -25,7 +26,9 @@ import 'session/device_llm.dart';
 import 'speech/platform_speech_to_text.dart';
 import 'speech/speech_engine.dart';
 import 'speech/speech_preview.dart';
+import 'speech/wake_answer.dart';
 import 'speech/voice_match.dart';
+import 'studio/router.dart';
 import 'text/bidi.dart';
 import 'theme.dart';
 
@@ -116,6 +119,7 @@ class _JerryAppState extends State<JerryApp> {
   var _alwaysListening = false;
   var _tray = false;
   var _launchAtLogin = false;
+  var _greeting = defaultWakeGreeting;
   String? _cloudMessage;
 
   @override
@@ -141,6 +145,7 @@ class _JerryAppState extends State<JerryApp> {
     final assistant = await widget.speechSettings?.readAssistantName() ?? '';
     final engine = await widget.speechSettings?.readTtsEngine() ?? 'device';
     final cloudVoice = await widget.speechSettings?.readCloudVoice() ?? '';
+    final greeting = await widget.speechSettings?.readWakeGreeting() ?? '';
     if (!mounted) {
       return;
     }
@@ -156,6 +161,9 @@ class _JerryAppState extends State<JerryApp> {
     }
     if (relay != null) {
       _onboarding.chooseRelay(relay.mode);
+      if (relay.mode != 'hosted') {
+        _onboarding.setSelfHostedUrl(relay.url);
+      }
       if (widget.api == null) {
         _api = HttpJerryApi(baseUrl: relay.url);
       }
@@ -179,6 +187,7 @@ class _JerryAppState extends State<JerryApp> {
       _alwaysListening = always && (widget.backgroundWake?.supported ?? false);
       _tray = tray;
       _launchAtLogin = launch;
+      _greeting = greeting.trim().isEmpty ? defaultWakeGreeting : greeting.trim();
       _restoring = false;
     });
     widget.wakePresence?.alwaysListening = _alwaysListening;
@@ -297,9 +306,70 @@ class _JerryAppState extends State<JerryApp> {
     return message;
   }
 
-  void _rememberRelay(String mode) {
-    final choice = choiceFor(mode);
+  Future<void> _startPersonal() async {
+    final url = _onboarding.snapshot.relayUrl;
+    _onboarding.personalSetup();
+    if (url != null) {
+      _onboarding.setSelfHostedUrl(url);
+    }
+    _rememberRelay('self_hosted', url: _onboarding.snapshot.relayUrl);
+    await _rememberWake(true);
+    await _rememberVoice();
+    await widget.speechSettings?.writeWakeGreeting(defaultWakeGreeting);
+    _greeting = defaultWakeGreeting;
+    await widget.speech?.useLabel('male');
+    await widget.speechToText?.requestPermission();
+    await WakeNative.requestPermissions();
+    WakeNative.publish(phrase: 'Hey Jerry', voiceId: 'male', flutterOwnsMic: false, greeting: defaultWakeGreeting);
+    final vault = await widget.vault?.read();
+    if (vault == null || vault.providers.isEmpty) {
+      await widget.vault?.write(
+        ProviderVault(
+          providers: [
+            ProviderConfig(
+              id: 'gemini',
+              baseUrl: providerBaseDefaults['gemini']!,
+              model: modelDefaults['gemini']!,
+              enabled: false,
+            ),
+            ProviderConfig(
+              id: 'openrouter',
+              baseUrl: providerBaseDefaults['openrouter']!,
+              model: modelDefaults['openrouter']!,
+              enabled: false,
+            ),
+          ],
+        ),
+      );
+    }
+    await widget.modelStore?.write(
+      ModelChoice(
+        choice: 'pending',
+        baseUrl: providerBaseDefaults['gemini']!,
+        model: modelDefaults['gemini']!,
+        route: 'device',
+      ),
+    );
+    if (widget.backgroundWake?.supported ?? false) {
+      await _rememberAlways(true);
+    } else if (widget.desktop?.supported ?? false) {
+      await _rememberTray(true);
+      await _rememberLaunch(true);
+    }
+    if (mounted) {
+      setState(() => _signingIn = true);
+    }
+  }
+
+  void _rememberRelay(String mode, {String? url}) {
+    final custom = url?.trim();
+    final choice = custom != null && custom.isNotEmpty
+        ? RelayChoice(mode: mode == 'hosted' ? 'hosted' : 'self_hosted', url: custom)
+        : choiceFor(mode);
     _onboarding.chooseRelay(mode);
+    if (mode != 'hosted' && custom != null) {
+      _onboarding.setSelfHostedUrl(custom);
+    }
     widget.relayStore?.write(choice);
     if (widget.api == null) {
       _api = HttpJerryApi(baseUrl: choice.url);
@@ -335,6 +405,7 @@ class _JerryAppState extends State<JerryApp> {
               calendar: widget.calendar,
               wakePhrase: _onboarding.snapshot.wakePhrase,
               voiceId: _onboarding.snapshot.voiceId,
+              greeting: _greeting,
               trayMode: _tray,
               desktop: widget.desktop,
               speed: _onboarding.snapshot.speed,
@@ -408,6 +479,7 @@ class _JerryAppState extends State<JerryApp> {
                       onAlwaysListening: _rememberAlways,
                       onPreviewCloud: _previewCloud,
                       onVoiceSaved: _rememberVoice,
+                      onPersonal: _startPersonal,
                     ),
     );
   }

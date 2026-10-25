@@ -257,6 +257,10 @@ abstract class SpeechSettingsStore {
   Future<String> readCloudVoice();
 
   Future<void> writeCloudVoice(String id);
+
+  Future<String> readWakeGreeting();
+
+  Future<void> writeWakeGreeting(String greeting);
 }
 
 class MemorySpeechSettings implements SpeechSettingsStore {
@@ -269,6 +273,7 @@ class MemorySpeechSettings implements SpeechSettingsStore {
   var assistantName = '';
   var ttsEngine = 'device';
   var cloudVoice = '';
+  var wakeGreeting = '';
 
   @override
   Future<bool> readWake() async => wake;
@@ -341,6 +346,14 @@ class MemorySpeechSettings implements SpeechSettingsStore {
   Future<void> writeCloudVoice(String id) async {
     cloudVoice = id;
   }
+
+  @override
+  Future<String> readWakeGreeting() async => wakeGreeting;
+
+  @override
+  Future<void> writeWakeGreeting(String greeting) async {
+    wakeGreeting = greeting;
+  }
 }
 
 class SecureSpeechSettings implements SpeechSettingsStore {
@@ -355,6 +368,7 @@ class SecureSpeechSettings implements SpeechSettingsStore {
   static const nameKey = 'jerry.assistant-name';
   static const engineKey = 'jerry.tts-engine';
   static const cloudKey = 'jerry.cloud-voice';
+  static const greetingKey = 'jerry.wake-greeting';
   final FlutterSecureStorage _storage;
 
   @override
@@ -427,6 +441,14 @@ class SecureSpeechSettings implements SpeechSettingsStore {
   @override
   Future<void> writeCloudVoice(String id) {
     return _storage.write(key: cloudKey, value: id);
+  }
+
+  @override
+  Future<String> readWakeGreeting() async => await _storage.read(key: greetingKey) ?? '';
+
+  @override
+  Future<void> writeWakeGreeting(String greeting) {
+    return _storage.write(key: greetingKey, value: greeting);
   }
 }
 
