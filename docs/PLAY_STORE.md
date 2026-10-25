@@ -10,26 +10,24 @@ The v0.1.1 bundle is signed with an upload key. Play App Signing keeps the app s
 | --- | --- | --- |
 | `jerry-0.1.1-test.aab` | GitHub release `v0.1.1-test` | The bundle to upload. Signed with the upload key. |
 | `jerry-android-arm64.apk` | Same release | Sideload fallback only. Still an unknown source. |
-| `jerry-upload.jks` | Same release, not in git | Upload keystore. Alias `upload`. RSA 2048. Valid 10,000 days. |
-| `jerry-upload-pass.txt` | Same release, not in git | Store password and key password. They are the same. |
 | `client/android/play/upload_certificate.pem` | This repository | Public upload certificate. Safe to commit. |
 
-The private key is not in git. `scripts/check_release_security.py` fails the build if a `.jks` is committed. Copy the release assets onto a machine you control, then add the GitHub Actions secrets below so later CI builds use the same upload key.
+The private upload key is not in git and is not a release asset. `scripts/check_release_security.py` fails the build if a `.jks` is committed. CI signs with the Actions secrets below. The owner keeps the only other copy in a password manager.
 
 ## 1. Keep the upload key
 
-Download `jerry-upload.jks` and `jerry-upload-pass.txt` from the `v0.1.1-test` release. Store both in a password manager. Losing the upload key does not lose the app, because Play holds the app signing key, but the next upload is blocked until Google resets the upload key. That reset is a support request and is slow.
+The upload keystore and its password stay in GitHub Actions secrets and in the owner's password manager. They are not attached to a GitHub release. Losing the upload key does not lose the app, because Play holds the app signing key, but the next upload is blocked until Google resets the upload key. That reset is a support request and is slow.
 
-Create the Actions secrets on this private repository (Settings → Secrets and variables → Actions):
+The Actions secrets on this repository (Settings → Secrets and variables → Actions) are:
 
 | Secret | Value |
 | --- | --- |
-| `JERRY_ANDROID_KEYSTORE_BASE64` | `base64 -w0 jerry-upload.jks` |
-| `JERRY_ANDROID_KEYSTORE_PASSWORD` | The password in `jerry-upload-pass.txt` |
+| `JERRY_ANDROID_KEYSTORE_BASE64` | Base64 of the upload keystore |
+| `JERRY_ANDROID_KEYSTORE_PASSWORD` | Keystore store password |
 | `JERRY_ANDROID_KEY_ALIAS` | `upload` |
-| `JERRY_ANDROID_KEY_PASSWORD` | The same password |
+| `JERRY_ANDROID_KEY_PASSWORD` | Key password |
 
-CI uses those secrets when they exist and sets `JERRY_REQUIRE_RELEASE_SIGNING=1`. Without them, the CI APK is still signed with the debug key and must not be installed on the phone. Install the release bundle through Play, or the APK attached to `v0.1.1-test`.
+CI requires all four and sets `JERRY_REQUIRE_RELEASE_SIGNING=1`. A missing secret fails the Android job. The job does not fall back to the debug key. Install the release bundle through Play, or the APK attached to `v0.1.1-test`.
 
 A local release build reads `client/android/play/key.properties` and `client/android/play/jerry-upload.jks` when the environment variables are unset. Both paths are gitignored. `key.properties` looks like this:
 
