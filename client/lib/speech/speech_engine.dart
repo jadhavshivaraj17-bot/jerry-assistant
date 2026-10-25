@@ -13,7 +13,11 @@ abstract class SpeechToTextEngine {
 }
 
 class ScriptedSpeech implements SpeechToTextEngine {
-  ScriptedSpeech(this.lines, {this.grant = MicPermission.granted, this.isAvailable = true});
+  ScriptedSpeech(
+    this.lines, {
+    this.grant = MicPermission.granted,
+    this.isAvailable = true,
+  });
 
   final List<String?> lines;
   final MicPermission grant;
@@ -72,6 +76,8 @@ String? commandAfterPhrase(String heard, String phrase) {
     return null;
   }
   wakes.sort((a, b) => b.length.compareTo(a.length));
+  final suffix = RegExp(r'[.!?]+$').firstMatch(trimmed)?.group(0)?.length ?? 0;
+  final originalBody = trimmed.substring(0, trimmed.length - suffix);
   for (final wake in wakes) {
     if (spoken == wake) {
       return '';
@@ -83,7 +89,8 @@ String? commandAfterPhrase(String heard, String phrase) {
     if (!RegExp(r'^[.!?,]*($|\s)').hasMatch(rest)) {
       continue;
     }
-    return rest.replaceFirst(RegExp(r'^[.!?,]+\s*'), '').trim();
+    final originalRest = originalBody.substring(wake.length);
+    return originalRest.replaceFirst(RegExp(r'^[.!?,]+\s*'), '').trim();
   }
   return null;
 }
@@ -94,7 +101,10 @@ abstract class WakeWordEngine {
 
   String? get phrase;
 
-  Future<void> start({required String phrase, required void Function(String command) onWake});
+  Future<void> start({
+    required String phrase,
+    required void Function(String command) onWake,
+  });
 
   Future<void> stop();
 }
@@ -111,7 +121,10 @@ class ScriptedWakeWord implements WakeWordEngine {
   String? get phrase => _phrase;
 
   @override
-  Future<void> start({required String phrase, required void Function(String command) onWake}) async {
+  Future<void> start({
+    required String phrase,
+    required void Function(String command) onWake,
+  }) async {
     _phrase = phrase;
     _onWake = onWake;
     _listening = phrase.trim().isNotEmpty;
@@ -155,7 +168,10 @@ class OnDeviceWakeWord implements WakeWordEngine {
   bool get _front => isInFront?.call() ?? true;
 
   @override
-  Future<void> start({required String phrase, required void Function(String command) onWake}) async {
+  Future<void> start({
+    required String phrase,
+    required void Function(String command) onWake,
+  }) async {
     await stop();
     if (phrase.trim().isEmpty || !speech.available || !_front) {
       return;
@@ -170,8 +186,14 @@ class OnDeviceWakeWord implements WakeWordEngine {
     await _loop(generation, onWake);
   }
 
-  Future<void> _loop(int generation, void Function(String command) onWake) async {
-    while (_listening && generation == _generation && _front && _phrase != null) {
+  Future<void> _loop(
+    int generation,
+    void Function(String command) onWake,
+  ) async {
+    while (_listening &&
+        generation == _generation &&
+        _front &&
+        _phrase != null) {
       final heard = await speech.listenOnce();
       if (!_listening || generation != _generation || !_front) {
         break;

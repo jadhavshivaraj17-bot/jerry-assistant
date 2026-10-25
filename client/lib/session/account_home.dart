@@ -23,11 +23,11 @@ import '../messages/messages_screen.dart';
 import '../schedule/schedule_screen.dart';
 import '../messages/oauth.dart';
 import '../skills/voice_skills.dart';
-import '../speech/listening_overlay.dart';
 import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
 import '../speech/wake_answer.dart';
 import '../speech/desktop_session.dart';
+import '../theme.dart';
 import 'chat_screen.dart';
 import 'device_llm.dart';
 import 'token_store.dart';
@@ -96,7 +96,26 @@ class AccountHome extends StatefulWidget {
   State<AccountHome> createState() => _AccountHomeState();
 }
 
-class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
+enum _VoicePhase { idle, listening, speaking }
+
+class _Redraw extends ChangeNotifier {
+  var _disposed = false;
+
+  void ping() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+class _AccountHomeState extends State<AccountHome>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   PairingTicket? _ticket;
   final _pairCode = TextEditingController();
   final _pairName = TextEditingController(text: 'Laptop');
@@ -116,13 +135,25 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   var _power = false;
   var _heardWake = false;
   var _shopping = <String>[];
+  var _phase = _VoicePhase.idle;
+  String? _reply;
+  final _redraw = _Redraw();
+  late final AnimationController _pulse;
   final _files = FileCatalog();
-  late final DeviceControl _local = widget.device ??
-      DesktopDeviceControl(platform: defaultTargetPlatform.name, runner: systemCommandRunner());
+  late final DeviceControl _local =
+      widget.device ??
+      DesktopDeviceControl(
+        platform: defaultTargetPlatform.name,
+        runner: systemCommandRunner(),
+      );
 
   @override
   void initState() {
     super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
     _loadDevices();
     _loadRelay();
     _loadPower();
@@ -138,10 +169,15 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final handoff = widget.alwaysListening && (widget.backgroundWake?.supported ?? false);
+    final handoff =
+        widget.alwaysListening && (widget.backgroundWake?.supported ?? false);
     if (state != AppLifecycleState.resumed && handoff) {
       widget.wakeWord?.stop();
-      WakeNative.publish(phrase: widget.wakePhrase ?? '', voiceId: widget.voiceId, flutterOwnsMic: false);
+      WakeNative.publish(
+        phrase: widget.wakePhrase ?? '',
+        voiceId: widget.voiceId,
+        flutterOwnsMic: false,
+      );
       return;
     }
     if (state == AppLifecycleState.resumed || widget.trayMode) {
@@ -180,7 +216,10 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   void _armWake() {
     final engine = widget.wakeWord;
     final phrase = widget.wakePhrase;
-    if (engine == null || !widget.wakeEnabled || phrase == null || phrase.isEmpty) {
+    if (engine == null ||
+        !widget.wakeEnabled ||
+        phrase == null ||
+        phrase.isEmpty) {
       engine?.stop();
       if (mounted) {
         setState(() => _heardWake = false);
@@ -193,9 +232,12 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       flutterOwnsMic: true,
       greeting: widget.greeting,
     );
-    engine.start(phrase: phrase, onWake: (command) {
-      _onWake(command);
-    });
+    engine.start(
+      phrase: phrase,
+      onWake: (command) {
+        _onWake(command);
+      },
+    );
     if (mounted) {
       setState(() => _heardWake = true);
     }
@@ -215,7 +257,9 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       return;
     }
     widget.wakeWord?.stop();
-    final locked = widget.deviceLock != null ? await widget.deviceLock!.isLocked() : await WakeNative.isLocked();
+    final locked = widget.deviceLock != null
+        ? await widget.deviceLock!.isLocked()
+        : await WakeNative.isLocked();
     if (!mounted) {
       return;
     }
@@ -239,7 +283,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       command: command,
       locked: locked,
       hasAiKey: hasKey,
-      greeting: widget.greeting,
+      greeting: _screenGreeting(),
       travel: travel,
       inbox: inbox,
       shopping: _shopping,
@@ -252,15 +296,26 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     }
     setState(() => _heardWake = true);
     final spoken = turn.speech.isEmpty ? command.trim() : turn.speech;
-    showDialog<void>(
-      context: context,
-      builder: (_) => ListeningOverlay(line: spoken.isEmpty ? widget.greeting : spoken, listening: turn.listenAgain || turn.askModel),
+    final line = spoken.isEmpty ? _screenGreeting() : spoken;
+    _applyVoice(
+      line,
+      turn.speech.isNotEmpty ? _VoicePhase.speaking : _VoicePhase.listening,
     );
-    await widget.speech?.useLabel(widget.voiceId.isEmpty ? 'male' : widget.voiceId);
+    await widget.speech?.useLabel(
+      widget.voiceId.isEmpty ? 'male' : widget.voiceId,
+    );
     if (turn.speech.isNotEmpty) {
-      await widget.speech?.speak(turn.speech, speed: widget.speed, pitch: widget.pitch);
+      await widget.speech?.speak(
+        turn.speech,
+        speed: widget.speed,
+        pitch: widget.pitch,
+      );
+    }
+    if (!mounted) {
+      return;
     }
     if (turn.needsUnlock) {
+      _applyVoice(null, _VoicePhase.idle);
       if (widget.deviceLock != null) {
         await widget.deviceLock!.requestUnlock();
       } else {
@@ -272,6 +327,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       return;
     }
     if (turn.listenAgain) {
+      _applyVoice(null, _VoicePhase.listening);
       final next = await widget.speechToText?.listenOnce();
       if (!mounted) {
         return;
@@ -280,22 +336,31 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
         await _onWake(next);
         return;
       }
+      _applyVoice(null, _VoicePhase.idle);
       _armWake();
       return;
     }
     if (turn.needsConfirmation) {
+      _applyVoice(null, _VoicePhase.idle);
       final allowed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Confirm'),
           content: Text(turn.speech),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirm')),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Not now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Confirm'),
+            ),
           ],
         ),
       );
       if (allowed != true || !mounted) {
+        _applyVoice(null, _VoicePhase.idle);
         _armWake();
         return;
       }
@@ -307,12 +372,83 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     }
     if (turn.askModel) {
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => _chat(command.trim().isEmpty ? null : command.trim())),
+        MaterialPageRoute<void>(
+          builder: (_) => _chat(command.trim().isEmpty ? null : command.trim()),
+        ),
       );
     }
     if (mounted) {
+      _applyVoice(null, _VoicePhase.idle);
       _armWake();
     }
+  }
+
+  String _screenGreeting() =>
+      homeGreeting(DateTime.now(), greeting: widget.greeting);
+
+  void _applyVoice(String? line, _VoicePhase phase) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      if (line != null) {
+        _reply = line;
+      }
+      _phase = phase;
+    });
+    if (!mounted) {
+      return;
+    }
+    if (phase == _VoicePhase.idle) {
+      _pulse.stop();
+      _pulse.value = 0;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  void _leaveAccount() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.popUntil((route) => route.isFirst);
+    }
+    widget.onSignedOut();
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ListenableBuilder(
+          listenable: _redraw,
+          builder: (context, _) => _settingsScaffold(),
+        ),
+      ),
+    );
+  }
+
+  void _openReminders() {
+    final notifier = widget.notifier;
+    final alarms = widget.alarms;
+    final calendar = widget.calendar;
+    if (notifier == null || alarms == null || calendar == null) {
+      _onWake('remind me to drink water');
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Theme(
+          data: jerryTheme(Brightness.dark),
+          child: ScheduleScreen(
+            api: widget.api,
+            session: widget.session,
+            notifier: notifier,
+            alarms: alarms,
+            calendar: calendar,
+            speech: widget.speech,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _runTurn(AssistantTurn turn) async {
@@ -325,28 +461,47 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     if (turn.kind == 'alarm') {
       final hour = int.tryParse(turn.args['hour'] ?? '') ?? 0;
       final minute = int.tryParse(turn.args['minute'] ?? '') ?? 0;
-      final due = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day, hour, minute);
-      await widget.alarms?.setAlarm(title: 'Alarm', dueAt: due.isAfter(DateTime.now()) ? due : due.add(const Duration(days: 1)));
+      final due = DateTime(
+        DateTime.now().year,
+        DateTime.now().month,
+        DateTime.now().day,
+        hour,
+        minute,
+      );
+      await widget.alarms?.setAlarm(
+        title: 'Alarm',
+        dueAt: due.isAfter(DateTime.now())
+            ? due
+            : due.add(const Duration(days: 1)),
+      );
     }
     final url = turn.args['url'];
     if (url != null && url.isNotEmpty) {
       await WakeNative.openExternal(url);
     }
     if (turn.kind == 'open_app') {
-      await (widget.phone ?? phoneControlsForPlatform())?.perform('open_app', {'app': turn.args['app'] ?? ''});
+      await (widget.phone ?? phoneControlsForPlatform())?.perform('open_app', {
+        'app': turn.args['app'] ?? '',
+      });
     }
     if (turn.kind == 'device') {
-      await (widget.phone ?? phoneControlsForPlatform())?.perform(turn.args['name'] ?? '', {
-        if (turn.args['state'] != null) 'state': turn.args['state']!,
-        if (turn.args['level'] != null) 'level': turn.args['level']!,
-        if (turn.args['page'] != null) 'page': turn.args['page']!,
-      });
+      await (widget.phone ?? phoneControlsForPlatform())?.perform(
+        turn.args['name'] ?? '',
+        {
+          if (turn.args['state'] != null) 'state': turn.args['state']!,
+          if (turn.args['level'] != null) 'level': turn.args['level']!,
+          if (turn.args['page'] != null) 'page': turn.args['page']!,
+        },
+      );
     }
     if (turn.kind == 'call' && !turn.needsConfirmation) {
       await WakeNative.dial(turn.args['number'] ?? '');
     }
     if (turn.kind == 'sms' && !turn.needsConfirmation) {
-      await WakeNative.composeSms(turn.args['number'] ?? '', turn.args['body'] ?? '');
+      await WakeNative.composeSms(
+        turn.args['number'] ?? '',
+        turn.args['body'] ?? '',
+      );
     }
   }
 
@@ -384,372 +539,685 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     const MethodChannel('jerry/device').setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     widget.wakeWord?.stop();
+    _pulse.dispose();
+    _redraw.dispose();
     super.dispose();
   }
 
   @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _redraw.ping();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final session = widget.session;
+    return Theme(data: jerryTheme(Brightness.dark), child: _voiceHome());
+  }
+
+  Widget _voiceHome() {
+    final text = jerryTheme(Brightness.dark).textTheme;
+    final greeting = _screenGreeting();
+    final reply = _reply?.trim() ?? '';
     return Scaffold(
-      appBar: AppBar(title: const Text('JERRY')),
       body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(
-              key: const Key('account-home-list'),
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-              children: [
-                Text('Signed in', style: text.headlineSmall),
-                const SizedBox(height: 8),
-                Text(session.email, style: text.bodyLarge),
-                const SizedBox(height: 8),
-                Text(
-                  'Assistant ${session.assistantId ?? 'not issued yet'}. The same identity follows this account onto every paired device.',
-                  style: text.bodyLarge,
-                ),
-                const SizedBox(height: 12),
-                ListTile(
-                  key: const Key('wake-listening-indicator'),
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(widget.wakeEnabled && _heardWake ? Icons.mic : Icons.mic_off_outlined),
-                  title: Text(widget.wakeEnabled && _heardWake ? 'Listening for Hi Jerry' : 'Hi Jerry is off'),
-                  subtitle: Text(widget.wakeEnabled ? 'Say Hi Jerry, Hey Jerry, or Jerry.' : 'Turn it on in setup or Settings.'),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => _chat(null),
-                      ),
-                    );
-                  },
-                  child: const Text('Chat'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  key: const Key('open-reminders'),
-                  onPressed: () {
-                    final notifier = widget.notifier;
-                    final alarms = widget.alarms;
-                    final calendar = widget.calendar;
-                    if (notifier == null || alarms == null || calendar == null) {
-                      return;
-                    }
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ScheduleScreen(
-                          api: widget.api,
-                          session: widget.session,
-                          notifier: notifier,
-                          alarms: alarms,
-                          calendar: calendar,
-                          speech: widget.speech,
-                        ),
-                      ),
-                    );
-                  },
-                  child: const Text('Reminders'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  key: const Key('open-messages'),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => MessagesScreen(
-                          api: widget.api,
-                          session: widget.session,
-                          sms: PlatformSmsBridge(),
-                        ),
-                      ),
-                    );
-                  },
-                  child: const Text('Messages'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  key: const Key('open-files'),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => FilesScreen(api: widget.api, session: widget.session, catalog: _files),
-                      ),
-                    );
-                  },
-                  child: const Text('Files'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  key: const Key('open-memory'),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => MemoryScreen(api: widget.api, session: widget.session),
-                      ),
-                    );
-                  },
-                  child: const Text('What do you know about me?'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  key: const Key('open-studio'),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => StudioScreen(api: widget.api, session: widget.session, vault: widget.vault),
-                      ),
-                    );
-                  },
-                  child: const Text('Studio'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  key: const Key('open-pilot'),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => PilotScreen(api: widget.api, session: widget.session),
-                      ),
-                    );
-                  },
-                  child: const Text('Pilot'),
-                ),
-                if (_waiting.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text('Waiting on this laptop', style: text.titleMedium),
-                  for (final command in _waiting)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: _LaptopReview(
-                        command: command,
-                        onConfirm: () => command['status'] == 'queued' ? _runQueued(command) : _confirmLaptop(command),
-                      ),
-                    ),
-                ],
-                const SizedBox(height: 8),
-                AlwaysListeningSwitch(
-                  enabled: widget.alwaysListening,
-                  wakeEnabled: widget.wakeEnabled,
-                  supported: widget.backgroundWake?.supported ?? false,
-                  onChanged: widget.onAlwaysListening ?? (_) {},
-                ),
-                const SizedBox(height: 16),
-                Text('Laptop power', style: text.titleMedium),
-                SwitchListTile(
-                  key: const Key('device-power'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Allow shut down and restart'),
-                  subtitle: const Text(
-                    'Off until you turn this on. Locking the screen, closing an app, and these power actions still ask on the laptop before they run.',
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxHeight < 700;
+            final orb = compact ? 128.0 : 176.0;
+            return Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    compact ? 4 : 8,
+                    8,
+                    compact ? 12 : 20,
                   ),
-                  value: _power,
-                  onChanged: (value) async {
-                    try {
-                      final enabled = await widget.api.setDevicePower(widget.session, enabled: value);
-                      if (!mounted) {
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'JERRY',
+                            style: text.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.4,
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            key: const Key('open-settings'),
+                            tooltip: 'Settings',
+                            onPressed: _openSettings,
+                            icon: const Icon(Icons.settings_outlined),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        greeting,
+                        key: const Key('home-greeting'),
+                        style: text.titleMedium?.copyWith(height: 1.3),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          child: DecoratedBox(
+                            key: const Key('home-reply'),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF221E1A),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: const Color(0xFF3A332C),
+                              ),
+                            ),
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                reply.isEmpty
+                                    ? "Jerry's reply will show here."
+                                    : reply,
+                                style: text.bodyLarge?.copyWith(
+                                  height: 1.35,
+                                  color: reply.isEmpty
+                                      ? const Color(0xFF8A8178)
+                                      : const Color(0xFFF6F1EA),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Center(child: _orb(orb)),
+                      const SizedBox(height: 12),
+                      Text(
+                        _phase == _VoicePhase.listening
+                            ? 'Listening'
+                            : _phase == _VoicePhase.speaking
+                            ? 'Speaking'
+                            : 'Say "Hi Jerry" or tap',
+                        key: const Key('wake-listening-indicator'),
+                        textAlign: TextAlign.center,
+                        style: text.bodyMedium?.copyWith(
+                          color: const Color(0xFFD9C8BA),
+                        ),
+                      ),
+                      SizedBox(height: compact ? 12 : 18),
+                      Row(
+                        children: [
+                          _QuickTile(
+                            tileKey: const Key('tile-travel'),
+                            icon: Icons.flight_takeoff,
+                            label: 'Travel',
+                            onTap: () => _onWake('check my travel schedule'),
+                          ),
+                          _QuickTile(
+                            tileKey: const Key('tile-reminders'),
+                            icon: Icons.notifications_none,
+                            label: 'Reminders',
+                            onTap: _openReminders,
+                          ),
+                          _QuickTile(
+                            tileKey: const Key('tile-email'),
+                            icon: Icons.mail_outline,
+                            label: 'Email',
+                            onTap: () => _onWake('check my emails'),
+                          ),
+                          _QuickTile(
+                            tileKey: const Key('tile-music'),
+                            icon: Icons.music_note,
+                            label: 'Music',
+                            caption: 'YouTube',
+                            onTap: () =>
+                                _onWake('play Bollywood songs on YouTube'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _orb(double size) {
+    final active = _phase != _VoicePhase.idle;
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, _) {
+        final t = active ? _pulse.value : 0.0;
+        return Transform.scale(
+          scale: 1 + t * 0.06,
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const RadialGradient(
+                colors: [
+                  Color(0xFFF6D2B8),
+                  Color(0xFFE2A07A),
+                  Color(0xFF7A432C),
+                ],
+                stops: [0.15, 0.55, 1],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFE2A07A)
+                      .withValues(alpha: 0.22 + t * 0.38),
+                  blurRadius: 16 + t * 22,
+                  spreadRadius: 1 + t * 8,
+                ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                key: const Key('home-orb'),
+                customBorder: const CircleBorder(),
+                onTap: () => _onWake(''),
+                child: Icon(
+                  _phase == _VoicePhase.speaking ? Icons.volume_up : Icons.mic,
+                  size: size * 0.36,
+                  color: const Color(0xFF2A1812),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _settingsScaffold() {
+    final text = jerryTheme(Brightness.dark).textTheme;
+    final session = widget.session;
+    return Theme(
+      data: jerryTheme(Brightness.dark),
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Settings')),
+        body: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: ListView(
+                key: const Key('account-home-list'),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                children: [
+                  Text('Signed in', style: text.headlineSmall),
+                  const SizedBox(height: 8),
+                  Text(session.email, style: text.bodyLarge),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Assistant ${session.assistantId ?? 'not issued yet'}. The same identity follows this account onto every paired device.',
+                    style: text.bodyLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    key: const Key('wake-listening-indicator'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      widget.wakeEnabled && _heardWake
+                          ? Icons.mic
+                          : Icons.mic_off_outlined,
+                    ),
+                    title: Text(
+                      widget.wakeEnabled && _heardWake
+                          ? 'Listening for Hi Jerry'
+                          : 'Hi Jerry is off',
+                    ),
+                    subtitle: Text(
+                      widget.wakeEnabled
+                          ? 'Say Hi Jerry, Hey Jerry, or Jerry.'
+                          : 'Turn it on in setup or Settings.',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => _chat(null)),
+                      );
+                    },
+                    child: const Text('Chat'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-reminders'),
+                    onPressed: () {
+                      final notifier = widget.notifier;
+                      final alarms = widget.alarms;
+                      final calendar = widget.calendar;
+                      if (notifier == null ||
+                          alarms == null ||
+                          calendar == null) {
                         return;
                       }
-                      setState(() {
-                        _power = enabled;
-                        _local.powerEnabled = enabled;
-                        _error = null;
-                      });
-                    } on ApiException catch (error) {
-                      setState(() => _error = error.message);
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                Text('Devices', style: text.titleMedium),
-                const SizedBox(height: 8),
-                Text(
-                  'Pick the laptop this phone should command. The newest paired laptop is selected until you choose another. A base plan includes one phone and one laptop. Another device, or a replacement, asks you to accept the fee before it is paired.',
-                  style: text.bodyMedium,
-                ),
-                const SizedBox(height: 8),
-                for (final device in _devices.where((item) => !item.revoked))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(device.name, style: text.titleSmall),
-                        Text('${device.role} · ${device.platform}', style: text.bodyMedium),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            TextButton(
-                              onPressed: () => setState(() {
-                                _renameId = device.id;
-                                _rename.text = device.name;
-                              }),
-                              child: const Text('Rename'),
-                            ),
-                            TextButton(onPressed: () => _remove(device), child: const Text('Remove')),
-                          ],
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ScheduleScreen(
+                            api: widget.api,
+                            session: widget.session,
+                            notifier: notifier,
+                            alarms: alarms,
+                            calendar: calendar,
+                            speech: widget.speech,
+                          ),
                         ),
-                      ],
-                    ),
+                      );
+                    },
+                    child: const Text('Reminders'),
                   ),
-                if (_renameId != null) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-messages'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MessagesScreen(
+                            api: widget.api,
+                            session: widget.session,
+                            sms: PlatformSmsBridge(),
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Messages'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-files'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => FilesScreen(
+                            api: widget.api,
+                            session: widget.session,
+                            catalog: _files,
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Files'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-memory'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MemoryScreen(
+                            api: widget.api,
+                            session: widget.session,
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('What do you know about me?'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-studio'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => StudioScreen(
+                            api: widget.api,
+                            session: widget.session,
+                            vault: widget.vault,
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Studio'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-pilot'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => PilotScreen(
+                            api: widget.api,
+                            session: widget.session,
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Pilot'),
+                  ),
+                  if (_waiting.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text('Waiting on this laptop', style: text.titleMedium),
+                    for (final command in _waiting)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: _LaptopReview(
+                          command: command,
+                          onConfirm: () => command['status'] == 'queued'
+                              ? _runQueued(command)
+                              : _confirmLaptop(command),
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: 8),
+                  AlwaysListeningSwitch(
+                    enabled: widget.alwaysListening,
+                    wakeEnabled: widget.wakeEnabled,
+                    supported: widget.backgroundWake?.supported ?? false,
+                    onChanged: widget.onAlwaysListening ?? (_) {},
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Laptop power', style: text.titleMedium),
+                  SwitchListTile(
+                    key: const Key('device-power'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Allow shut down and restart'),
+                    subtitle: const Text(
+                      'Off until you turn this on. Locking the screen, closing an app, and these power actions still ask on the laptop before they run.',
+                    ),
+                    value: _power,
+                    onChanged: (value) async {
+                      try {
+                        final enabled = await widget.api.setDevicePower(
+                          widget.session,
+                          enabled: value,
+                        );
+                        if (!mounted) {
+                          return;
+                        }
+                        setState(() {
+                          _power = enabled;
+                          _local.powerEnabled = enabled;
+                          _error = null;
+                        });
+                      } on ApiException catch (error) {
+                        setState(() => _error = error.message);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Devices', style: text.titleMedium),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Pick the laptop this phone should command. The newest paired laptop is selected until you choose another. A base plan includes one phone and one laptop. Another device, or a replacement, asks you to accept the fee before it is paired.',
+                    style: text.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  for (final device in _devices.where((item) => !item.revoked))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(device.name, style: text.titleSmall),
+                          Text(
+                            '${device.role} · ${device.platform}',
+                            style: text.bodyMedium,
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              TextButton(
+                                onPressed: () => setState(() {
+                                  _renameId = device.id;
+                                  _rename.text = device.name;
+                                }),
+                                child: const Text('Rename'),
+                              ),
+                              TextButton(
+                                onPressed: () => _remove(device),
+                                child: const Text('Remove'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (_renameId != null) ...[
+                    TextField(
+                      key: const Key('rename-device-field'),
+                      controller: _rename,
+                      decoration: const InputDecoration(
+                        labelText: 'New device name',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: _saveName,
+                      child: const Text('Save name'),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    onPressed: _showCode,
+                    child: const Text('Add a device'),
+                  ),
+                  if (_ticket != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _ticket!.code,
+                      key: const Key('pairing-code'),
+                      style: text.displaySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: QrImageView(
+                        data: _ticket!.qrPayload,
+                        size: 180,
+                        backgroundColor: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SelectableText(_ticket!.qrPayload),
+                  ],
+                  const SizedBox(height: 20),
+                  Text('Pair this device', style: text.titleMedium),
+                  const SizedBox(height: 8),
                   TextField(
-                    key: const Key('rename-device-field'),
-                    controller: _rename,
-                    decoration: const InputDecoration(labelText: 'New device name', border: OutlineInputBorder()),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton(onPressed: _saveName, child: const Text('Save name')),
-                ],
-                const SizedBox(height: 8),
-                FilledButton(onPressed: _showCode, child: const Text('Add a device')),
-                if (_ticket != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_ticket!.code, key: const Key('pairing-code'), style: text.displaySmall),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: QrImageView(
-                      data: _ticket!.qrPayload,
-                      size: 180,
-                      backgroundColor: Colors.white,
+                    key: const Key('pair-code-field'),
+                    controller: _pairCode,
+                    decoration: const InputDecoration(
+                      labelText: 'Pairing code',
+                      border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 8),
-                  SelectableText(_ticket!.qrPayload),
-                ],
-                const SizedBox(height: 20),
-                Text('Pair this device', style: text.titleMedium),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('pair-code-field'),
-                  controller: _pairCode,
-                  decoration: const InputDecoration(labelText: 'Pairing code', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('pair-name-field'),
-                  controller: _pairName,
-                  decoration: const InputDecoration(labelText: 'Name this laptop', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 8),
-                DropdownButton<String>(
-                  key: const Key('pair-platform'),
-                  isExpanded: true,
-                  value: _pairPlatform,
-                  items: const [
-                    DropdownMenuItem(value: 'macos', child: Text('Mac')),
-                    DropdownMenuItem(value: 'windows', child: Text('Windows')),
-                  ],
-                  onChanged: (value) => setState(() => _pairPlatform = value ?? 'macos'),
-                ),
-                const SizedBox(height: 8),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _acceptFee,
-                  onChanged: (value) => setState(() => _acceptFee = value ?? false),
-                  title: const Text('Accept the extra-device or transfer fee'),
-                  controlAffinity: ListTileControlAffinity.leading,
-                ),
-                OutlinedButton(onPressed: _pair, child: const Text('Pair laptop')),
-                const SizedBox(height: 20),
-                Text('Ask the laptop', style: text.titleMedium),
-                const SizedBox(height: 8),
-                Text(
-                  'The phone sends a signed command through the relay. The laptop confirms anything risky, runs it, and the result comes back here, including when you are away from home.',
-                  style: text.bodyMedium,
-                ),
-                const SizedBox(height: 8),
-                DropdownButton<String>(
-                  key: const Key('laptop-device-field'),
-                  isExpanded: true,
-                  value: _laptopValue(),
-                  hint: const Text('Choose a laptop'),
-                  items: [
-                    for (final laptop in _devices.where((item) => item.role == 'laptop' && item.trusted && !item.revoked))
-                      DropdownMenuItem(value: laptop.id, child: Text(laptop.name)),
-                  ],
-                  onChanged: (value) => setState(() => _targetId = value),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('laptop-command-field'),
-                  controller: _command,
-                  decoration: const InputDecoration(labelText: 'Command', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 8),
-                FilledButton(onPressed: _send, child: const Text('Send to laptop')),
-                if (_status != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_status!, key: const Key('relay-status'), style: text.bodyLarge),
-                ],
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!, style: text.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.error)),
-                ],
-                const SizedBox(height: 20),
-                Text('Household', style: text.titleMedium),
-                const SizedBox(height: 8),
-                Text(
-                  'Each person keeps a separate assistant, memory, and permissions. A shared space stays off until this household opts in.',
-                  style: text.bodyMedium,
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('household-name'),
-                  controller: _householdName,
-                  decoration: const InputDecoration(labelText: 'Household name', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(onPressed: _createHousehold, child: const Text('Create household')),
-                const SizedBox(height: 12),
-                Text(
-                  'A parent PIN of 4 to 8 digits is required to leave a child profile. Entering a child profile does not ask for it.',
-                  style: text.bodyMedium,
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('parent-pin'),
-                  controller: _parentPin,
-                  obscureText: true,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Parent PIN', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(onPressed: _savePin, child: const Text('Set parent PIN')),
-                const SizedBox(height: 24),
-                Text('Your data', style: text.titleMedium),
-                const SizedBox(height: 8),
-                Text(
-                  'Export downloads what this account stores. Reset personality keeps memory. Reset everything clears the name, voice, and memories and keeps the assistant id. Delete removes the account. Type RESET or DELETE in the box, then press the matching button.',
-                  style: text.bodyMedium,
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('privacy-confirmation'),
-                  controller: _privacyConfirmation,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(
-                    labelText: 'Type RESET or DELETE',
-                    border: OutlineInputBorder(),
+                  TextField(
+                    key: const Key('pair-name-field'),
+                    controller: _pairName,
+                    decoration: const InputDecoration(
+                      labelText: 'Name this laptop',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton(onPressed: _export, child: const Text('Export')),
-                    OutlinedButton(onPressed: _resetPersonality, child: const Text('Reset personality')),
-                    OutlinedButton(onPressed: _resetEverything, child: const Text('Reset everything')),
-                    FilledButton(onPressed: _erase, child: const Text('Delete account')),
+                  const SizedBox(height: 8),
+                  DropdownButton<String>(
+                    key: const Key('pair-platform'),
+                    isExpanded: true,
+                    value: _pairPlatform,
+                    items: const [
+                      DropdownMenuItem(value: 'macos', child: Text('Mac')),
+                      DropdownMenuItem(
+                        value: 'windows',
+                        child: Text('Windows'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _pairPlatform = value ?? 'macos'),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _acceptFee,
+                    onChanged: (value) =>
+                        setState(() => _acceptFee = value ?? false),
+                    title: const Text(
+                      'Accept the extra-device or transfer fee',
+                    ),
+                    controlAffinity: ListTileControlAffinity.leading,
+                  ),
+                  OutlinedButton(
+                    onPressed: _pair,
+                    child: const Text('Pair laptop'),
+                  ),
+                  const SizedBox(height: 20),
+                  Text('Ask the laptop', style: text.titleMedium),
+                  const SizedBox(height: 8),
+                  Text(
+                    'The phone sends a signed command through the relay. The laptop confirms anything risky, runs it, and the result comes back here, including when you are away from home.',
+                    style: text.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButton<String>(
+                    key: const Key('laptop-device-field'),
+                    isExpanded: true,
+                    value: _laptopValue(),
+                    hint: const Text('Choose a laptop'),
+                    items: [
+                      for (final laptop in _devices.where(
+                        (item) =>
+                            item.role == 'laptop' &&
+                            item.trusted &&
+                            !item.revoked,
+                      ))
+                        DropdownMenuItem(
+                          value: laptop.id,
+                          child: Text(laptop.name),
+                        ),
+                    ],
+                    onChanged: (value) => setState(() => _targetId = value),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('laptop-command-field'),
+                    controller: _command,
+                    decoration: const InputDecoration(
+                      labelText: 'Command',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    onPressed: _send,
+                    child: const Text('Send to laptop'),
+                  ),
+                  if (_status != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _status!,
+                      key: const Key('relay-status'),
+                      style: text.bodyLarge,
+                    ),
                   ],
-                ),
-                const SizedBox(height: 16),
-                TextButton(onPressed: widget.onSignedOut, child: const Text('Sign out')),
-              ],
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _error!,
+                      style: text.bodyLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  Text('Household', style: text.titleMedium),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Each person keeps a separate assistant, memory, and permissions. A shared space stays off until this household opts in.',
+                    style: text.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('household-name'),
+                    controller: _householdName,
+                    decoration: const InputDecoration(
+                      labelText: 'Household name',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: _createHousehold,
+                    child: const Text('Create household'),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'A parent PIN of 4 to 8 digits is required to leave a child profile. Entering a child profile does not ask for it.',
+                    style: text.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('parent-pin'),
+                    controller: _parentPin,
+                    obscureText: true,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Parent PIN',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: _savePin,
+                    child: const Text('Set parent PIN'),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('Your data', style: text.titleMedium),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Export downloads what this account stores. Reset personality keeps memory. Reset everything clears the name, voice, and memories and keeps the assistant id. Delete removes the account. Type RESET or DELETE in the box, then press the matching button.',
+                    style: text.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('privacy-confirmation'),
+                    controller: _privacyConfirmation,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'Type RESET or DELETE',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: _export,
+                        child: const Text('Export'),
+                      ),
+                      OutlinedButton(
+                        onPressed: _resetPersonality,
+                        child: const Text('Reset personality'),
+                      ),
+                      OutlinedButton(
+                        onPressed: _resetEverything,
+                        child: const Text('Reset everything'),
+                      ),
+                      FilledButton(
+                        onPressed: _erase,
+                        child: const Text('Delete account'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  TextButton(
+                    onPressed: _leaveAccount,
+                    child: const Text('Sign out'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -758,7 +1226,9 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   }
 
   String? _laptopValue() {
-    final laptops = _devices.where((item) => item.role == 'laptop' && item.trusted && !item.revoked);
+    final laptops = _devices.where(
+      (item) => item.role == 'laptop' && item.trusted && !item.revoked,
+    );
     if (_targetId != null && laptops.any((item) => item.id == _targetId)) {
       return _targetId;
     }
@@ -777,7 +1247,9 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       setState(() {
         _waiting = [
           for (final row in rows)
-            if (row['status'] == 'awaiting_confirmation' || row['status'] == 'queued') row,
+            if (row['status'] == 'awaiting_confirmation' ||
+                row['status'] == 'queued')
+              row,
         ];
       });
     } on ApiException {
@@ -795,7 +1267,9 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     final allowed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(sending ? 'Send this from the laptop?' : 'Run this on the laptop?'),
+        title: Text(
+          sending ? 'Send this from the laptop?' : 'Run this on the laptop?',
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -806,8 +1280,14 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(sending ? 'Send' : 'Run it')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(sending ? 'Send' : 'Run it'),
+          ),
         ],
       ),
     );
@@ -826,7 +1306,9 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
         result: prepared.reported,
         fileId: prepared.fileId,
       );
-      setState(() => _status = done['result']?.toString() ?? 'The laptop ran that.');
+      setState(
+        () => _status = done['result']?.toString() ?? 'The laptop ran that.',
+      );
       await _loadRelay();
     } on ApiException catch (error) {
       setState(() => _error = error.message);
@@ -846,14 +1328,18 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
         result: prepared.reported,
         fileId: prepared.fileId,
       );
-      setState(() => _status = done['result']?.toString() ?? 'The laptop ran that.');
+      setState(
+        () => _status = done['result']?.toString() ?? 'The laptop ran that.',
+      );
       await _loadRelay();
     } on ApiException catch (error) {
       setState(() => _error = error.message);
     }
   }
 
-  Future<({bool ok, String? reported, String? fileId})> _applyLocal(Map<String, dynamic> command) async {
+  Future<({bool ok, String? reported, String? fileId})> _applyLocal(
+    Map<String, dynamic> command,
+  ) async {
     final name = command['name']?.toString() ?? '';
     final args = <String, String>{};
     final raw = command['args'];
@@ -866,7 +1352,9 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       return _applyFile(name, args);
     }
     if (name == 'list_running' || name == 'battery_status') {
-      final reported = name == 'list_running' ? await reportRunning() : await reportBattery();
+      final reported = name == 'list_running'
+          ? await reportRunning()
+          : await reportBattery();
       return (ok: true, reported: reported, fileId: null);
     }
     if (name == 'show_screenshot') {
@@ -875,8 +1363,16 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
         return (ok: true, reported: null, fileId: null);
       }
       try {
-        final uploaded = await widget.api.uploadRelayFile(widget.session, name: 'jerry-screen.png', bytes: bytes);
-        return (ok: true, reported: null, fileId: uploaded['file_id']?.toString());
+        final uploaded = await widget.api.uploadRelayFile(
+          widget.session,
+          name: 'jerry-screen.png',
+          bytes: bytes,
+        );
+        return (
+          ok: true,
+          reported: null,
+          fileId: uploaded['file_id']?.toString(),
+        );
       } on ApiException catch (error) {
         if (mounted) {
           setState(() => _error = error.message);
@@ -894,7 +1390,10 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     return (ok: outcome.ok, reported: null, fileId: null);
   }
 
-  Future<({bool ok, String? reported, String? fileId})> _applyFile(String name, Map<String, String> args) async {
+  Future<({bool ok, String? reported, String? fileId})> _applyFile(
+    String name,
+    Map<String, String> args,
+  ) async {
     final act = applyFileCommand(_files, name, args);
     if (!act.ok) {
       if (mounted) {
@@ -903,7 +1402,9 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       return (ok: false, reported: null, fileId: null);
     }
     if (name == 'create_folder') {
-      final roots = _files.folderPaths.values.where((path) => path.trim().isNotEmpty).toList();
+      final roots = _files.folderPaths.values
+          .where((path) => path.trim().isNotEmpty)
+          .toList();
       if (roots.length == 1) {
         await createDirectory(roots.single, args['name'] ?? '');
       }
@@ -937,7 +1438,11 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       final bytes = await readFileBytes(act.path!);
       if (bytes != null) {
         try {
-          await widget.api.uploadRelayFile(widget.session, name: act.bytesName!, bytes: bytes);
+          await widget.api.uploadRelayFile(
+            widget.session,
+            name: act.bytesName!,
+            bytes: bytes,
+          );
         } on ApiException catch (error) {
           if (mounted) {
             setState(() => _error = error.message);
@@ -1004,7 +1509,7 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     try {
       await widget.api.revokeDevice(widget.session, device.id);
       if (device.id == widget.session.deviceId) {
-        widget.onSignedOut();
+        _leaveAccount();
         return;
       }
       setState(() {
@@ -1033,7 +1538,9 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
     try {
       await widget.api.pair(
         code: _pairCode.text.trim(),
-        deviceName: _pairName.text.trim().isEmpty ? 'Laptop' : _pairName.text.trim(),
+        deviceName: _pairName.text.trim().isEmpty
+            ? 'Laptop'
+            : _pairName.text.trim(),
         platform: _pairPlatform,
         acceptFee: _acceptFee,
       );
@@ -1061,11 +1568,13 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   Future<void> _export() async {
     try {
       final exported = await widget.api.exportAccount(widget.session);
-      final email = (exported['account'] as Map?)?['email'] ?? widget.session.email;
+      final email =
+          (exported['account'] as Map?)?['email'] ?? widget.session.email;
       final memories = exported['memories'];
       final count = memories is List ? memories.length : 0;
       setState(() {
-        _status = 'Exported $email. $count ${count == 1 ? 'memory' : 'memories'} included. No password is in the file.';
+        _status =
+            'Exported $email. $count ${count == 1 ? 'memory' : 'memories'} included. No password is in the file.';
         _error = null;
       });
     } on ApiException catch (error) {
@@ -1075,7 +1584,10 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
 
   Future<void> _resetPersonality() async {
     try {
-      final message = await widget.api.resetPersonality(widget.session, _privacyConfirmation.text.trim());
+      final message = await widget.api.resetPersonality(
+        widget.session,
+        _privacyConfirmation.text.trim(),
+      );
       setState(() {
         _status = message;
         _error = null;
@@ -1087,7 +1599,10 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
 
   Future<void> _resetEverything() async {
     try {
-      final message = await widget.api.resetEverything(widget.session, _privacyConfirmation.text.trim());
+      final message = await widget.api.resetEverything(
+        widget.session,
+        _privacyConfirmation.text.trim(),
+      );
       setState(() {
         _status = message;
         _error = null;
@@ -1099,12 +1614,15 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
 
   Future<void> _erase() async {
     try {
-      final message = await widget.api.eraseAccount(widget.session, _privacyConfirmation.text.trim());
+      final message = await widget.api.eraseAccount(
+        widget.session,
+        _privacyConfirmation.text.trim(),
+      );
       if (!mounted) {
         return;
       }
       setState(() => _status = message);
-      widget.onSignedOut();
+      _leaveAccount();
     } on ApiException catch (error) {
       setState(() => _error = error.message);
     }
@@ -1112,9 +1630,13 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
 
   Future<void> _createHousehold() async {
     try {
-      final household = await widget.api.createHousehold(widget.session, _householdName.text.trim());
+      final household = await widget.api.createHousehold(
+        widget.session,
+        _householdName.text.trim(),
+      );
       setState(() {
-        _status = '${household.name} is ready. ${household.memberCount} profile so far. Add a child or another adult from a paired device.';
+        _status =
+            '${household.name} is ready. ${household.memberCount} profile so far. Add a child or another adult from a paired device.';
         _error = null;
       });
     } on ApiException catch (error) {
@@ -1130,7 +1652,10 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
       return;
     }
     if (parsed == null) {
-      setState(() => _error = 'Say a direct command, such as “Find budget.pdf on my laptop.”');
+      setState(
+        () => _error =
+            'Say a direct command, such as “Find budget.pdf on my laptop.”',
+      );
       return;
     }
     try {
@@ -1141,7 +1666,10 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
         args: parsed.$2,
         utterance: _command.text.trim(),
       );
-      final done = await widget.api.fetchCommand(widget.session, sent.commandId);
+      final done = await widget.api.fetchCommand(
+        widget.session,
+        sent.commandId,
+      );
       setState(() {
         _status = done.result ?? 'The laptop has the command (${sent.status}).';
         _error = null;
@@ -1160,6 +1688,68 @@ class _AccountHomeState extends State<AccountHome> with WidgetsBindingObserver {
   }
 }
 
+class _QuickTile extends StatelessWidget {
+  const _QuickTile({
+    required this.tileKey,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.caption,
+  });
+
+  final Key tileKey;
+  final IconData icon;
+  final String label;
+  final String? caption;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Material(
+          color: const Color(0xFF221E1A),
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            key: tileKey,
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 22, color: const Color(0xFFE2A07A)),
+                  const SizedBox(height: 6),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (caption != null)
+                    Text(
+                      caption!,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Color(0xFFB7A89C),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _LaptopReview extends StatelessWidget {
   const _LaptopReview({required this.command, required this.onConfirm});
 
@@ -1173,8 +1763,11 @@ class _LaptopReview extends StatelessWidget {
     final name = args is Map ? args['name']?.toString() ?? '' : '';
     final body = command['result']?.toString() ?? '';
     final queued = command['status'] == 'queued';
-    final sending = command['name'] == 'email_file' || command['name'] == 'send_file';
-    final label = queued ? 'Run' : (sending ? 'Review and send' : 'Review and confirm');
+    final sending =
+        command['name'] == 'email_file' || command['name'] == 'send_file';
+    final label = queued
+        ? 'Run'
+        : (sending ? 'Review and send' : 'Review and confirm');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1182,7 +1775,11 @@ class _LaptopReview extends StatelessWidget {
         if (name.isNotEmpty) Text(name),
         if (body.isNotEmpty) Text(body),
         const SizedBox(height: 8),
-        FilledButton(key: Key('laptop-run-${command['command_id']}'), onPressed: onConfirm, child: Text(label)),
+        FilledButton(
+          key: Key('laptop-run-${command['command_id']}'),
+          onPressed: onConfirm,
+          child: Text(label),
+        ),
       ],
     );
   }

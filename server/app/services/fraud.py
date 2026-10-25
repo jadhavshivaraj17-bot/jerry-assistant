@@ -66,14 +66,22 @@ def secret_kind(text: str) -> str | None:
 
 
 _FINANCIAL = re.compile(
-    r"(?i)\b("
+    r"(?i)(?:"
+    r"\b("
     r"bank account|banking|checking account|savings account|"
     r"credit card|debit card|card number|"
     r"routing number|iban|swift code|"
     r"investment account|brokerage|portfolio|stock account|"
     r"mutual fund|account balance|my balance|"
-    r"wire transfer|bank login|log in to my bank"
+    r"bank balance|card balance|credit balance|debit balance|"
+    r"checking balance|savings balance|"
+    r"wire transfer|bank login|log in to my bank|"
+    r"salary|salaries|paycheck|paycheque|pay cheque|wages|payroll|"
+    r"direct deposit|bank statement|credit limit"
     r")\b"
+    r"|(?:bank|card|credit|debit|checking|savings|account)\b[^.]{0,48}\bbalance\b"
+    r"|\bbalance\b[^.]{0,48}\b(?:bank|card|credit|debit|checking|savings|account)\b"
+    r")"
 )
 
 FINANCIAL_REFUSAL = (

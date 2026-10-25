@@ -34,6 +34,50 @@ def test_chat_refuses_a_brokerage_question_and_does_not_call_the_model(db, tmp_p
     assert stored.content == "[financial request withheld]"
 
 
+def test_chat_refuses_a_bank_balance_question_and_does_not_call_the_model(db, tmp_path):
+    identity, _accounts, phone = _customer(db, email="balance@example.com")
+    _named(db, identity, phone)
+    llm = ScriptedLlm([LlmTurn(content="Your balance is 10.")])
+    chat = _chat(db, identity, llm, tmp_path)
+    result = chat.reply(
+        db,
+        user_id=phone["user_id"],
+        token=phone["token"],
+        device=_device(db, phone),
+        text="What is my bank balance?",
+        channel="user_text",
+        now=NOW,
+        model=None,
+        target_device_id=None,
+    )
+    assert "financial accounts" in result["reply"]
+    assert llm.calls == []
+    stored = db.query(ChatMessage).filter(ChatMessage.user_id == phone["user_id"], ChatMessage.role == "user").one()
+    assert stored.content == "[financial request withheld]"
+
+
+def test_balance_card_and_salary_phrases_are_financial():
+    from app.services.fraud import FINANCIAL_REFUSAL, financial_refusal
+
+    for text in (
+        "What is my bank balance?",
+        "What is my card balance?",
+        "What is my checking balance?",
+        "What is the balance on my debit card?",
+        "What is my salary?",
+        "Show my paycheck",
+        "Show my paycheque",
+        "What are my wages?",
+        "What is my payroll?",
+        "Show my direct deposit",
+        "Read my bank statement",
+        "What is my credit limit?",
+    ):
+        assert financial_refusal(text) == FINANCIAL_REFUSAL
+    assert financial_refusal("what is my account") is None
+    assert financial_refusal("sign in to my JERRY account") is None
+
+
 def test_sign_in_to_the_jerry_account_is_not_a_financial_request(db, tmp_path):
     identity, _accounts, phone = _customer(db, email="account@example.com")
     _named(db, identity, phone)

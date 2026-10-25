@@ -55,43 +55,54 @@ void main() {
     expect(setup.snapshot.step, 'ready');
   });
 
-  test('wake listening is off until opted in and stays quiet in the background', () async {
-    final settings = MemorySpeechSettings();
-    expect(await settings.readWake(), isFalse);
-    final speech = ScriptedSpeech(['Hey Nova']);
-    final background = OnDeviceWakeWord(speech, isInFront: () => false);
-    var woke = false;
-    await background.start(phrase: 'Hey Nova', onWake: (_) => woke = true);
-    expect(background.listening, isFalse);
-    expect(speech.listens, 0);
-    expect(woke, isFalse);
+  test(
+    'wake listening is off until opted in and stays quiet in the background',
+    () async {
+      final settings = MemorySpeechSettings();
+      expect(await settings.readWake(), isFalse);
+      final speech = ScriptedSpeech(['Hey Nova']);
+      final background = OnDeviceWakeWord(speech, isInFront: () => false);
+      var woke = false;
+      await background.start(phrase: 'Hey Nova', onWake: (_) => woke = true);
+      expect(background.listening, isFalse);
+      expect(speech.listens, 0);
+      expect(woke, isFalse);
 
-    final foreground = OnDeviceWakeWord(ScriptedSpeech(['hello', 'Hey Nova open notes']), isInFront: () => true);
-    String? command;
-    await foreground.start(phrase: 'Hey Nova', onWake: (value) => command = value);
-    expect(command, 'open notes');
-    expect(foreground.listening, isFalse);
+      final foreground = OnDeviceWakeWord(
+        ScriptedSpeech(['hello', 'Hey Nova open notes']),
+        isInFront: () => true,
+      );
+      String? command;
+      await foreground.start(
+        phrase: 'Hey Nova',
+        onWake: (value) => command = value,
+      );
+      expect(command, 'open notes');
+      expect(foreground.listening, isFalse);
 
-    final scripted = ScriptedWakeWord();
-    var heard = 0;
-    await scripted.start(phrase: 'Hey Nova', onWake: (_) => heard += 1);
-    scripted.heard('hello');
-    expect(heard, 0);
-    expect(scripted.listening, isTrue);
-    scripted.heard('Hey Nova');
-    expect(heard, 1);
-    expect(scripted.listening, isFalse);
-    scripted.heard('Hey Nova');
-    expect(heard, 1);
-  });
+      final scripted = ScriptedWakeWord();
+      var heard = 0;
+      await scripted.start(phrase: 'Hey Nova', onWake: (_) => heard += 1);
+      scripted.heard('hello');
+      expect(heard, 0);
+      expect(scripted.listening, isTrue);
+      scripted.heard('Hey Nova');
+      expect(heard, 1);
+      expect(scripted.listening, isFalse);
+      scripted.heard('Hey Nova');
+      expect(heard, 1);
+    },
+  );
 
   test('the device calls the model and the relay request has no key', () async {
     final api = MemoryJerryApi();
-    final llm = ScriptedDeviceLlm([
-      const LlmTurn(content: "Hello. I'm Nova."),
-    ]);
+    final llm = ScriptedDeviceLlm([const LlmTurn(content: "Hello. I'm Nova.")]);
     final coordinator = ChatCoordinator(api: api, deviceLlm: llm);
-    const session = AccountSession(token: 'token', userId: 'user', email: 'owner@example.com');
+    const session = AccountSession(
+      token: 'token',
+      userId: 'user',
+      email: 'owner@example.com',
+    );
     final device = await coordinator.send(
       session,
       text: 'Hello',
@@ -139,6 +150,21 @@ void main() {
   testWidgets('voice-guided setup speaks the current prompt', (tester) async {
     final speech = MemorySpeech();
     final setup = DemoOnboarding();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OnboardingFlow(
+          controller: setup,
+          onHome: () {},
+          speech: speech,
+          speechToText: ScriptedSpeech(const []),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(speech.lines, isEmpty);
+    expect(find.textContaining('Step '), findsNothing);
+    setup.chooseRelay('self_hosted');
+    setup.chooseVariant('full');
     await tester.pumpWidget(
       MaterialApp(
         home: OnboardingFlow(

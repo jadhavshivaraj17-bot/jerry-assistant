@@ -56,7 +56,8 @@ class OnboardingFlow extends StatefulWidget {
   final ValueChanged<bool>? onTray;
   final ValueChanged<bool>? onLaunch;
   final ValueChanged<bool>? onAlwaysListening;
-  final Future<String?> Function(String engine, String voice, String text)? onPreviewCloud;
+  final Future<String?> Function(String engine, String voice, String text)?
+  onPreviewCloud;
   final VoidCallback? onVoiceSaved;
   final VoidCallback? onPersonal;
 
@@ -71,7 +72,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   String? _spokenFor;
   var _explainedMic = false;
 
-  SpeechPreview get _speech => widget.speech ?? (_fallback ??= PlatformSpeech());
+  SpeechPreview get _speech =>
+      widget.speech ?? (_fallback ??= PlatformSpeech());
 
   @override
   void dispose() {
@@ -89,7 +91,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     }
     if (!engine.available) {
       widget.controller.snapshot = widget.controller.snapshot.copy(
-        error: 'This device has no speech recognition. You can tap the buttons.',
+        error:
+            'This device has no speech recognition. You can tap the buttons.',
       );
       _refresh();
       return;
@@ -134,7 +137,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   @override
   Widget build(BuildContext context) {
     final snapshot = widget.controller.snapshot;
-    if (widget.speech != null && widget.speechToText != null && _spokenFor != snapshot.step) {
+    final oneScreen = snapshot.step == 'welcome' || snapshot.step == 'personal';
+    if (widget.speech != null &&
+        widget.speechToText != null &&
+        !oneScreen &&
+        _spokenFor != snapshot.step) {
       _spokenFor = snapshot.step;
       final prompt = snapshot.prompt;
       final speed = snapshot.speed;
@@ -157,21 +164,27 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(progress, style: text.labelLarge),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  snapshot.prompt,
-                  key: const Key('onboarding-prompt'),
-                  style: text.headlineSmall,
-                ),
+                if (!oneScreen) ...[
+                  Semantics(
+                    header: true,
+                    child: Text(progress, style: text.labelLarge),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    snapshot.prompt,
+                    key: const Key('onboarding-prompt'),
+                    style: text.headlineSmall,
+                  ),
+                ],
                 if (snapshot.reply != null) ...[
                   const SizedBox(height: 12),
                   Semantics(
                     liveRegion: true,
-                    child: Text(snapshot.reply!, key: const Key('onboarding-reply'), style: text.titleMedium),
+                    child: Text(
+                      snapshot.reply!,
+                      key: const Key('onboarding-reply'),
+                      style: text.titleMedium,
+                    ),
                   ),
                 ],
                 if (snapshot.error != null) ...[
@@ -181,7 +194,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                     child: Text(
                       snapshot.error!,
                       key: const Key('onboarding-error'),
-                      style: text.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.error),
+                      style: text.bodyLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
                   ),
                 ],
@@ -277,13 +292,15 @@ class _StepBody extends StatelessWidget {
   final ValueChanged<bool>? onTray;
   final ValueChanged<bool>? onLaunch;
   final ValueChanged<bool>? onAlwaysListening;
-  final Future<String?> Function(String engine, String voice, String text)? onPreviewCloud;
+  final Future<String?> Function(String engine, String voice, String text)?
+  onPreviewCloud;
   final VoidCallback? onVoiceSaved;
 
   @override
   Widget build(BuildContext context) {
     switch (snapshot.step) {
       case 'welcome':
+      case 'personal':
         return _Welcome(
           controller: controller,
           snapshot: snapshot,
@@ -293,7 +310,11 @@ class _StepBody extends StatelessWidget {
           onPersonal: onPersonal,
         );
       case 'personality':
-        return _Personality(controller: controller, snapshot: snapshot, onChanged: onChanged);
+        return _Personality(
+          controller: controller,
+          snapshot: snapshot,
+          onChanged: onChanged,
+        );
       case 'ai_name_proposal':
       case 'name_confirm':
         return _NameStep(
@@ -303,7 +324,11 @@ class _StepBody extends StatelessWidget {
           onChanged: onChanged,
         );
       case 'user_name':
-        return _UserName(controller: controller, field: userName, onChanged: onChanged);
+        return _UserName(
+          controller: controller,
+          field: userName,
+          onChanged: onChanged,
+        );
       case 'voice':
         return _Voice(
           controller: controller,
@@ -323,9 +348,17 @@ class _StepBody extends StatelessWidget {
           onVoiceSaved: onVoiceSaved,
         );
       case 'devices':
-        return _Devices(controller: controller, snapshot: snapshot, onChanged: onChanged);
+        return _Devices(
+          controller: controller,
+          snapshot: snapshot,
+          onChanged: onChanged,
+        );
       case 'permissions':
-        return _Permissions(controller: controller, snapshot: snapshot, onChanged: onChanged);
+        return _Permissions(
+          controller: controller,
+          snapshot: snapshot,
+          onChanged: onChanged,
+        );
       case 'summary':
         return _SummaryStep(
           controller: controller,
@@ -364,7 +397,9 @@ class _Welcome extends StatefulWidget {
 
 class _WelcomeState extends State<_Welcome> {
   var _advanced = false;
-  late final TextEditingController _relay = TextEditingController(text: selfHostedRelayUrl);
+  late final TextEditingController _relay = TextEditingController(
+    text: selfHostedRelayUrl,
+  );
 
   @override
   void dispose() {
@@ -403,7 +438,9 @@ class _WelcomeState extends State<_Welcome> {
           const SizedBox(height: 12),
           FilledButton(
             key: const Key('personal-sign-in'),
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
             onPressed: () {
               controller.personalSetup();
               controller.setSelfHostedUrl(_relay.text);
@@ -424,88 +461,91 @@ class _WelcomeState extends State<_Welcome> {
           ),
         ],
         if (_advanced) ...[
-        Text(
-          'Choose how this device reaches the relay. JERRY will not pick one for you.',
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
-        const SizedBox(height: 12),
-        _Primary(
-          label: 'JERRY cloud',
-          onPressed: () {
-            controller.chooseRelay('hosted');
-            onRelay?.call('hosted');
-            onChanged();
-          },
-        ),
-        const SizedBox(height: 8),
-        _Secondary(
-          label: 'On my own machine',
-          onPressed: () {
-            controller.chooseRelay('self_hosted');
-            onRelay?.call('self_hosted');
-            onChanged();
-          },
-        ),
-        if (snapshot.relayUrl != null) ...[
-          const SizedBox(height: 8),
           Text(
-            snapshot.relayMode == 'hosted'
-                ? 'Commands go through the JERRY cloud at ${snapshot.relayUrl}.'
-                : 'Commands stay on your machine at ${snapshot.relayUrl}.',
-            key: const Key('relay-choice'),
+            'Choose how this device reaches the relay. JERRY will not pick one for you.',
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+          const SizedBox(height: 12),
+          _Primary(
+            label: 'JERRY cloud',
+            onPressed: () {
+              controller.chooseRelay('hosted');
+              onRelay?.call('hosted');
+              onChanged();
+            },
+          ),
+          const SizedBox(height: 8),
+          _Secondary(
+            label: 'On my own machine',
+            onPressed: () {
+              controller.chooseRelay('self_hosted');
+              onRelay?.call('self_hosted');
+              onChanged();
+            },
+          ),
+          if (snapshot.relayUrl != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              snapshot.relayMode == 'hosted'
+                  ? 'Commands go through the JERRY cloud at ${snapshot.relayUrl}.'
+                  : 'Commands stay on your machine at ${snapshot.relayUrl}.',
+              key: const Key('relay-choice'),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
+          const SizedBox(height: 16),
+          Text(
+            'You can answer in text. On the voice step, this device can say a short preview out loud. Setup can finish if it stays quiet.',
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+          const SizedBox(height: 16),
+          if (onSignIn != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _Primary(
+                label: 'Sign in',
+                onPressed: chosen ? onSignIn : null,
+              ),
+            ),
+          _Primary(
+            label: 'Set up step by step',
+            onPressed: chosen
+                ? () {
+                    controller.chooseVariant('full');
+                    onChanged();
+                  }
+                : null,
+          ),
+          const SizedBox(height: 8),
+          _Secondary(
+            label: 'Shorter setup',
+            onPressed: chosen
+                ? () {
+                    controller.chooseVariant('commercial');
+                    onChanged();
+                  }
+                : null,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Seven steps. Voice and device choice wait, and the summary shows the defaults.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
-        ],
-        const SizedBox(height: 16),
-        Text(
-          'You can answer in text. On the voice step, this device can say a short preview out loud. Setup can finish if it stays quiet.',
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
-        const SizedBox(height: 16),
-        if (onSignIn != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _Primary(label: 'Sign in', onPressed: chosen ? onSignIn : null),
+          const SizedBox(height: 12),
+          _Secondary(
+            label: 'Quick setup',
+            onPressed: chosen
+                ? () {
+                    controller.quickSetup();
+                    onChanged();
+                  }
+                : null,
           ),
-        _Primary(
-          label: 'Set up step by step',
-          onPressed: chosen
-              ? () {
-                  controller.chooseVariant('full');
-                  onChanged();
-                }
-              : null,
-        ),
-        const SizedBox(height: 8),
-        _Secondary(
-          label: 'Shorter setup',
-          onPressed: chosen
-              ? () {
-                  controller.chooseVariant('commercial');
-                  onChanged();
-                }
-              : null,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Seven steps. Voice and device choice wait, and the summary shows the defaults.',
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 12),
-        _Secondary(
-          label: 'Quick setup',
-          onPressed: chosen
-              ? () {
-                  controller.quickSetup();
-                  onChanged();
-                }
-              : null,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Friendly style and a suggested name. I still ask what to call you, and you can skip that. The summary comes before anything is finished.',
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
+          const SizedBox(height: 4),
+          Text(
+            'Friendly style and a suggested name. I still ask what to call you, and you can skip that. The summary comes before anything is finished.',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
         ],
       ],
     );
@@ -513,7 +553,11 @@ class _WelcomeState extends State<_Welcome> {
 }
 
 class _Personality extends StatelessWidget {
-  const _Personality({required this.controller, required this.snapshot, required this.onChanged});
+  const _Personality({
+    required this.controller,
+    required this.snapshot,
+    required this.onChanged,
+  });
 
   final DemoOnboarding controller;
   final OnboardingSnapshot snapshot;
@@ -628,7 +672,11 @@ class _NameStep extends StatelessWidget {
 }
 
 class _UserName extends StatelessWidget {
-  const _UserName({required this.controller, required this.field, required this.onChanged});
+  const _UserName({
+    required this.controller,
+    required this.field,
+    required this.onChanged,
+  });
 
   final DemoOnboarding controller;
   final TextEditingController field;
@@ -704,7 +752,8 @@ class _Voice extends StatefulWidget {
   final ValueChanged<bool>? onTray;
   final ValueChanged<bool>? onLaunch;
   final ValueChanged<bool>? onAlwaysListening;
-  final Future<String?> Function(String engine, String voice, String text)? onPreviewCloud;
+  final Future<String?> Function(String engine, String voice, String text)?
+  onPreviewCloud;
 
   @override
   State<_Voice> createState() => _VoiceState();
@@ -758,7 +807,10 @@ class _VoiceState extends State<_Voice> {
           ],
         ),
         const SizedBox(height: 12),
-        Text('Speed ${snapshot.speed.toStringAsFixed(1)}', style: text.labelLarge),
+        Text(
+          'Speed ${snapshot.speed.toStringAsFixed(1)}',
+          style: text.labelLarge,
+        ),
         Slider(
           value: snapshot.speed,
           min: 0.8,
@@ -770,7 +822,10 @@ class _VoiceState extends State<_Voice> {
             onChanged();
           },
         ),
-        Text('Pitch ${snapshot.pitch.toStringAsFixed(1)}', style: text.labelLarge),
+        Text(
+          'Pitch ${snapshot.pitch.toStringAsFixed(1)}',
+          style: text.labelLarge,
+        ),
         Slider(
           value: snapshot.pitch,
           min: 0.8,
@@ -904,14 +959,25 @@ class _VoiceState extends State<_Voice> {
           onSubmitted: (_) => _savePronunciation(),
         ),
         const SizedBox(height: 8),
-        _Secondary(label: 'Use this pronunciation', onPressed: _savePronunciation),
+        _Secondary(
+          label: 'Use this pronunciation',
+          onPressed: _savePronunciation,
+        ),
         if (snapshot.pronunciationPrompt != null) ...[
           const SizedBox(height: 8),
-          Text(snapshot.pronunciationPrompt!, key: const Key('pronunciation-prompt'), style: text.titleMedium),
+          Text(
+            snapshot.pronunciationPrompt!,
+            key: const Key('pronunciation-prompt'),
+            style: text.titleMedium,
+          ),
         ],
         if (snapshot.spokenLine != null) ...[
           const SizedBox(height: 8),
-          Text(snapshot.spokenLine!, key: const Key('spoken-line'), style: text.bodyLarge),
+          Text(
+            snapshot.spokenLine!,
+            key: const Key('spoken-line'),
+            style: text.bodyLarge,
+          ),
         ],
         const SizedBox(height: 12),
         _Primary(
@@ -921,7 +987,10 @@ class _VoiceState extends State<_Voice> {
         const SizedBox(height: 16),
         Text('Gemini voice', style: text.titleMedium),
         const SizedBox(height: 8),
-        Text('Male voices are Charon, Fenrir, and Orus. Nothing is sent until you tap Preview, and that needs the Gemini key in Studio.', style: text.bodyMedium),
+        Text(
+          'Male voices are Charon, Fenrir, and Orus. Nothing is sent until you tap Preview, and that needs the Gemini key in Studio.',
+          style: text.bodyMedium,
+        ),
         const SizedBox(height: 8),
         _CloudVoices(
           voices: geminiTtsVoices,
@@ -935,7 +1004,10 @@ class _VoiceState extends State<_Voice> {
         const SizedBox(height: 16),
         Text('OpenAI voice', style: text.titleMedium),
         const SizedBox(height: 8),
-        Text('Male voices are Onyx, Echo, and Ash. Preview uses the OpenAI key from Studio. The key stays on this device.', style: text.bodyMedium),
+        Text(
+          'Male voices are Onyx, Echo, and Ash. Preview uses the OpenAI key from Studio. The key stays on this device.',
+          style: text.bodyMedium,
+        ),
         const SizedBox(height: 8),
         _CloudVoices(
           voices: openAiTtsVoices,
@@ -948,7 +1020,11 @@ class _VoiceState extends State<_Voice> {
         ),
         if (_cloudMessage != null) ...[
           const SizedBox(height: 8),
-          Text(_cloudMessage!, key: const Key('cloud-voice-message'), style: text.bodyMedium),
+          Text(
+            _cloudMessage!,
+            key: const Key('cloud-voice-message'),
+            style: text.bodyMedium,
+          ),
         ],
         const SizedBox(height: 8),
         _Secondary(
@@ -1011,7 +1087,11 @@ class _VoiceState extends State<_Voice> {
           onChanged: (value) {
             if (value && !widget.wakeEnabled) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Turn on the wake phrase first. The menu bar stays off.')),
+                const SnackBar(
+                  content: Text(
+                    'Turn on the wake phrase first. The menu bar stays off.',
+                  ),
+                ),
               );
               return;
             }
@@ -1055,7 +1135,11 @@ class _VoiceState extends State<_Voice> {
     widget.onChanged();
     try {
       await widget.speech.useLabel(widget.snapshot.voiceId);
-      await widget.speech.speak(line, speed: widget.snapshot.speed, pitch: widget.snapshot.pitch);
+      await widget.speech.speak(
+        line,
+        speed: widget.snapshot.speed,
+        pitch: widget.snapshot.pitch,
+      );
     } catch (_) {
       // The written line stays on screen when this device has no speech engine.
     }
@@ -1159,7 +1243,11 @@ class _ChoiceRow extends StatelessWidget {
 }
 
 class _Devices extends StatefulWidget {
-  const _Devices({required this.controller, required this.snapshot, required this.onChanged});
+  const _Devices({
+    required this.controller,
+    required this.snapshot,
+    required this.onChanged,
+  });
 
   final DemoOnboarding controller;
   final OnboardingSnapshot snapshot;
@@ -1199,7 +1287,10 @@ class _DevicesState extends State<_Devices> {
         TextField(
           key: const Key('device-name-field'),
           controller: _name,
-          decoration: const InputDecoration(labelText: 'Friendly name', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'Friendly name',
+            border: OutlineInputBorder(),
+          ),
         ),
         const SizedBox(height: 8),
         _Secondary(
@@ -1233,7 +1324,11 @@ class _DevicesState extends State<_Devices> {
 }
 
 class _Permissions extends StatelessWidget {
-  const _Permissions({required this.controller, required this.snapshot, required this.onChanged});
+  const _Permissions({
+    required this.controller,
+    required this.snapshot,
+    required this.onChanged,
+  });
 
   final DemoOnboarding controller;
   final OnboardingSnapshot snapshot;
@@ -1246,7 +1341,11 @@ class _Permissions extends StatelessWidget {
       children: [
         _PermissionChoice(
           title: 'Messages',
-          levels: const {'confirm': 'Confirm first', 'ask': 'Ask each time', 'deny': "Don't allow"},
+          levels: const {
+            'confirm': 'Confirm first',
+            'ask': 'Ask each time',
+            'deny': "Don't allow",
+          },
           selected: snapshot.permissions['messages'] ?? 'confirm',
           onSelected: (level) {
             controller.setPermission('messages', level);
@@ -1255,7 +1354,11 @@ class _Permissions extends StatelessWidget {
         ),
         _PermissionChoice(
           title: 'Notifications',
-          levels: const {'ask': 'Ask each time', 'allow': 'Allow', 'deny': "Don't allow"},
+          levels: const {
+            'ask': 'Ask each time',
+            'allow': 'Allow',
+            'deny': "Don't allow",
+          },
           selected: snapshot.permissions['notifications'] ?? 'ask',
           onSelected: (level) {
             controller.setPermission('notifications', level);
@@ -1264,7 +1367,11 @@ class _Permissions extends StatelessWidget {
         ),
         _PermissionChoice(
           title: 'Files',
-          levels: const {'ask': 'Ask each time', 'allow': 'Allow', 'deny': "Don't allow"},
+          levels: const {
+            'ask': 'Ask each time',
+            'allow': 'Allow',
+            'deny': "Don't allow",
+          },
           selected: snapshot.permissions['files'] ?? 'ask',
           onSelected: (level) {
             controller.setPermission('files', level);
@@ -1274,7 +1381,9 @@ class _Permissions extends StatelessWidget {
         const ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text('Microphone'),
-          subtitle: Text('Later. Voice setup is a future update, so this stays off.'),
+          subtitle: Text(
+            'Asked when Hi Jerry is turned on. A listening indicator shows while the microphone is on.',
+          ),
         ),
         const SizedBox(height: 12),
         MailClientForm(secrets: SecureMailSecrets()),
@@ -1385,7 +1494,11 @@ class _SummaryStep extends StatelessWidget {
             if (choice.choice == 'skipped') {
               controller.skipModel();
             } else {
-              controller.connectModel(choice.baseUrl, choice.model, route: choice.route);
+              controller.connectModel(
+                choice.baseUrl,
+                choice.model,
+                route: choice.route,
+              );
             }
             onModel?.call(choice);
             onChanged();
@@ -1417,11 +1530,15 @@ class _Ready extends StatelessWidget {
   Widget build(BuildContext context) {
     final greeting = snapshot.userName == null
         ? null
-        : OnboardingCopy.introduced(snapshot.userName!, snapshot.assistantName ?? '');
+        : OnboardingCopy.introduced(
+            snapshot.userName!,
+            snapshot.assistantName ?? '',
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (greeting != null) Text(greeting, style: Theme.of(context).textTheme.titleLarge),
+        if (greeting != null)
+          Text(greeting, style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
         SummaryCard(snapshot: snapshot),
         const SizedBox(height: 16),

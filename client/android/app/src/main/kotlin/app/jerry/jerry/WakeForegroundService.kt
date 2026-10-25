@@ -18,6 +18,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import java.util.Calendar
 import java.util.Locale
 
 /** Foreground microphone service. It restarts after reboot only when the owner opted in. */
@@ -227,11 +228,8 @@ class WakeForegroundService : Service() {
     }
 
     private fun greeting(): String {
-        val stored = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).getString(WakeBoot.GREETING, "")
-        if (stored.isNullOrBlank()) {
-            return "Hi sir, how are you? What can I do for you?"
-        }
-        return stored
+        val stored = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).getString(WakeBoot.GREETING, "") ?: ""
+        return homeGreeting(stored, Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
     }
 
     private fun openJerry(): Boolean {
@@ -276,6 +274,21 @@ class WakeForegroundService : Service() {
             "forget", "send", "email", "record", "transfer", "order", "auto",
         )
 
+        const val defaultGreeting = "Hi sir, how are you? What can I do for you?"
+
+        fun homeGreeting(stored: String, hour: Int): String {
+            val line = stored.trim().ifEmpty { defaultGreeting }
+            if (line != defaultGreeting) {
+                return line
+            }
+            val time = when {
+                hour < 12 -> "Good morning."
+                hour < 17 -> "Good afternoon."
+                else -> "Good evening."
+            }
+            return "$time $line"
+        }
+
         fun commandAfter(heard: String, phrase: String): String? {
             val trimmed = heard.trim()
             val spoken = trimmed.lowercase().replace(Regex("[.!?]+$"), "")
@@ -291,6 +304,8 @@ class WakeForegroundService : Service() {
             wakes.add("hey jerry")
             wakes.add("jerry")
             val ordered = wakes.sortedByDescending { it.length }
+            val suffix = Regex("[.!?]+$").find(trimmed)?.value?.length ?: 0
+            val originalBody = trimmed.substring(0, trimmed.length - suffix)
             val boundary = Regex("^[.!?,]*($|\\s)")
             val leading = Regex("^[.!?,]+\\s*")
             for (wake in ordered) {
@@ -304,7 +319,8 @@ class WakeForegroundService : Service() {
                 if (!boundary.containsMatchIn(rest)) {
                     continue
                 }
-                return leading.replace(rest, "").trim()
+                val originalRest = originalBody.substring(wake.length)
+                return leading.replace(originalRest, "").trim()
             }
             return null
         }
