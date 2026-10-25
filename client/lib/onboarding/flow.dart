@@ -225,7 +225,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   onPreviewCloud: widget.onPreviewCloud,
                   onVoiceSaved: widget.onVoiceSaved,
                 ),
-                if (widget.speechToText != null) ...[
+                if (widget.speechToText != null && !oneScreen) ...[
                   const SizedBox(height: 12),
                   OutlinedButton(
                     key: const Key('onboarding-talk'),
