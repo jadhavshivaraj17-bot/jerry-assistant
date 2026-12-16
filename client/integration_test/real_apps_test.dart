@@ -18,7 +18,7 @@ void main() {
       goal: 'Open Settings and open Network',
       driver: driver,
       model: _SettingsModel(),
-      maxSteps: 6,
+      maxSteps: 12,
     );
     expect(
       settings.status,
@@ -43,7 +43,7 @@ void main() {
       goal: 'Open Clock and set a one-minute timer',
       driver: driver,
       model: _ClockModel(),
-      maxSteps: 8,
+      maxSteps: 12,
     );
     expect(clock.status, 'done', reason: '${clock.status} ${clock.speech}');
     expect(clock.performed, contains('open_app'));
@@ -67,7 +67,7 @@ void main() {
       goal: 'Open Chrome and type a URL',
       driver: driver,
       model: _ChromeModel(),
-      maxSteps: 10,
+      maxSteps: 14,
     );
     expect(chrome.status, 'done', reason: '${chrome.status} ${chrome.speech}');
     expect(chrome.performed, contains('type'));
@@ -163,6 +163,10 @@ class _SettingsModel implements ScreenModel {
     required ScreenSnapshot screen,
     required List<String> transcript,
   }) async {
+    final dialog = _systemDialog(screen);
+    if (dialog != null) {
+      return dialog;
+    }
     final onSettings = screen.packageName.contains('settings');
     if (!_opened || !onSettings) {
       _opened = true;
@@ -192,6 +196,10 @@ class _ClockModel implements ScreenModel {
     required ScreenSnapshot screen,
     required List<String> transcript,
   }) async {
+    final dialog = _systemDialog(screen);
+    if (dialog != null) {
+      return dialog;
+    }
     final onClock = screen.packageName.toLowerCase().contains('clock');
     if (_phase == 0 || !onClock) {
       _phase = 1;
@@ -231,6 +239,10 @@ class _ChromeModel implements ScreenModel {
     required ScreenSnapshot screen,
     required List<String> transcript,
   }) async {
+    final dialog = _systemDialog(screen);
+    if (dialog != null) {
+      return dialog;
+    }
     final onChrome = screen.packageName.contains('chrome');
     if (!_opened || !onChrome) {
       _opened = true;
@@ -267,6 +279,20 @@ class _ChromeModel implements ScreenModel {
     _typed = true;
     return 'type https://example.com';
   }
+}
+
+/// The emulator launcher can show an "isn't responding" dialog over the app.
+String? _systemDialog(ScreenSnapshot screen) {
+  final blob = screen.nodes.map((node) => node.text).join('\n').toLowerCase();
+  if (!blob.contains('responding') && !blob.contains("isn't responding")) {
+    return null;
+  }
+  final wait = _clickable(screen, 'wait');
+  final target = wait ?? _clickable(screen, 'close app');
+  if (target == null) {
+    return null;
+  }
+  return 'tap ${target.text.split('\n').first.trim()}';
 }
 
 ScreenNode? _clickable(ScreenSnapshot screen, String needle) {
