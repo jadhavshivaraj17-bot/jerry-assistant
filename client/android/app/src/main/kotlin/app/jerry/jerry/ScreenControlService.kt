@@ -2,6 +2,8 @@ package app.jerry.jerry
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -227,8 +229,14 @@ class ScreenControlService : AccessibilityService() {
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        val typed = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        var typed = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!typed) {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("jerry", text))
+            typed = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        }
         if (node !== root) {
             node.recycle()
         }

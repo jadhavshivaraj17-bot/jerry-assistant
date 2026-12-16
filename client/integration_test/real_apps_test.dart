@@ -230,6 +230,7 @@ class _ClockModel implements ScreenModel {
 
 class _ChromeModel implements ScreenModel {
   var _opened = false;
+  var _focused = false;
   var _typed = false;
   var _dismisses = 0;
 
@@ -265,15 +266,22 @@ class _ChromeModel implements ScreenModel {
         return 'tap ${prompt.text.split('\n').first.trim()}';
       }
     }
+    if (!_focused) {
+      final search = _clickableAny(screen, const [
+        'search or type',
+        'search',
+        'address',
+      ]);
+      if (search != null) {
+        _focused = true;
+        return 'tap ${search.text.split('\n').first.trim()}';
+      }
+    }
     final field = screen.nodes.cast<ScreenNode?>().firstWhere(
       (node) => node!.editable,
       orElse: () => null,
     );
     if (field == null) {
-      final search = _clickableAny(screen, const ['search', 'address', 'url']);
-      if (search != null) {
-        return 'tap ${search.text.split('\n').first.trim()}';
-      }
       return 'scroll down';
     }
     _typed = true;
