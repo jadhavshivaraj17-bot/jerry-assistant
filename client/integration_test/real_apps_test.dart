@@ -117,7 +117,7 @@ void main() {
     expect(refused.status, 'refused', reason: refused.speech);
     expect(refused.speech.toLowerCase(), contains('bank'));
     expect(refused.performed, isEmpty);
-  }, timeout: const Timeout(Duration(minutes: 8)));
+  }, timeout: const Timeout(Duration(minutes: 8)), semanticsEnabled: false);
 }
 
 Future<void> _waitForService(AndroidScreenDriver driver) async {

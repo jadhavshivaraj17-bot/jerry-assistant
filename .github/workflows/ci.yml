@@ -180,9 +180,10 @@ jobs:
           target: google_apis
           cores: 2
           ram-size: 2048M
-          disk-size: 2048M
+          disk-size: 1536M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
+          pre-emulator-launch-script: bash client/tool/shrink_avd.sh
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -partition-size 1536
           script: bash client/tool/emulator_drive.sh
       - uses: actions/upload-artifact@v4
         if: always()

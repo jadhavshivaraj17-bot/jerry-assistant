@@ -45,7 +45,7 @@ void main() {
 
     await driver.setIndicator(null);
     await driver.stop();
-  }, timeout: const Timeout(Duration(minutes: 4)));
+  }, timeout: const Timeout(Duration(minutes: 4)), semanticsEnabled: false);
 }
 
 class _NotepadModel implements ScreenModel {
