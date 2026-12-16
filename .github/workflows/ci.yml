@@ -114,11 +114,22 @@ jobs:
         run: |
           signer=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort | tail -1)
           test -n "$signer"
-          if "$signer" verify build/jerry-arm64-release.apk; then
+          set +e
+          apk_out=$("$signer" verify build/jerry-arm64-release.apk 2>&1)
+          apk_status=$?
+          aab_out=$(jarsigner -verify -verbose -certs build/jerry-release.aab 2>&1)
+          set -e
+          echo "$apk_out"
+          echo "$aab_out" | head -n 30
+          if [ "$apk_status" -eq 0 ]; then
             echo "The APK is signed. Refusing it so a debug key cannot ship."
             exit 1
           fi
-          if jarsigner -verify build/jerry-release.aab >/dev/null 2>&1; then
+          if echo "$apk_out$aab_out" | grep -q "Android Debug"; then
+            echo "A release artifact is debug-signed."
+            exit 1
+          fi
+          if echo "$aab_out" | grep -q "jar verified"; then
             echo "The app bundle is signed. Refusing it so a debug key cannot ship."
             exit 1
           fi
@@ -168,7 +179,8 @@ jobs:
           arch: x86_64
           target: google_apis
           cores: 2
-          ram-size: 3072M
+          ram-size: 2048M
+          disk-size: 2048M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
           script: bash client/tool/emulator_drive.sh
