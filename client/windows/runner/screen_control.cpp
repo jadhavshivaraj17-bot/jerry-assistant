@@ -119,11 +119,11 @@ LRESULT CALLBACK BarProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) 
       HDC dc = BeginPaint(hwnd, &paint);
       RECT rect;
       GetClientRect(hwnd, &rect);
-      HBRUSH brush = CreateSolidBrush(RGB(58, 36, 24));
+      HBRUSH brush = CreateSolidBrush(RGB(11, 18, 24));
       FillRect(dc, &rect, brush);
       DeleteObject(brush);
       SetBkMode(dc, TRANSPARENT);
-      SetTextColor(dc, RGB(246, 241, 234));
+      SetTextColor(dc, RGB(61, 240, 255));
       RECT text = rect;
       text.left += 16;
       text.right -= 96;
@@ -146,7 +146,7 @@ LRESULT CALLBACK RingProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
       HBRUSH fill = CreateSolidBrush(RGB(20, 18, 16));
       FillRect(dc, &rect, fill);
       DeleteObject(fill);
-      HPEN pen = CreatePen(PS_SOLID, 4, RGB(226, 160, 122));
+      HPEN pen = CreatePen(PS_SOLID, 3, RGB(61, 240, 255));
       HGDIOBJ old = SelectObject(dc, pen);
       SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
       Ellipse(dc, 4, 4, rect.right - 4, rect.bottom - 4);

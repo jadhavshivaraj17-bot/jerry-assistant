@@ -35,6 +35,7 @@ import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
 import '../speech/wake_answer.dart';
 import '../speech/desktop_session.dart';
+import '../hud/arc_reactor.dart';
 import '../theme.dart';
 import 'chat_screen.dart';
 import 'device_llm.dart';
@@ -108,7 +109,7 @@ class AccountHome extends StatefulWidget {
   State<AccountHome> createState() => _AccountHomeState();
 }
 
-enum _VoicePhase { idle, listening, speaking }
+enum _VoicePhase { idle, listening, thinking, speaking }
 
 class _Redraw extends ChangeNotifier {
   var _disposed = false;
@@ -289,6 +290,13 @@ class _AccountHomeState extends State<AccountHome>
     if (!mounted) {
       return;
     }
+    if (isScreenStop(command) && (_screenWatching || _screenEnabled)) {
+      await _stopScreen();
+      if (mounted) {
+        _armWake();
+      }
+      return;
+    }
     if (looksLikeScreenRequest(command)) {
       await _runScreenRequest(command);
       return;
@@ -442,7 +450,11 @@ class _AccountHomeState extends State<AccountHome>
     if (navigator.canPop()) {
       navigator.popUntil((route) => route.isFirst);
     }
-    widget.onSignedOut();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        widget.onSignedOut();
+      }
+    });
   }
 
   void _openSettings() {
@@ -467,7 +479,7 @@ class _AccountHomeState extends State<AccountHome>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Theme(
-          data: jerryTheme(Brightness.dark),
+          data: jerryHudTheme,
           child: ScheduleScreen(
             api: widget.api,
             session: widget.session,
@@ -515,7 +527,12 @@ class _AccountHomeState extends State<AccountHome>
       }
     }
     final guiding = plan.steps.any((step) => step.kind == 'highlight');
-    final doing = !plan.guide && (plan.steps.any((step) => step.kind != 'highlight' && step.kind != 'clear') || plan.pending.isNotEmpty);
+    final doing =
+        !plan.guide &&
+        (plan.steps.any(
+              (step) => step.kind != 'highlight' && step.kind != 'clear',
+            ) ||
+            plan.pending.isNotEmpty);
     final label = plan.refused
         ? ''
         : guiding
@@ -573,7 +590,7 @@ class _AccountHomeState extends State<AccountHome>
       final allowed = await showDialog<bool>(
         context: context,
         builder: (context) => Theme(
-          data: jerryTheme(Brightness.dark),
+          data: jerryHudTheme,
           child: ScreenConfirmDialog(message: plan.speech),
         ),
       );
@@ -653,7 +670,9 @@ class _AccountHomeState extends State<AccountHome>
     final allowed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => ScreenPermissionPage(
-          desktop: widget.screenDesktop || (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows),
+          desktop:
+              widget.screenDesktop ||
+              (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows),
         ),
       ),
     );
@@ -760,19 +779,28 @@ class _AccountHomeState extends State<AccountHome>
 
   @override
   void dispose() {
-    _pairCode.dispose();
-    _pairName.dispose();
-    _command.dispose();
-    _householdName.dispose();
-    _parentPin.dispose();
-    _privacyConfirmation.dispose();
-    _rename.dispose();
+    final pairCode = _pairCode;
+    final pairName = _pairName;
+    final command = _command;
+    final householdName = _householdName;
+    final parentPin = _parentPin;
+    final privacyConfirmation = _privacyConfirmation;
+    final rename = _rename;
     const MethodChannel('jerry/device').setMethodCallHandler(null);
     const MethodChannel('jerry/screen').setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     widget.wakeWord?.stop();
     _pulse.dispose();
     _redraw.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      pairCode.dispose();
+      pairName.dispose();
+      command.dispose();
+      householdName.dispose();
+      parentPin.dispose();
+      privacyConfirmation.dispose();
+      rename.dispose();
+    });
     super.dispose();
   }
 
@@ -784,16 +812,17 @@ class _AccountHomeState extends State<AccountHome>
 
   @override
   Widget build(BuildContext context) {
-    return Theme(data: jerryTheme(Brightness.dark), child: _voiceHome());
+    return Theme(data: jerryHudTheme, child: _voiceHome());
   }
 
   Widget _voiceHome() {
-    final text = jerryTheme(Brightness.dark).textTheme;
+    final text = jerryHudTheme.textTheme;
     final greeting = _screenGreeting();
     final reply = _reply?.trim() ?? '';
     return Scaffold(
       body: Stack(
         children: [
+          const Positioned.fill(child: HudScan()),
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -849,11 +878,9 @@ class _AccountHomeState extends State<AccountHome>
                               child: DecoratedBox(
                                 key: const Key('home-reply'),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF221E1A),
-                                  borderRadius: BorderRadius.circular(22),
-                                  border: Border.all(
-                                    color: const Color(0xFF3A332C),
-                                  ),
+                                  color: JerryHud.panel.withValues(alpha: 0.88),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(color: JerryHud.line),
                                 ),
                                 child: SingleChildScrollView(
                                   padding: const EdgeInsets.all(16),
@@ -864,26 +891,35 @@ class _AccountHomeState extends State<AccountHome>
                                     style: text.bodyLarge?.copyWith(
                                       height: 1.35,
                                       color: reply.isEmpty
-                                          ? const Color(0xFF8A8178)
-                                          : const Color(0xFFF6F1EA),
+                                          ? JerryHud.mute
+                                          : JerryHud.text,
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                          Center(child: _orb(orb)),
+                          Center(
+                            child: ArcReactor(
+                              mood: _mood,
+                              size: orb,
+                              onTap: () => _onWake(''),
+                            ),
+                          ),
                           const SizedBox(height: 12),
                           Text(
                             _phase == _VoicePhase.listening
                                 ? 'Listening'
+                                : _phase == _VoicePhase.thinking
+                                ? 'Thinking'
                                 : _phase == _VoicePhase.speaking
                                 ? 'Speaking'
                                 : 'Say "Hi Jerry" or tap',
                             key: const Key('wake-listening-indicator'),
                             textAlign: TextAlign.center,
                             style: text.bodyMedium?.copyWith(
-                              color: const Color(0xFFD9C8BA),
+                              color: JerryHud.cyan,
+                              letterSpacing: 1.2,
                             ),
                           ),
                           SizedBox(height: compact ? 12 : 18),
@@ -939,61 +975,20 @@ class _AccountHomeState extends State<AccountHome>
     );
   }
 
-  Widget _orb(double size) {
-    final active = _phase != _VoicePhase.idle;
-    return AnimatedBuilder(
-      animation: _pulse,
-      builder: (context, _) {
-        final t = active ? _pulse.value : 0.0;
-        return Transform.scale(
-          scale: 1 + t * 0.06,
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const RadialGradient(
-                colors: [
-                  Color(0xFFF6D2B8),
-                  Color(0xFFE2A07A),
-                  Color(0xFF7A432C),
-                ],
-                stops: [0.15, 0.55, 1],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFE2A07A)
-                      .withValues(alpha: 0.22 + t * 0.38),
-                  blurRadius: 16 + t * 22,
-                  spreadRadius: 1 + t * 8,
-                ),
-              ],
-            ),
-            child: Material(
-              color: Colors.transparent,
-              shape: const CircleBorder(),
-              child: InkWell(
-                key: const Key('home-orb'),
-                customBorder: const CircleBorder(),
-                onTap: () => _onWake(''),
-                child: Icon(
-                  _phase == _VoicePhase.speaking ? Icons.volume_up : Icons.mic,
-                  size: size * 0.36,
-                  color: const Color(0xFF2A1812),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
+  ReactorMood get _mood {
+    return switch (_phase) {
+      _VoicePhase.listening => ReactorMood.listening,
+      _VoicePhase.thinking => ReactorMood.thinking,
+      _VoicePhase.speaking => ReactorMood.speaking,
+      _VoicePhase.idle => ReactorMood.idle,
+    };
   }
 
   Widget _settingsScaffold() {
-    final text = jerryTheme(Brightness.dark).textTheme;
+    final text = jerryHudTheme.textTheme;
     final session = widget.session;
     return Theme(
-      data: jerryTheme(Brightness.dark),
+      data: jerryHudTheme,
       child: Scaffold(
         appBar: AppBar(title: const Text('Settings')),
         body: SafeArea(
@@ -1999,7 +1994,7 @@ class _QuickTile extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Material(
-          color: const Color(0xFF221E1A),
+          color: JerryHud.panel,
           borderRadius: BorderRadius.circular(16),
           child: InkWell(
             key: tileKey,
@@ -2010,7 +2005,7 @@ class _QuickTile extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 22, color: const Color(0xFFE2A07A)),
+                  Icon(icon, size: 22, color: JerryHud.cyan),
                   const SizedBox(height: 6),
                   Text(
                     label,
@@ -2027,7 +2022,7 @@ class _QuickTile extends StatelessWidget {
                       maxLines: 1,
                       style: const TextStyle(
                         fontSize: 10,
-                        color: Color(0xFFB7A89C),
+                        color: JerryHud.mute,
                       ),
                     ),
                 ],

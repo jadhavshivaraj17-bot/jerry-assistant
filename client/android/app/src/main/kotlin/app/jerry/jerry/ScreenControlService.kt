@@ -107,10 +107,11 @@ class ScreenControlService : AccessibilityService() {
                 setPadding(32, 24, 16, 24)
                 background = GradientDrawable().apply {
                     cornerRadius = 28f
-                    setColor(0xFF3A2418.toInt())
+                    setColor(0xFF0B1218.toInt())
+                    setStroke(2, 0xFF3DF0FF.toInt())
                 }
                 val title = TextView(this@ScreenControlService).apply {
-                    setTextColor(0xFFF6F1EA.toInt())
+                    setTextColor(0xFF3DF0FF.toInt())
                     textSize = 16f
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
@@ -157,8 +158,8 @@ class ScreenControlService : AccessibilityService() {
         val dot = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0x33E2A07A)
-                setStroke(6, 0xFFE2A07A.toInt())
+                setColor(0x223DF0FF)
+                setStroke(6, 0xFF3DF0FF.toInt())
             }
         }
         val size = (72 * resources.displayMetrics.density).toInt()

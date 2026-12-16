@@ -12,7 +12,7 @@ class ScreenPermissionPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Theme(
-      data: jerryTheme(Brightness.dark),
+      data: jerryHudTheme,
       child: Builder(
         builder: (context) {
           final text = Theme.of(context).textTheme;

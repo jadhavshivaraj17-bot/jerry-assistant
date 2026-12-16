@@ -35,10 +35,10 @@ class ScreenGuideFrame extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: const Color(0xFFE2A07A),
-                      width: 3,
+                      color: const Color(0xFF3DF0FF),
+                      width: 2,
                     ),
-                    color: const Color(0x33E2A07A),
+                    color: const Color(0x223DF0FF),
                   ),
                 ),
               ),
@@ -51,7 +51,7 @@ class ScreenGuideFrame extends StatelessWidget {
                   key: const Key('screen-guide-caption'),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    color: Color(0xFFF6F1EA),
+                    color: Color(0xFF3DF0FF),
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                     shadows: [Shadow(color: Color(0xCC000000), blurRadius: 8)],

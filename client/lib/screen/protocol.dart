@@ -226,10 +226,21 @@ bool looksLikeScreenRequest(String command) {
     return false;
   }
   return RegExp(
-        r"^(tap|press|scroll|swipe|type|point|circle|guide|where is|where's|show me|what's on|what is on|read the screen|look at the screen|stop watching|stop screen|switch to)\b",
+        r"^(tap|press|scroll|swipe|type|point|circle|guide|where is|where's|show me|what's on|what is on|read the screen|look at the screen|stop watching|stop screen|stop|switch to)\b",
       ).hasMatch(text) ||
       text.contains('on the screen') ||
       text.contains('on screen');
+}
+
+/// "Jerry stop" after the wake word is just "stop".
+bool isScreenStop(String command) {
+  final text = command.toLowerCase().trim();
+  return text == 'stop' ||
+      text == 'jerry stop' ||
+      text == 'stop jerry' ||
+      text.startsWith('stop watching') ||
+      text.startsWith('stop screen') ||
+      text.startsWith('stop looking');
 }
 
 /// Plans one screen turn. [guide] is the saved mode: true points, false may act.
@@ -259,12 +270,16 @@ ScreenPlan planScreenControl({
       guide: guide,
     );
   }
-  if (RegExp(r'^(stop watching|stop screen|stop looking)\b').hasMatch(lower)) {
+  if (isScreenStop(lower)) {
     return const ScreenPlan(
       speech: "Stopped. I'm not watching the screen.",
       steps: [ScreenStep(kind: 'clear')],
       stop: true,
     );
+  }
+  final chained = _chain(text, screen, guide);
+  if (chained != null) {
+    return chained;
   }
   final thisGuide = guide || _forcesGuide(lower);
   if (RegExp(
@@ -518,6 +533,71 @@ String? _targetPhrase(String request) {
     '',
   );
   return phrase.trim().isEmpty ? null : phrase.trim();
+}
+
+ScreenPlan? _chain(String text, ScreenSnapshot screen, bool guide) {
+  final bits = text.split(RegExp(r'\s+and\s+', caseSensitive: false));
+  if (bits.length != 2) {
+    return null;
+  }
+  final left = bits[0].trim();
+  final right = bits[1].trim();
+  if (!looksLikeScreenRequest(left) || !looksLikeScreenRequest(right)) {
+    return null;
+  }
+  if (isScreenStop(left) || isScreenStop(right)) {
+    return null;
+  }
+  final first = planScreenControl(
+    request: left,
+    screen: screen,
+    enabled: true,
+    guide: guide,
+  );
+  final second = planScreenControl(
+    request: right,
+    screen: screen,
+    enabled: true,
+    guide: guide,
+  );
+  if (first.refused) {
+    return first;
+  }
+  if (second.refused) {
+    return second;
+  }
+  final steps = [
+    ...first.steps,
+    ...first.pending,
+    ...second.steps,
+    ...second.pending,
+  ];
+  if (guide) {
+    return ScreenPlan(
+      speech: '${first.speech} Then ${second.speech}',
+      steps: [
+        for (final step in steps)
+          if (step.kind == 'highlight' || step.kind == 'clear') step,
+      ],
+      guide: true,
+    );
+  }
+  if (first.needsConfirmation || second.needsConfirmation) {
+    return ScreenPlan(
+      speech: 'I can do both. Nothing happens until you confirm.',
+      pending: [
+        for (final step in steps)
+          if (step.kind != 'highlight') step,
+      ],
+      needsConfirmation: true,
+      guide: false,
+    );
+  }
+  return ScreenPlan(
+    speech: '${first.speech} Then ${second.speech}',
+    steps: steps,
+    guide: false,
+  );
 }
 
 bool _forcesGuide(String lower) {

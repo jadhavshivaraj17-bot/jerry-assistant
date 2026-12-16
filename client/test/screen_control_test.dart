@@ -63,6 +63,35 @@ ScreenSnapshot messages() {
 }
 
 void main() {
+  test('stop and a two-step request stay inside the safety rules', () {
+    expect(isScreenStop('stop'), isTrue);
+    expect(isScreenStop('Jerry stop'), isTrue);
+    final chain = planScreenControl(
+      request: 'scroll down and tap Search',
+      screen: messages(),
+      enabled: true,
+      guide: false,
+    );
+    expect(chain.needsConfirmation, isFalse);
+    expect(chain.steps.map((step) => step.kind), ['scroll', 'tap']);
+    final risky = planScreenControl(
+      request: 'scroll down and tap Send',
+      screen: messages(),
+      enabled: true,
+      guide: false,
+    );
+    expect(risky.needsConfirmation, isTrue);
+    expect(risky.steps, isEmpty);
+    final stopped = planScreenControl(
+      request: 'stop',
+      screen: messages(),
+      enabled: true,
+      guide: false,
+    );
+    expect(stopped.stop, isTrue);
+    expect(stopped.steps.single.kind, 'clear');
+  });
+
   test('screen control is off until the owner turns it on', () {
     final plan = planScreenControl(
       request: 'tap Send',

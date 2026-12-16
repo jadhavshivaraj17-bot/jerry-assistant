@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme.dart';
+
 /// In-app copy of the accessibility overlay. Stop ends the current watch.
 class ScreenWatchBanner extends StatelessWidget {
   const ScreenWatchBanner({
@@ -15,19 +17,19 @@ class ScreenWatchBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       key: const Key('screen-indicator'),
-      color: const Color(0xFF3A2418),
+      color: const Color(0xE60B1218),
       borderRadius: BorderRadius.circular(14),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
         child: Row(
           children: [
-            const Icon(Icons.visibility, color: Color(0xFFE2A07A), size: 20),
+            const Icon(Icons.visibility, color: JerryHud.cyan, size: 20),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 label,
                 style: const TextStyle(
-                  color: Color(0xFFF6F1EA),
+                  color: JerryHud.cyan,
                   fontWeight: FontWeight.w600,
                 ),
               ),
