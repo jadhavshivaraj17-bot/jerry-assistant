@@ -141,6 +141,46 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "deviceControl" -> deviceControl(call, result)
+                "screenPermitted" -> result.success(screenPermitted())
+                "openScreenSettings" -> {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    result.success(true)
+                }
+                "setScreenEnabled" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    getSharedPreferences(ScreenControlService.PREFS, MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(ScreenControlService.ENABLED, enabled)
+                        .apply()
+                    if (!enabled) {
+                        ScreenControlService.instance?.hideIndicator()
+                    }
+                    result.success(enabled)
+                }
+                "screenCapture" -> result.success(ScreenControlService.instance?.snapshot() ?: emptyMap<String, Any?>())
+                "screenFrame" -> result.success(null)
+                "screenPerform" -> {
+                    val service = ScreenControlService.instance
+                    if (service == null) {
+                        result.success(false)
+                    } else {
+                        val kind = call.argument<String>("kind") ?: ""
+                        val nodeId = call.argument<String>("nodeId") ?: ""
+                        val text = call.argument<String>("text") ?: ""
+                        val x = (call.argument<Number>("x") ?: 0).toFloat()
+                        val y = (call.argument<Number>("y") ?: 0).toFloat()
+                        result.success(service.perform(kind, nodeId, text, x, y))
+                    }
+                }
+                "screenIndicator" -> {
+                    val label = call.argument<String>("label") ?: ""
+                    ScreenControlService.instance?.showIndicator(label)
+                    result.success(true)
+                }
+                "screenStop" -> {
+                    ScreenControlService.instance?.perform("clear", "", "", 0f, 0f)
+                    result.success(true)
+                }
                 "addCalendar" -> {
                     val title = call.argument<String>("title") ?: ""
                     val start = (call.argument<Number>("startMillis") ?: 0).toLong()
@@ -195,6 +235,12 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             // The review already happened. The system SMS app is the fallback when it exists.
         }
+    }
+
+    private fun screenPermitted(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        val flat = "$packageName/${ScreenControlService::class.java.name}"
+        return enabled.split(':').any { it.equals(flat, ignoreCase = true) }
     }
 
     private fun openSettings(page: String) {
@@ -405,6 +451,10 @@ class MainActivity : FlutterActivity() {
             val channel = wakeChannel ?: return false
             channel.invokeMethod("wakeCommand", command)
             return true
+        }
+
+        fun deliverScreenStop() {
+            wakeChannel?.invokeMethod("screenStopped", null)
         }
     }
 }

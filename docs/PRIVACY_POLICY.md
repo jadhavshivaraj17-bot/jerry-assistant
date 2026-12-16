@@ -24,8 +24,9 @@ JERRY is a personal assistant on your phone. It talks to a relay you run, usuall
 | Notifications | You turn on notification access and then ask for a summary | Read on the phone when you ask. Codes, passwords, and financial lines are not spoken. |
 | Reminders you ask Jerry to keep | For example “remind me twice a day” | A local notification on the phone, and a short memory on the relay if the phrase is a normal habit. |
 | Shopping list and routines | You ask for them | On the phone for the list. A routine reminder is a local notification. |
+| On-screen controls | You turn on screen control and allow the accessibility service | Read on the phone for that request, then dropped. Screen images are not saved. A frame is sent to Gemini only when the control list is empty and a Gemini key is saved, and it is not stored. |
 
-JERRY does not request permission to read SMS, send SMS, or use the camera. A text opens the system messaging app after you confirm. A call opens the phone dialer after you confirm. The flashlight does not use the camera permission.
+JERRY does not request permission to read SMS, send SMS, or use the camera. Screen control uses the accessibility service instead of an SMS permission. A text opens the system messaging app after you confirm. A call opens the phone dialer after you confirm. The flashlight does not use the camera permission.
 
 ## Information JERRY does not collect
 

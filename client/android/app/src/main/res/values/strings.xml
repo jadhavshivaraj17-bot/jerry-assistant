@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_control_description">JERRY reads on-screen controls and, only while you leave screen control on, can tap, type, and scroll. A bar shows while this is happening, and Stop ends it. JERRY does not use this for banking apps.</string>
+</resources>

@@ -119,3 +119,9 @@ On the phone:
 **Advanced** on the first screen still has JERRY cloud, a relay on your own machine, and the longer setup. Personal mode is the path for this phone.
 
 Jerry will not look up banking, cards, investments, or financial accounts. The word “account” by itself, and the JERRY sign-in, are not that.
+
+## 7. Screen control and Play Protect
+
+Screen control is off until the owner turns it on. It needs the Android accessibility service so Jerry can read controls and, in Do mode, tap, type, and scroll. The manifest does not add `READ_SMS` or `SEND_SMS` for this. Play Console will ask for an accessibility declaration. Say that the service is used only while the owner leaves screen control on, that a Stop bar is visible, and that banking apps are refused.
+
+Play Protect can still warn about an accessibility service when the app is sideloaded. An internal-testing install from Play is the path that avoids most of those warnings. The in-app permission page says the same thing before it opens Android’s accessibility settings.

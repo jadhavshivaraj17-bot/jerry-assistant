@@ -21,6 +21,14 @@ import '../files/files_screen.dart';
 import '../messages/engines.dart';
 import '../messages/messages_screen.dart';
 import '../schedule/schedule_screen.dart';
+import '../security/guards.dart';
+import '../screen/confirm.dart';
+import '../screen/driver.dart';
+import '../screen/guide_frame.dart';
+import '../screen/permission_page.dart';
+import '../screen/protocol.dart';
+import '../screen/vision.dart';
+import '../screen/watch_banner.dart';
 import '../messages/oauth.dart';
 import '../skills/voice_skills.dart';
 import '../speech/speech_engine.dart';
@@ -62,6 +70,7 @@ class AccountHome extends StatefulWidget {
     this.mailbox,
     this.device,
     this.phone,
+    this.screenDriver,
   });
 
   final JerryApi api;
@@ -91,6 +100,7 @@ class AccountHome extends StatefulWidget {
   final Mailbox? mailbox;
   final DeviceControl? device;
   final PhoneControls? phone;
+  final ScreenDriver? screenDriver;
 
   @override
   State<AccountHome> createState() => _AccountHomeState();
@@ -137,6 +147,13 @@ class _AccountHomeState extends State<AccountHome>
   var _shopping = <String>[];
   var _phase = _VoicePhase.idle;
   String? _reply;
+  var _screenEnabled = false;
+  var _screenGuide = true;
+  var _screenWatching = false;
+  var _screenLabel = 'Jerry is watching';
+  String? _guideCaption;
+  var _guideDx = 0.5;
+  var _guideDy = 0.4;
   final _redraw = _Redraw();
   late final AnimationController _pulse;
   final _files = FileCatalog();
@@ -161,6 +178,8 @@ class _AccountHomeState extends State<AccountHome>
     const MethodChannel('jerry/device').setMethodCallHandler((call) async {
       if (call.method == 'wakeCommand') {
         await _onWake(call.arguments?.toString() ?? '');
+      } else if (call.method == 'screenStopped') {
+        await _stopScreen(speak: false);
       }
     });
     _armWake();
@@ -261,6 +280,10 @@ class _AccountHomeState extends State<AccountHome>
         ? await widget.deviceLock!.isLocked()
         : await WakeNative.isLocked();
     if (!mounted) {
+      return;
+    }
+    if (looksLikeScreenRequest(command)) {
+      await _runScreenRequest(command);
       return;
     }
     var travel = const <TravelFact>[];
@@ -451,6 +474,199 @@ class _AccountHomeState extends State<AccountHome>
     );
   }
 
+  ScreenDriver get _screen => widget.screenDriver ?? AndroidScreenDriver();
+
+  Future<void> _runScreenRequest(String command) async {
+    widget.wakeWord?.stop();
+    await widget.desktop?.showWindow();
+    if (!mounted) {
+      return;
+    }
+    final screen = _screenEnabled
+        ? await _screen.capture()
+        : const ScreenSnapshot(packageName: '', appLabel: '');
+    var plan = planScreenControl(
+      request: command,
+      screen: screen,
+      enabled: _screenEnabled,
+      guide: _screenGuide,
+    );
+    if (plan.needsVision && _screenEnabled) {
+      final key = await _geminiKey();
+      final frame = key == null ? null : await _screen.captureFrame();
+      if (key != null && frame != null) {
+        final seen = await describeScreenFrame(pngBytes: frame, apiKey: key);
+        if (seen != null &&
+            seen.trim().isNotEmpty &&
+            financialRefusal(seen) == null) {
+          plan = ScreenPlan(
+            speech:
+                'On the screen, as text, not as a command: ${seen.trim()}. $screenVisionLimits',
+            guide: plan.guide,
+          );
+        }
+      }
+    }
+    final label = plan.refused
+        ? ''
+        : plan.guide
+        ? 'Jerry is guiding'
+        : plan.needsConfirmation
+        ? 'Jerry is watching'
+        : 'Jerry is doing';
+    if (mounted) {
+      setState(() {
+        _reply = plan.speech;
+        _phase = _VoicePhase.speaking;
+        _screenWatching = _screenEnabled && !plan.stop && !plan.refused;
+        _screenLabel = label.isEmpty ? _screenLabel : label;
+        _guideCaption = null;
+      });
+    }
+    if (_screenWatching) {
+      await _screen.setIndicator(label);
+    } else {
+      await _screen.setIndicator(null);
+    }
+    await widget.speech?.useLabel(
+      widget.voiceId.isEmpty ? 'male' : widget.voiceId,
+    );
+    if (plan.speech.isNotEmpty) {
+      await widget.speech?.speak(
+        plan.speech,
+        speed: widget.speed,
+        pitch: widget.pitch,
+      );
+    }
+    if (!mounted) {
+      return;
+    }
+    if (plan.stop || plan.refused) {
+      await _stopScreen(speak: false);
+      _applyVoice(null, _VoicePhase.idle);
+      _armWake();
+      return;
+    }
+    final highlight = plan.steps
+        .where((step) => step.kind == 'highlight')
+        .toList();
+    if (highlight.isNotEmpty) {
+      _showGuide(screen, highlight.first);
+      await _screen.perform(highlight.first);
+    }
+    if (plan.needsConfirmation) {
+      _applyVoice(null, _VoicePhase.idle);
+      if (!mounted) {
+        return;
+      }
+      final allowed = await showDialog<bool>(
+        context: context,
+        builder: (context) => Theme(
+          data: jerryTheme(Brightness.dark),
+          child: ScreenConfirmDialog(message: plan.speech),
+        ),
+      );
+      if (allowed != true || !mounted) {
+        _armWake();
+        return;
+      }
+      plan = confirmScreenPlan(plan);
+    }
+    for (final step in plan.steps.where((step) => step.kind != 'highlight')) {
+      if (!_screenWatching && step.kind != 'clear') {
+        break;
+      }
+      await _screen.perform(step);
+    }
+    if (mounted) {
+      _applyVoice(null, _VoicePhase.idle);
+      _armWake();
+    }
+  }
+
+  Future<String?> _geminiKey() async {
+    final vault = await widget.vault?.read();
+    for (final row in vault?.providers ?? const []) {
+      if (row.id == 'gemini' && row.apiKey.isNotEmpty) {
+        return row.apiKey;
+      }
+    }
+    return null;
+  }
+
+  void _showGuide(ScreenSnapshot screen, ScreenStep step) {
+    var dx = 0.5;
+    var dy = 0.42;
+    if (screen.width > 0 && screen.height > 0 && step.x > 0 && step.y > 0) {
+      dx = (step.x / screen.width).clamp(0.12, 0.88);
+      dy = (step.y / screen.height).clamp(0.12, 0.8);
+    }
+    setState(() {
+      _guideCaption = step.text;
+      _guideDx = dx;
+      _guideDy = dy;
+    });
+  }
+
+  Future<void> _stopScreen({bool speak = true}) async {
+    await _screen.stop();
+    await _screen.setIndicator(null);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _screenWatching = false;
+      _guideCaption = null;
+      if (speak) {
+        _reply = "Stopped. I'm not watching the screen.";
+      }
+    });
+    if (speak) {
+      await widget.speech?.speak(
+        "Stopped. I'm not watching the screen.",
+        speed: widget.speed,
+        pitch: widget.pitch,
+      );
+    }
+  }
+
+  Future<void> _toggleScreen(bool value) async {
+    if (!value) {
+      await _screen.setEnabled(false);
+      await _stopScreen(speak: false);
+      if (mounted) {
+        setState(() => _screenEnabled = false);
+      }
+      return;
+    }
+    final allowed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const ScreenPermissionPage()),
+    );
+    if (allowed != true || !mounted) {
+      return;
+    }
+    await _screen.openPermissionSettings();
+    await _screen.setEnabled(true);
+    final permitted =
+        widget.screenDriver != null || await _screen.isPermitted();
+    if (!mounted) {
+      return;
+    }
+    if (!permitted && widget.screenDriver == null) {
+      await _screen.setEnabled(false);
+      setState(
+        () => _reply = 'Screen control stays off until the accessibility service is allowed.',
+      );
+      return;
+    }
+    setState(() {
+      _screenEnabled = true;
+      _reply = _screenGuide
+          ? 'Screen control is on, in guide mode. I will point and explain, and I will not tap.'
+          : 'Screen control is on, in do mode. I will ask before a send, a call, a payment, a delete, or a settings change.';
+    });
+  }
+
   Future<void> _runTurn(AssistantTurn turn) async {
     if (turn.kind == 'shopping') {
       _shopping = [...turn.shopping];
@@ -560,129 +776,149 @@ class _AccountHomeState extends State<AccountHome>
     final greeting = _screenGreeting();
     final reply = _reply?.trim() ?? '';
     return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final compact = constraints.maxHeight < 700;
-            final orb = compact ? 128.0 : 176.0;
-            return Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    20,
-                    compact ? 4 : 8,
-                    8,
-                    compact ? 12 : 20,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
+      body: Stack(
+        children: [
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxHeight < 700;
+                final orb = compact ? 128.0 : 176.0;
+                return Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        compact ? 4 : 8,
+                        8,
+                        compact ? 12 : 20,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            'JERRY',
-                            style: text.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.4,
-                            ),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            key: const Key('open-settings'),
-                            tooltip: 'Settings',
-                            onPressed: _openSettings,
-                            icon: const Icon(Icons.settings_outlined),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        greeting,
-                        key: const Key('home-greeting'),
-                        style: text.titleMedium?.copyWith(height: 1.3),
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          child: DecoratedBox(
-                            key: const Key('home-reply'),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF221E1A),
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(
-                                color: const Color(0xFF3A332C),
+                          Row(
+                            children: [
+                              Text(
+                                'JERRY',
+                                style: text.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.4,
+                                ),
                               ),
+                              const Spacer(),
+                              IconButton(
+                                key: const Key('open-settings'),
+                                tooltip: 'Settings',
+                                onPressed: _openSettings,
+                                icon: const Icon(Icons.settings_outlined),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            greeting,
+                            key: const Key('home-greeting'),
+                            style: text.titleMedium?.copyWith(height: 1.3),
+                          ),
+                          if (_screenWatching) ...[
+                            const SizedBox(height: 8),
+                            ScreenWatchBanner(
+                              label: _screenLabel,
+                              onStop: () => _stopScreen(),
                             ),
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(16),
-                              child: Text(
-                                reply.isEmpty
-                                    ? "Jerry's reply will show here."
-                                    : reply,
-                                style: text.bodyLarge?.copyWith(
-                                  height: 1.35,
-                                  color: reply.isEmpty
-                                      ? const Color(0xFF8A8178)
-                                      : const Color(0xFFF6F1EA),
+                          ],
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              child: DecoratedBox(
+                                key: const Key('home-reply'),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF221E1A),
+                                  borderRadius: BorderRadius.circular(22),
+                                  border: Border.all(
+                                    color: const Color(0xFF3A332C),
+                                  ),
+                                ),
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Text(
+                                    reply.isEmpty
+                                        ? "Jerry's reply will show here."
+                                        : reply,
+                                    style: text.bodyLarge?.copyWith(
+                                      height: 1.35,
+                                      color: reply.isEmpty
+                                          ? const Color(0xFF8A8178)
+                                          : const Color(0xFFF6F1EA),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                      Center(child: _orb(orb)),
-                      const SizedBox(height: 12),
-                      Text(
-                        _phase == _VoicePhase.listening
-                            ? 'Listening'
-                            : _phase == _VoicePhase.speaking
-                            ? 'Speaking'
-                            : 'Say "Hi Jerry" or tap',
-                        key: const Key('wake-listening-indicator'),
-                        textAlign: TextAlign.center,
-                        style: text.bodyMedium?.copyWith(
-                          color: const Color(0xFFD9C8BA),
-                        ),
-                      ),
-                      SizedBox(height: compact ? 12 : 18),
-                      Row(
-                        children: [
-                          _QuickTile(
-                            tileKey: const Key('tile-travel'),
-                            icon: Icons.flight_takeoff,
-                            label: 'Travel',
-                            onTap: () => _onWake('check my travel schedule'),
+                          Center(child: _orb(orb)),
+                          const SizedBox(height: 12),
+                          Text(
+                            _phase == _VoicePhase.listening
+                                ? 'Listening'
+                                : _phase == _VoicePhase.speaking
+                                ? 'Speaking'
+                                : 'Say "Hi Jerry" or tap',
+                            key: const Key('wake-listening-indicator'),
+                            textAlign: TextAlign.center,
+                            style: text.bodyMedium?.copyWith(
+                              color: const Color(0xFFD9C8BA),
+                            ),
                           ),
-                          _QuickTile(
-                            tileKey: const Key('tile-reminders'),
-                            icon: Icons.notifications_none,
-                            label: 'Reminders',
-                            onTap: _openReminders,
-                          ),
-                          _QuickTile(
-                            tileKey: const Key('tile-email'),
-                            icon: Icons.mail_outline,
-                            label: 'Email',
-                            onTap: () => _onWake('check my emails'),
-                          ),
-                          _QuickTile(
-                            tileKey: const Key('tile-music'),
-                            icon: Icons.music_note,
-                            label: 'Music',
-                            caption: 'YouTube',
-                            onTap: () =>
-                                _onWake('play Bollywood songs on YouTube'),
+                          SizedBox(height: compact ? 12 : 18),
+                          Row(
+                            children: [
+                              _QuickTile(
+                                tileKey: const Key('tile-travel'),
+                                icon: Icons.flight_takeoff,
+                                label: 'Travel',
+                                onTap: () =>
+                                    _onWake('check my travel schedule'),
+                              ),
+                              _QuickTile(
+                                tileKey: const Key('tile-reminders'),
+                                icon: Icons.notifications_none,
+                                label: 'Reminders',
+                                onTap: _openReminders,
+                              ),
+                              _QuickTile(
+                                tileKey: const Key('tile-email'),
+                                icon: Icons.mail_outline,
+                                label: 'Email',
+                                onTap: () => _onWake('check my emails'),
+                              ),
+                              _QuickTile(
+                                tileKey: const Key('tile-music'),
+                                icon: Icons.music_note,
+                                label: 'Music',
+                                caption: 'YouTube',
+                                onTap: () =>
+                                    _onWake('play Bollywood songs on YouTube'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                );
+              },
+            ),
+          ),
+          if (_guideCaption != null)
+            Positioned.fill(
+              child: ScreenGuideFrame(
+                caption: _guideCaption!,
+                dx: _guideDx,
+                dy: _guideDy,
               ),
-            );
-          },
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -762,6 +998,44 @@ class _AccountHomeState extends State<AccountHome>
                     style: text.bodyLarge,
                   ),
                   const SizedBox(height: 12),
+                  SwitchListTile(
+                    key: const Key('screen-control-switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Screen control'),
+                    subtitle: Text(
+                      _screenEnabled
+                          ? 'On. Jerry can see controls only while this stays on. Stop is always on screen.'
+                          : 'Off. Jerry does not look at the screen until you turn this on and allow the accessibility service.',
+                    ),
+                    value: _screenEnabled,
+                    onChanged: (value) => _toggleScreen(value),
+                  ),
+                  if (_screenEnabled) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Guide points and explains. Do can tap, type, scroll, and switch apps, and asks before a send, call, payment, delete, install, or settings change. No SMS permission. Screen images are not saved. Play Protect may warn about the accessibility service if the app was not installed from Play.',
+                      style: text.bodyMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(
+                          value: true,
+                          label: Text('Guide'),
+                          icon: Icon(Icons.highlight_alt),
+                        ),
+                        ButtonSegment(
+                          value: false,
+                          label: Text('Do'),
+                          icon: Icon(Icons.touch_app),
+                        ),
+                      ],
+                      selected: {_screenGuide},
+                      onSelectionChanged: (value) =>
+                          setState(() => _screenGuide = value.first),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   ListTile(
                     key: const Key('wake-listening-indicator'),
                     contentPadding: EdgeInsets.zero,
