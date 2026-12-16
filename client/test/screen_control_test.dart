@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart' as http_testing;
@@ -8,6 +9,7 @@ import 'package:jerry/api/jerry_api.dart';
 import 'package:jerry/screen/confirm.dart';
 import 'package:jerry/screen/driver.dart';
 import 'package:jerry/screen/guide_frame.dart';
+import 'package:jerry/screen/permission_page.dart';
 import 'package:jerry/screen/protocol.dart';
 import 'package:jerry/screen/vision.dart';
 import 'package:jerry/screen/watch_banner.dart';
@@ -392,7 +394,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Screen control'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('screen-control-switch')));
-    await tester.tap(find.descendant(of: find.byKey(const Key('screen-control-switch')), matching: find.byType(Switch)));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('screen-control-switch')),
+        matching: find.byType(Switch),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('screen-permission')), findsOneWidget);
     expect(find.textContaining('does not ask for SMS'), findsOneWidget);
@@ -437,11 +444,20 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('open-settings')));
       await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('screen-control-switch')));
-    await tester.tap(find.descendant(of: find.byKey(const Key('screen-control-switch')), matching: find.byType(Switch)));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('screen-permission-allow')));
-    await tester.tap(find.byKey(const Key('screen-permission-allow')));
+      await tester.ensureVisible(
+        find.byKey(const Key('screen-control-switch')),
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('screen-control-switch')),
+          matching: find.byType(Switch),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('screen-permission-allow')),
+      );
+      await tester.tap(find.byKey(const Key('screen-permission-allow')));
       await tester.pumpAndSettle();
       expect(driver.enabled, isTrue);
       expect(driver.openedSettings, isTrue);
@@ -495,6 +511,79 @@ void main() {
       expect(find.text('Not now'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'the laptop permission page does not send you to Android settings',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: ScreenPermissionPage(desktop: true)),
+      );
+      expect(
+        find.text('Jerry can see controls on this laptop'),
+        findsOneWidget,
+      );
+      expect(find.text('Turn on screen control'), findsOneWidget);
+      expect(find.text('Allow in Android settings'), findsNothing);
+      expect(
+        find.textContaining('does not take or save a screen image'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('the windows driver returns a control tree and no frame', (
+    tester,
+  ) async {
+    const channel = MethodChannel('jerry/screen');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'screenCapture') {
+        return {
+          'packageName': 'notepad.exe',
+          'appLabel': 'Notepad',
+          'width': 800,
+          'height': 600,
+          'nodes': [
+            {
+              'id': 'n',
+              'text': 'Hello',
+              'left': 1,
+              'top': 2,
+              'right': 30,
+              'bottom': 20,
+              'editable': true,
+            },
+          ],
+        };
+      }
+      if (call.method == 'screenFrame') {
+        return null;
+      }
+      return true;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final driver = WindowsScreenDriver(force: true, channel: channel);
+    final shot = await driver.capture();
+    expect(shot.packageName, 'notepad.exe');
+    expect(shot.appLabel, 'Notepad');
+    expect(shot.nodes.single.text, 'Hello');
+    expect(shot.toJson().containsKey('image'), isFalse);
+    expect(await driver.captureFrame(), isNull);
+    final plan = planScreenControl(
+      request: 'what is on the screen',
+      screen: shot,
+      enabled: true,
+      guide: true,
+    );
+    expect(plan.refused, isFalse);
+    expect(plan.speech, contains('not as a command'));
+  });
 }
 
 void _noop() {}

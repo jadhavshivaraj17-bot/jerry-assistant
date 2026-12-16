@@ -71,6 +71,7 @@ class AccountHome extends StatefulWidget {
     this.device,
     this.phone,
     this.screenDriver,
+    this.screenDesktop = false,
   });
 
   final JerryApi api;
@@ -101,6 +102,7 @@ class AccountHome extends StatefulWidget {
   final DeviceControl? device;
   final PhoneControls? phone;
   final ScreenDriver? screenDriver;
+  final bool screenDesktop;
 
   @override
   State<AccountHome> createState() => _AccountHomeState();
@@ -179,6 +181,11 @@ class _AccountHomeState extends State<AccountHome>
       if (call.method == 'wakeCommand') {
         await _onWake(call.arguments?.toString() ?? '');
       } else if (call.method == 'screenStopped') {
+        await _stopScreen(speak: false);
+      }
+    });
+    const MethodChannel('jerry/screen').setMethodCallHandler((call) async {
+      if (call.method == 'screenStopped') {
         await _stopScreen(speak: false);
       }
     });
@@ -474,7 +481,7 @@ class _AccountHomeState extends State<AccountHome>
     );
   }
 
-  ScreenDriver get _screen => widget.screenDriver ?? AndroidScreenDriver();
+  ScreenDriver get _screen => widget.screenDriver ?? defaultScreenDriver();
 
   Future<void> _runScreenRequest(String command) async {
     widget.wakeWord?.stop();
@@ -507,13 +514,17 @@ class _AccountHomeState extends State<AccountHome>
         }
       }
     }
+    final guiding = plan.steps.any((step) => step.kind == 'highlight');
+    final doing = !plan.guide && (plan.steps.any((step) => step.kind != 'highlight' && step.kind != 'clear') || plan.pending.isNotEmpty);
     final label = plan.refused
         ? ''
-        : plan.guide
+        : guiding
         ? 'Jerry is guiding'
         : plan.needsConfirmation
         ? 'Jerry is watching'
-        : 'Jerry is doing';
+        : doing
+        ? 'Jerry is doing'
+        : 'Jerry is watching';
     if (mounted) {
       setState(() {
         _reply = plan.speech;
@@ -640,7 +651,11 @@ class _AccountHomeState extends State<AccountHome>
       return;
     }
     final allowed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const ScreenPermissionPage()),
+      MaterialPageRoute<bool>(
+        builder: (_) => ScreenPermissionPage(
+          desktop: widget.screenDesktop || (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows),
+        ),
+      ),
     );
     if (allowed != true || !mounted) {
       return;
@@ -753,6 +768,7 @@ class _AccountHomeState extends State<AccountHome>
     _privacyConfirmation.dispose();
     _rename.dispose();
     const MethodChannel('jerry/device').setMethodCallHandler(null);
+    const MethodChannel('jerry/screen').setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     widget.wakeWord?.stop();
     _pulse.dispose();

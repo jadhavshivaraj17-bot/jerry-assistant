@@ -20,7 +20,9 @@ class ScreenGuideFrame extends StatelessWidget {
         builder: (context, constraints) {
           final x = constraints.maxWidth * dx.clamp(0.08, 0.92);
           final y = constraints.maxHeight * dy.clamp(0.12, 0.94);
-          final captionTop = y + 48 > constraints.maxHeight - 64 ? (y - 88).clamp(8.0, constraints.maxHeight) : y + 44;
+          final captionTop = y + 48 > constraints.maxHeight - 64
+              ? (y - 88).clamp(8.0, constraints.maxHeight)
+              : y + 44;
           return Stack(
             children: [
               Positioned(

@@ -1,0 +1,571 @@
+#include "screen_control.h"
+
+#include <flutter/encodable_value.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+
+#include <windows.h>
+#include <uiautomation.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr int kStopId = 1;
+constexpr wchar_t kBarClass[] = L"JerryScreenBar";
+constexpr wchar_t kRingClass[] = L"JerryScreenRing";
+
+bool g_enabled = false;
+HWND g_bar = nullptr;
+HWND g_ring = nullptr;
+std::wstring g_label = L"Jerry is watching";
+IUIAutomation* g_automation = nullptr;
+std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> g_channel;
+
+std::string WideToUtf8(const std::wstring& text) {
+  if (text.empty()) {
+    return "";
+  }
+  const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
+  if (size <= 1) {
+    return "";
+  }
+  std::string out(static_cast<size_t>(size - 1), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, out.data(), size, nullptr, nullptr);
+  return out;
+}
+
+std::wstring Utf8ToWide(const std::string& text) {
+  if (text.empty()) {
+    return L"";
+  }
+  const int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+  if (size <= 1) {
+    return L"";
+  }
+  std::wstring out(static_cast<size_t>(size - 1), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), size);
+  return out;
+}
+
+const std::string* ArgString(const flutter::EncodableMap* args, const char* key) {
+  if (args == nullptr) {
+    return nullptr;
+  }
+  const auto found = args->find(flutter::EncodableValue(key));
+  if (found == args->end()) {
+    return nullptr;
+  }
+  return std::get_if<std::string>(&found->second);
+}
+
+double ArgNumber(const flutter::EncodableMap* args, const char* key) {
+  if (args == nullptr) {
+    return 0;
+  }
+  const auto found = args->find(flutter::EncodableValue(key));
+  if (found == args->end()) {
+    return 0;
+  }
+  if (const auto* as_double = std::get_if<double>(&found->second)) {
+    return *as_double;
+  }
+  if (const auto* as_int = std::get_if<int32_t>(&found->second)) {
+    return *as_int;
+  }
+  return 0;
+}
+
+void EnsureAutomation() {
+  if (g_automation != nullptr) {
+    return;
+  }
+  CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_automation));
+}
+
+void HideRing() {
+  if (g_ring != nullptr) {
+    DestroyWindow(g_ring);
+    g_ring = nullptr;
+  }
+}
+
+void HideBar() {
+  if (g_bar != nullptr) {
+    DestroyWindow(g_bar);
+    g_bar = nullptr;
+  }
+}
+
+void NotifyStop() {
+  if (g_channel) {
+    g_channel->InvokeMethod("screenStopped", std::make_unique<flutter::EncodableValue>());
+  }
+}
+
+LRESULT CALLBACK BarProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+  switch (message) {
+    case WM_COMMAND:
+      if (LOWORD(wparam) == kStopId) {
+        HideRing();
+        HideBar();
+        NotifyStop();
+      }
+      return 0;
+    case WM_PAINT: {
+      PAINTSTRUCT paint;
+      HDC dc = BeginPaint(hwnd, &paint);
+      RECT rect;
+      GetClientRect(hwnd, &rect);
+      HBRUSH brush = CreateSolidBrush(RGB(58, 36, 24));
+      FillRect(dc, &rect, brush);
+      DeleteObject(brush);
+      SetBkMode(dc, TRANSPARENT);
+      SetTextColor(dc, RGB(246, 241, 234));
+      RECT text = rect;
+      text.left += 16;
+      text.right -= 96;
+      DrawTextW(dc, g_label.c_str(), -1, &text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+      EndPaint(hwnd, &paint);
+      return 0;
+    }
+    default:
+      return DefWindowProc(hwnd, message, wparam, lparam);
+  }
+}
+
+LRESULT CALLBACK RingProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+  switch (message) {
+    case WM_PAINT: {
+      PAINTSTRUCT paint;
+      HDC dc = BeginPaint(hwnd, &paint);
+      RECT rect;
+      GetClientRect(hwnd, &rect);
+      HBRUSH fill = CreateSolidBrush(RGB(20, 18, 16));
+      FillRect(dc, &rect, fill);
+      DeleteObject(fill);
+      HPEN pen = CreatePen(PS_SOLID, 4, RGB(226, 160, 122));
+      HGDIOBJ old = SelectObject(dc, pen);
+      SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
+      Ellipse(dc, 4, 4, rect.right - 4, rect.bottom - 4);
+      SelectObject(dc, old);
+      DeleteObject(pen);
+      EndPaint(hwnd, &paint);
+      return 0;
+    }
+    default:
+      return DefWindowProc(hwnd, message, wparam, lparam);
+  }
+}
+
+void RegisterClasses() {
+  static bool registered = false;
+  if (registered) {
+    return;
+  }
+  WNDCLASSW bar{};
+  bar.lpfnWndProc = BarProc;
+  bar.hInstance = GetModuleHandle(nullptr);
+  bar.lpszClassName = kBarClass;
+  bar.hCursor = LoadCursor(nullptr, IDC_ARROW);
+  RegisterClassW(&bar);
+  WNDCLASSW ring = bar;
+  ring.lpfnWndProc = RingProc;
+  ring.lpszClassName = kRingClass;
+  RegisterClassW(&ring);
+  registered = true;
+}
+
+void ShowBar(const std::wstring& label) {
+  if (!g_enabled || label.empty()) {
+    HideBar();
+    return;
+  }
+  g_label = label;
+  RegisterClasses();
+  if (g_bar == nullptr) {
+    g_bar = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kBarClass, L"",
+        WS_POPUP, 48, 16, 460, 52, nullptr, nullptr, GetModuleHandle(nullptr), nullptr);
+    CreateWindowW(L"BUTTON", L"Stop", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 360, 10, 84, 32,
+                  g_bar, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStopId)), GetModuleHandle(nullptr),
+                  nullptr);
+    ShowWindow(g_bar, SW_SHOWNOACTIVATE);
+  }
+  InvalidateRect(g_bar, nullptr, TRUE);
+}
+
+void ShowRing(int x, int y) {
+  if (!g_enabled) {
+    return;
+  }
+  HideRing();
+  RegisterClasses();
+  constexpr int kSize = 72;
+  g_ring = CreateWindowExW(
+      WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
+      kRingClass, L"", WS_POPUP, x - kSize / 2, y - kSize / 2, kSize, kSize, nullptr, nullptr,
+      GetModuleHandle(nullptr), nullptr);
+  SetLayeredWindowAttributes(g_ring, RGB(20, 18, 16), 0, LWA_COLORKEY);
+  ShowWindow(g_ring, SW_SHOWNOACTIVATE);
+}
+
+std::string ExeName(HWND hwnd) {
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (pid == 0) {
+    return "";
+  }
+  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (process == nullptr) {
+    return "";
+  }
+  wchar_t path[MAX_PATH];
+  DWORD size = MAX_PATH;
+  std::string name;
+  if (QueryFullProcessImageNameW(process, 0, path, &size)) {
+    const wchar_t* slash = wcsrchr(path, L'\\');
+    name = WideToUtf8(slash == nullptr ? path : slash + 1);
+  }
+  CloseHandle(process);
+  return name;
+}
+
+std::string WindowTitle(HWND hwnd) {
+  wchar_t title[512];
+  const int copied = GetWindowTextW(hwnd, title, 512);
+  if (copied <= 0) {
+    return "";
+  }
+  return WideToUtf8(std::wstring(title, title + copied));
+}
+
+void AddNode(IUIAutomationElement* element, std::vector<flutter::EncodableValue>* nodes) {
+  if (element == nullptr || nodes->size() >= 48) {
+    return;
+  }
+  BOOL offscreen = FALSE;
+  element->get_CurrentIsOffscreen(&offscreen);
+  if (offscreen) {
+    return;
+  }
+  BSTR name = nullptr;
+  element->get_CurrentName(&name);
+  std::wstring wide = name == nullptr ? L"" : name;
+  if (name != nullptr) {
+    SysFreeString(name);
+  }
+  RECT bounds{};
+  element->get_CurrentBoundingRectangle(&bounds);
+  IUIAutomationInvokePattern* invoke = nullptr;
+  IUIAutomationValuePattern* value = nullptr;
+  IUIAutomationScrollPattern* scroll = nullptr;
+  element->GetCurrentPatternAs(UIA_InvokePatternId, IID_PPV_ARGS(&invoke));
+  element->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(&value));
+  element->GetCurrentPatternAs(UIA_ScrollPatternId, IID_PPV_ARGS(&scroll));
+  const bool clickable = invoke != nullptr;
+  const bool editable = value != nullptr;
+  const bool scrollable = scroll != nullptr;
+  if (invoke) invoke->Release();
+  if (value) value->Release();
+  if (scroll) scroll->Release();
+  if (wide.empty() && !clickable && !editable && !scrollable) {
+    return;
+  }
+  if (wide.size() > 180) {
+    wide.resize(180);
+  }
+  const std::string id = std::to_string(bounds.left) + "," + std::to_string(bounds.top) + "," +
+                         std::to_string(bounds.right) + "," + std::to_string(bounds.bottom);
+  flutter::EncodableMap node;
+  node[flutter::EncodableValue("id")] = flutter::EncodableValue(id);
+  node[flutter::EncodableValue("text")] = flutter::EncodableValue(WideToUtf8(wide));
+  node[flutter::EncodableValue("left")] = flutter::EncodableValue(static_cast<double>(bounds.left));
+  node[flutter::EncodableValue("top")] = flutter::EncodableValue(static_cast<double>(bounds.top));
+  node[flutter::EncodableValue("right")] = flutter::EncodableValue(static_cast<double>(bounds.right));
+  node[flutter::EncodableValue("bottom")] = flutter::EncodableValue(static_cast<double>(bounds.bottom));
+  node[flutter::EncodableValue("clickable")] = flutter::EncodableValue(clickable);
+  node[flutter::EncodableValue("editable")] = flutter::EncodableValue(editable);
+  node[flutter::EncodableValue("scrollable")] = flutter::EncodableValue(scrollable);
+  nodes->push_back(flutter::EncodableValue(node));
+}
+
+void Walk(IUIAutomationTreeWalker* walker, IUIAutomationElement* element, int depth,
+          std::vector<flutter::EncodableValue>* nodes) {
+  if (element == nullptr || walker == nullptr || depth > 6 || nodes->size() >= 48) {
+    return;
+  }
+  AddNode(element, nodes);
+  IUIAutomationElement* child = nullptr;
+  walker->GetFirstChildElement(element, &child);
+  while (child != nullptr && nodes->size() < 48) {
+    Walk(walker, child, depth + 1, nodes);
+    IUIAutomationElement* next = nullptr;
+    walker->GetNextSiblingElement(child, &next);
+    child->Release();
+    child = next;
+  }
+}
+
+flutter::EncodableValue Capture() {
+  flutter::EncodableMap snap;
+  snap[flutter::EncodableValue("packageName")] = flutter::EncodableValue("");
+  snap[flutter::EncodableValue("appLabel")] = flutter::EncodableValue("");
+  snap[flutter::EncodableValue("width")] = flutter::EncodableValue(0.0);
+  snap[flutter::EncodableValue("height")] = flutter::EncodableValue(0.0);
+  snap[flutter::EncodableValue("nodes")] = flutter::EncodableValue(flutter::EncodableList());
+  if (!g_enabled) {
+    return flutter::EncodableValue(snap);
+  }
+  EnsureAutomation();
+  if (g_automation == nullptr) {
+    return flutter::EncodableValue(snap);
+  }
+  HWND foreground = GetForegroundWindow();
+  if (foreground == nullptr || foreground == g_bar || foreground == g_ring) {
+    return flutter::EncodableValue(snap);
+  }
+  IUIAutomationElement* root = nullptr;
+  if (FAILED(g_automation->ElementFromHandle(foreground, &root)) || root == nullptr) {
+    return flutter::EncodableValue(snap);
+  }
+  IUIAutomationTreeWalker* walker = nullptr;
+  g_automation->get_ControlViewWalker(&walker);
+  std::vector<flutter::EncodableValue> nodes;
+  Walk(walker, root, 0, &nodes);
+  if (walker) walker->Release();
+  root->Release();
+  RECT window{};
+  GetWindowRect(foreground, &window);
+  snap[flutter::EncodableValue("packageName")] = flutter::EncodableValue(ExeName(foreground));
+  snap[flutter::EncodableValue("appLabel")] = flutter::EncodableValue(WindowTitle(foreground));
+  snap[flutter::EncodableValue("width")] = flutter::EncodableValue(static_cast<double>(window.right - window.left));
+  snap[flutter::EncodableValue("height")] = flutter::EncodableValue(static_cast<double>(window.bottom - window.top));
+  snap[flutter::EncodableValue("nodes")] = flutter::EncodableValue(flutter::EncodableList(nodes.begin(), nodes.end()));
+  return flutter::EncodableValue(snap);
+}
+
+IUIAutomationElement* FindById(IUIAutomationElement* element, IUIAutomationTreeWalker* walker, const std::string& id) {
+  if (element == nullptr) {
+    return nullptr;
+  }
+  RECT bounds{};
+  element->get_CurrentBoundingRectangle(&bounds);
+  const std::string mine = std::to_string(bounds.left) + "," + std::to_string(bounds.top) + "," +
+                           std::to_string(bounds.right) + "," + std::to_string(bounds.bottom);
+  if (mine == id) {
+    element->AddRef();
+    return element;
+  }
+  if (walker == nullptr) {
+    return nullptr;
+  }
+  IUIAutomationElement* child = nullptr;
+  walker->GetFirstChildElement(element, &child);
+  while (child != nullptr) {
+    IUIAutomationElement* found = FindById(child, walker, id);
+    IUIAutomationElement* next = nullptr;
+    walker->GetNextSiblingElement(child, &next);
+    child->Release();
+    if (found != nullptr) {
+      if (next) next->Release();
+      return found;
+    }
+    child = next;
+  }
+  return nullptr;
+}
+
+void ClickAt(int x, int y) {
+  SetCursorPos(x, y);
+  INPUT inputs[2] = {};
+  inputs[0].type = INPUT_MOUSE;
+  inputs[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+  inputs[1].type = INPUT_MOUSE;
+  inputs[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+  SendInput(2, inputs, sizeof(INPUT));
+}
+
+bool Perform(const std::string& kind, const std::string& node_id, const std::string& text, double x, double y) {
+  if (!g_enabled) {
+    return false;
+  }
+  if (kind == "highlight") {
+    ShowRing(static_cast<int>(x), static_cast<int>(y));
+    return true;
+  }
+  if (kind == "clear") {
+    HideRing();
+    HideBar();
+    return true;
+  }
+  if (kind == "tap") {
+    EnsureAutomation();
+    HWND foreground = GetForegroundWindow();
+    IUIAutomationElement* root = nullptr;
+    if (g_automation && foreground && SUCCEEDED(g_automation->ElementFromHandle(foreground, &root)) && root) {
+      IUIAutomationTreeWalker* walker = nullptr;
+      g_automation->get_ControlViewWalker(&walker);
+      IUIAutomationElement* target = FindById(root, walker, node_id);
+      bool invoked = false;
+      if (target) {
+        IUIAutomationInvokePattern* invoke = nullptr;
+        target->GetCurrentPatternAs(UIA_InvokePatternId, IID_PPV_ARGS(&invoke));
+        if (invoke) {
+          invoked = SUCCEEDED(invoke->Invoke());
+          invoke->Release();
+        }
+        target->Release();
+      }
+      if (walker) walker->Release();
+      root->Release();
+      if (invoked) {
+        return true;
+      }
+    }
+    ClickAt(static_cast<int>(x), static_cast<int>(y));
+    return true;
+  }
+  if (kind == "type") {
+    EnsureAutomation();
+    HWND foreground = GetForegroundWindow();
+    IUIAutomationElement* root = nullptr;
+    if (g_automation == nullptr || foreground == nullptr ||
+        FAILED(g_automation->ElementFromHandle(foreground, &root)) || root == nullptr) {
+      return false;
+    }
+    IUIAutomationTreeWalker* walker = nullptr;
+    g_automation->get_ControlViewWalker(&walker);
+    IUIAutomationElement* target = FindById(root, walker, node_id);
+    bool typed = false;
+    if (target) {
+      IUIAutomationValuePattern* value = nullptr;
+      target->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(&value));
+      if (value) {
+        const std::wstring wide = Utf8ToWide(text);
+        BSTR bstr = SysAllocString(wide.c_str());
+        typed = SUCCEEDED(value->SetValue(bstr));
+        SysFreeString(bstr);
+        value->Release();
+      }
+      target->Release();
+    }
+    if (walker) walker->Release();
+    root->Release();
+    return typed;
+  }
+  if (kind == "scroll") {
+    EnsureAutomation();
+    HWND foreground = GetForegroundWindow();
+    IUIAutomationElement* root = nullptr;
+    if (g_automation == nullptr || foreground == nullptr ||
+        FAILED(g_automation->ElementFromHandle(foreground, &root)) || root == nullptr) {
+      return false;
+    }
+    IUIAutomationScrollPattern* scroll = nullptr;
+    root->GetCurrentPatternAs(UIA_ScrollPatternId, IID_PPV_ARGS(&scroll));
+    bool moved = false;
+    if (scroll) {
+      const ScrollAmount amount = text == "up" ? ScrollAmount_LargeDecrement : ScrollAmount_LargeIncrement;
+      moved = SUCCEEDED(scroll->Scroll(ScrollAmount_NoAmount, amount));
+      scroll->Release();
+    }
+    root->Release();
+    return moved;
+  }
+  if (kind == "open_app" || kind == "switch_app") {
+    const std::wstring wide = Utf8ToWide(text);
+    if (wide.empty()) {
+      return false;
+    }
+    const std::wstring params = L"/c start \"\" \"" + wide + L"\"";
+    const HINSTANCE launched = ShellExecuteW(nullptr, L"open", L"cmd.exe", params.c_str(), nullptr, SW_HIDE);
+    return reinterpret_cast<INT_PTR>(launched) > 32;
+  }
+  return false;
+}
+
+void Handle(const flutter::MethodCall<flutter::EncodableValue>& call,
+            std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+  if (call.method_name() == "screenPermitted") {
+    EnsureAutomation();
+    result->Success(flutter::EncodableValue(g_automation != nullptr));
+    return;
+  }
+  if (call.method_name() == "setScreenEnabled") {
+    g_enabled = false;
+    if (args != nullptr) {
+      const auto found = args->find(flutter::EncodableValue("enabled"));
+      if (found != args->end()) {
+        if (const auto* flag = std::get_if<bool>(&found->second)) {
+          g_enabled = *flag;
+        }
+      }
+    }
+    if (!g_enabled) {
+      HideRing();
+      HideBar();
+    }
+    result->Success(flutter::EncodableValue(g_enabled));
+    return;
+  }
+  if (call.method_name() == "screenCapture") {
+    result->Success(Capture());
+    return;
+  }
+  if (call.method_name() == "screenFrame") {
+    result->Success();
+    return;
+  }
+  if (call.method_name() == "screenIndicator") {
+    const std::string* label = ArgString(args, "label");
+    if (label == nullptr || label->empty()) {
+      HideBar();
+    } else {
+      ShowBar(Utf8ToWide(*label));
+    }
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+  if (call.method_name() == "screenStop") {
+    HideRing();
+    HideBar();
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+  if (call.method_name() == "screenPerform") {
+    const std::string* kind = ArgString(args, "kind");
+    const std::string* node_id = ArgString(args, "nodeId");
+    const std::string* text = ArgString(args, "text");
+    const bool ok = Perform(kind == nullptr ? "" : *kind, node_id == nullptr ? "" : *node_id,
+                            text == nullptr ? "" : *text, ArgNumber(args, "x"), ArgNumber(args, "y"));
+    result->Success(flutter::EncodableValue(ok));
+    return;
+  }
+  result->NotImplemented();
+}
+
+}  // namespace
+
+void RegisterScreenControl(flutter::BinaryMessenger* messenger) {
+  g_channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      messenger, "jerry/screen", &flutter::StandardMethodCodec::GetInstance());
+  g_channel->SetMethodCallHandler(Handle);
+}
+
+void ShutdownScreenControl() {
+  HideRing();
+  HideBar();
+  g_enabled = false;
+  if (g_channel) {
+    g_channel->SetMethodCallHandler(nullptr);
+    g_channel.reset();
+  }
+  if (g_automation) {
+    g_automation->Release();
+    g_automation = nullptr;
+  }
+}
