@@ -176,7 +176,7 @@ class _SettingsModel implements ScreenModel {
       return 'done';
     }
     final network = screen.nodes.cast<ScreenNode?>().firstWhere(
-      (node) => node!.clickable && node.text.toLowerCase().contains('network'),
+      (node) => node!.text.toLowerCase().contains('network'),
       orElse: () => null,
     );
     if (network == null) {
@@ -300,16 +300,18 @@ ScreenNode? _clickable(ScreenSnapshot screen, String needle) {
 }
 
 ScreenNode? _clickableAny(ScreenSnapshot screen, List<String> needles) {
+  ScreenNode? labeled;
   for (final node in screen.nodes) {
-    if (!node.clickable) {
-      continue;
-    }
     final text = node.text.toLowerCase();
     for (final needle in needles) {
-      if (text.contains(needle)) {
+      if (!text.contains(needle)) {
+        continue;
+      }
+      if (node.clickable) {
         return node;
       }
+      labeled ??= node;
     }
   }
-  return null;
+  return labeled;
 }
