@@ -1,0 +1,289 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:jerry/screen/driver.dart';
+import 'package:jerry/screen/loop.dart';
+import 'package:jerry/screen/protocol.dart';
+
+/// Drives the accessibility service on a booted emulator.
+/// The workflow enables the service; this test waits until it is connected.
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Jerry drives Settings, Clock, and Chrome', (tester) async {
+    final driver = AndroidScreenDriver();
+    await _waitForService(driver);
+    await driver.setIndicator('Jerry is watching');
+
+    final settings = await LiveScreenLoop().run(
+      goal: 'Open Settings and open Network',
+      driver: driver,
+      model: _SettingsModel(),
+      maxSteps: 6,
+    );
+    expect(
+      settings.status,
+      'done',
+      reason: '${settings.status} ${settings.speech}',
+    );
+    expect(settings.performed, contains('open_app'));
+    expect(settings.performed, contains('tap'));
+    final network = await _waitFor(
+      driver,
+      (shot) => shot.nodes.any(
+        (node) => RegExp(
+          r'wi-?fi|internet|sim|mobile network|hotspot',
+          caseSensitive: false,
+        ).hasMatch(node.text),
+      ),
+      'Settings did not open a network page',
+    );
+    expect(network.packageName, contains('settings'));
+
+    final clock = await LiveScreenLoop().run(
+      goal: 'Open Clock and set a one-minute timer',
+      driver: driver,
+      model: _ClockModel(),
+      maxSteps: 8,
+    );
+    expect(clock.status, 'done', reason: '${clock.status} ${clock.speech}');
+    expect(clock.performed, contains('open_app'));
+    expect(
+      clock.performed.where((kind) => kind == 'tap').length,
+      greaterThanOrEqualTo(2),
+    );
+    final timer = await _waitFor(
+      driver,
+      (shot) => shot.nodes.any(
+        (node) => RegExp(
+          r'1 minute|1 second|00:00:01|00:01:00|0:01',
+          caseSensitive: false,
+        ).hasMatch(node.text),
+      ),
+      'Clock did not show a one-minute timer',
+    );
+    expect(timer.packageName.toLowerCase(), contains('clock'));
+
+    final chrome = await LiveScreenLoop().run(
+      goal: 'Open Chrome and type a URL',
+      driver: driver,
+      model: _ChromeModel(),
+      maxSteps: 10,
+    );
+    expect(chrome.status, 'done', reason: '${chrome.status} ${chrome.speech}');
+    expect(chrome.performed, contains('type'));
+    final typed = await _waitFor(
+      driver,
+      (shot) => shot.nodes.any(
+        (node) => node.text.toLowerCase().contains('example.com'),
+      ),
+      'Chrome did not show the typed URL',
+    );
+
+    final field = typed.nodes.cast<ScreenNode?>().firstWhere(
+      (node) => node!.editable,
+      orElse: () => null,
+    );
+    expect(field, isNotNull, reason: 'Chrome has no text field for the confirm check');
+    final box = field!;
+    final typedSend = await driver.perform(
+      ScreenStep(kind: 'type', nodeId: box.id, text: 'Send', x: box.centerX, y: box.centerY),
+    );
+    expect(typedSend, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    final confirm = await LiveScreenLoop().run(
+      goal: 'Tap Send and wait',
+      driver: driver,
+      model: ScriptedScreenModel(['tap Send']),
+    );
+    expect(confirm.status, 'confirm', reason: confirm.speech);
+    expect(confirm.performed, isEmpty);
+
+    final balance = await driver.perform(
+      ScreenStep(
+        kind: 'type',
+        nodeId: box.id,
+        text: 'your bank balance',
+        x: box.centerX,
+        y: box.centerY,
+      ),
+    );
+    expect(balance, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    final refused = await LiveScreenLoop().run(
+      goal: 'Do not act on a financial screen',
+      driver: driver,
+      model: ScriptedScreenModel(['scroll down']),
+    );
+    expect(refused.status, 'refused', reason: refused.speech);
+    expect(refused.speech.toLowerCase(), contains('bank'));
+    expect(refused.performed, isEmpty);
+  }, timeout: const Timeout(Duration(minutes: 8)));
+}
+
+Future<void> _waitForService(AndroidScreenDriver driver) async {
+  final end = DateTime.now().add(const Duration(seconds: 90));
+  while (DateTime.now().isBefore(end)) {
+    final permitted = await driver.isPermitted();
+    await driver.setEnabled(true);
+    final shot = await driver.capture();
+    if (permitted && shot.width > 0) {
+      return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+  fail('The accessibility service did not connect.');
+}
+
+Future<ScreenSnapshot> _waitFor(
+  ScreenDriver driver,
+  bool Function(ScreenSnapshot shot) ok,
+  String why,
+) async {
+  final end = DateTime.now().add(const Duration(seconds: 20));
+  var last = const ScreenSnapshot(packageName: '', appLabel: '');
+  while (DateTime.now().isBefore(end)) {
+    last = await driver.capture();
+    if (ok(last)) {
+      return last;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+  }
+  fail(
+    '$why. package=${last.packageName} nodes=${last.nodes.map((node) => node.text).take(12).join(' | ')}',
+  );
+}
+
+class _SettingsModel implements ScreenModel {
+  var _opened = false;
+  var _tapped = false;
+
+  @override
+  Future<String> next({
+    required String goal,
+    required ScreenSnapshot screen,
+    required List<String> transcript,
+  }) async {
+    final onSettings = screen.packageName.contains('settings');
+    if (!_opened || !onSettings) {
+      _opened = true;
+      return 'open Settings';
+    }
+    if (_tapped) {
+      return 'done';
+    }
+    final network = screen.nodes.cast<ScreenNode?>().firstWhere(
+      (node) => node!.clickable && node.text.toLowerCase().contains('network'),
+      orElse: () => null,
+    );
+    if (network == null) {
+      return 'scroll down';
+    }
+    _tapped = true;
+    return 'tap ${network.text.split('\n').first.trim()}';
+  }
+}
+
+class _ClockModel implements ScreenModel {
+  var _phase = 0;
+
+  @override
+  Future<String> next({
+    required String goal,
+    required ScreenSnapshot screen,
+    required List<String> transcript,
+  }) async {
+    final onClock = screen.packageName.toLowerCase().contains('clock');
+    if (_phase == 0 || !onClock) {
+      _phase = 1;
+      return 'open Clock';
+    }
+    if (_phase == 1) {
+      final tab = _clickable(screen, 'timer');
+      if (tab == null) {
+        return 'scroll down';
+      }
+      _phase = 2;
+      return 'tap ${tab.text.split('\n').first.trim()}';
+    }
+    if (_phase == 2) {
+      final digit = screen.nodes.cast<ScreenNode?>().firstWhere(
+        (node) => node!.clickable && RegExp(r'^1(\s|$)').hasMatch(node.text.trim()),
+        orElse: () => null,
+      );
+      if (digit == null) {
+        return 'scroll down';
+      }
+      _phase = 3;
+      return 'tap ${digit.text.split('\n').first.trim()}';
+    }
+    return 'done';
+  }
+}
+
+class _ChromeModel implements ScreenModel {
+  var _opened = false;
+  var _typed = false;
+  var _dismisses = 0;
+
+  @override
+  Future<String> next({
+    required String goal,
+    required ScreenSnapshot screen,
+    required List<String> transcript,
+  }) async {
+    final onChrome = screen.packageName.contains('chrome');
+    if (!_opened || !onChrome) {
+      _opened = true;
+      return 'open Chrome';
+    }
+    if (_typed ||
+        screen.nodes.any((node) => node.text.toLowerCase().contains('example.com'))) {
+      return 'done';
+    }
+    if (_dismisses < 4) {
+      final prompt = _clickableAny(screen, const [
+        'use without an account',
+        'no thanks',
+        'got it',
+        'accept & continue',
+        'continue',
+      ]);
+      if (prompt != null) {
+        _dismisses += 1;
+        return 'tap ${prompt.text.split('\n').first.trim()}';
+      }
+    }
+    final field = screen.nodes.cast<ScreenNode?>().firstWhere(
+      (node) => node!.editable,
+      orElse: () => null,
+    );
+    if (field == null) {
+      final search = _clickableAny(screen, const ['search', 'address', 'url']);
+      if (search != null) {
+        return 'tap ${search.text.split('\n').first.trim()}';
+      }
+      return 'scroll down';
+    }
+    _typed = true;
+    return 'type https://example.com';
+  }
+}
+
+ScreenNode? _clickable(ScreenSnapshot screen, String needle) {
+  return _clickableAny(screen, [needle]);
+}
+
+ScreenNode? _clickableAny(ScreenSnapshot screen, List<String> needles) {
+  for (final node in screen.nodes) {
+    if (!node.clickable) {
+      continue;
+    }
+    final text = node.text.toLowerCase();
+    for (final needle in needles) {
+      if (text.contains(needle)) {
+        return node;
+      }
+    }
+  }
+  return null;
+}

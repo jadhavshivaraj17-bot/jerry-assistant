@@ -59,13 +59,17 @@ android {
         release {
             val store = System.getenv("JERRY_ANDROID_KEYSTORE")
             val requireRelease = System.getenv("JERRY_REQUIRE_RELEASE_SIGNING") == "1"
+            val unsignedRelease = System.getenv("JERRY_UNSIGNED_RELEASE") == "1"
             val bundledUpload = uploadKey.exists() && uploadStore.exists()
             if (!store.isNullOrBlank() || bundledUpload) {
                 signingConfig = signingConfigs.getByName("release")
             } else if (requireRelease) {
                 throw GradleException("Release signing secrets are missing. See docs/SECURITY.md. Nothing was signed with the debug key.")
+            } else if (unsignedRelease) {
+                // The owner signs this file with the upload key. Do not use the debug key.
+                signingConfig = null
             } else {
-                // Local builds without the upload key keep the debug keystore. CI sets JERRY_REQUIRE_RELEASE_SIGNING so a debug key cannot ship.
+                // Local builds without the upload key keep the debug keystore.
                 signingConfig = signingConfigs.getByName("debug")
             }
         }

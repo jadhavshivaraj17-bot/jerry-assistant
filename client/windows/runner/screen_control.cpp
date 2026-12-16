@@ -7,8 +7,10 @@
 #include <windows.h>
 #include <uiautomation.h>
 
+#include <cwctype>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -268,6 +270,18 @@ void AddNode(IUIAutomationElement* element, std::vector<flutter::EncodableValue>
   const bool clickable = invoke != nullptr;
   const bool editable = value != nullptr;
   const bool scrollable = scroll != nullptr;
+  if (value != nullptr) {
+    BSTR current = nullptr;
+    if (SUCCEEDED(value->get_CurrentValue(&current)) && current != nullptr) {
+      if (SysStringLen(current) > 0) {
+        if (!wide.empty()) {
+          wide += L" ";
+        }
+        wide += current;
+      }
+      SysFreeString(current);
+    }
+  }
   if (invoke) invoke->Release();
   if (value) value->Release();
   if (scroll) scroll->Release();
@@ -388,6 +402,77 @@ void ClickAt(int x, int y) {
   SendInput(2, inputs, sizeof(INPUT));
 }
 
+std::wstring LowerWide(std::wstring text) {
+  for (auto& ch : text) {
+    ch = static_cast<wchar_t>(towlower(ch));
+  }
+  return text;
+}
+
+void Pump(int millis) {
+  const DWORD until = GetTickCount() + static_cast<DWORD>(millis);
+  while (GetTickCount() < until) {
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&msg);
+      DispatchMessageW(&msg);
+    }
+    Sleep(40);
+  }
+}
+
+bool WindowMatches(HWND hwnd, const std::wstring& needle) {
+  if (!IsWindowVisible(hwnd)) {
+    return false;
+  }
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (pid == 0 || pid == GetCurrentProcessId()) {
+    return false;
+  }
+  wchar_t title[512];
+  GetWindowTextW(hwnd, title, 512);
+  const std::wstring title_lower = LowerWide(title);
+  const std::wstring exe = LowerWide(Utf8ToWide(ExeName(hwnd)));
+  if (needle.find(L"explorer") != std::wstring::npos) {
+    wchar_t cls[64];
+    GetClassNameW(hwnd, cls, 64);
+    return wcscmp(cls, L"CabinetWClass") == 0;
+  }
+  if (title_lower.find(needle) != std::wstring::npos) {
+    return true;
+  }
+  return exe.find(needle) != std::wstring::npos;
+}
+
+BOOL CALLBACK FindLaunched(HWND hwnd, LPARAM param) {
+  auto* query = reinterpret_cast<std::pair<std::wstring, HWND>*>(param);
+  if (query->second == nullptr && WindowMatches(hwnd, query->first)) {
+    query->second = hwnd;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+void FocusLaunched(const std::wstring& query) {
+  const std::wstring needle = LowerWide(query);
+  for (int attempt = 0; attempt < 20; ++attempt) {
+    std::pair<std::wstring, HWND> found(needle, nullptr);
+    EnumWindows(FindLaunched, reinterpret_cast<LPARAM>(&found));
+    if (found.second != nullptr) {
+      AllowSetForegroundWindow(ASFW_ANY);
+      const DWORD target = GetWindowThreadProcessId(found.second, nullptr);
+      const DWORD self = GetCurrentThreadId();
+      AttachThreadInput(self, target, TRUE);
+      ShowWindow(found.second, SW_RESTORE);
+      SetForegroundWindow(found.second);
+      AttachThreadInput(self, target, FALSE);
+      return;
+    }
+    Pump(200);
+  }
+}
+
 bool Perform(const std::string& kind, const std::string& node_id, const std::string& text, double x, double y) {
   if (!g_enabled) {
     return false;
@@ -482,7 +567,11 @@ bool Perform(const std::string& kind, const std::string& node_id, const std::str
     }
     const std::wstring params = L"/c start \"\" \"" + wide + L"\"";
     const HINSTANCE launched = ShellExecuteW(nullptr, L"open", L"cmd.exe", params.c_str(), nullptr, SW_HIDE);
-    return reinterpret_cast<INT_PTR>(launched) > 32;
+    if (reinterpret_cast<INT_PTR>(launched) <= 32) {
+      return false;
+    }
+    FocusLaunched(wide);
+    return true;
   }
   return false;
 }

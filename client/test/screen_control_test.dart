@@ -8,6 +8,7 @@ import 'package:http/testing.dart' as http_testing;
 import 'package:jerry/api/jerry_api.dart';
 import 'package:jerry/screen/confirm.dart';
 import 'package:jerry/screen/driver.dart';
+import 'package:jerry/screen/loop.dart';
 import 'package:jerry/screen/guide_frame.dart';
 import 'package:jerry/screen/permission_page.dart';
 import 'package:jerry/screen/protocol.dart';
@@ -612,6 +613,71 @@ void main() {
     );
     expect(plan.refused, isFalse);
     expect(plan.speech, contains('not as a command'));
+  });
+
+  test('a scripted model runs two steps and captures between them', () async {
+    final driver = _ScriptedScreen()..snapshot = messages();
+    final result = await LiveScreenLoop().run(
+      goal: 'search',
+      driver: driver,
+      model: ScriptedScreenModel(['scroll down', 'tap Search', 'done']),
+      settle: Duration.zero,
+    );
+    expect(result.status, 'done');
+    expect(result.performed, ['scroll', 'tap']);
+    expect(driver.performed.map((step) => step.kind), ['scroll', 'tap']);
+  });
+
+  test('the loop holds a send for confirmation', () async {
+    final driver = _ScriptedScreen()..snapshot = messages();
+    final result = await LiveScreenLoop().run(
+      goal: 'send',
+      driver: driver,
+      model: ScriptedScreenModel(['tap Send']),
+      settle: Duration.zero,
+    );
+    expect(result.status, 'confirm');
+    expect(result.performed, isEmpty);
+    expect(driver.performed, isEmpty);
+  });
+
+  test('the loop refuses a financial screen before it acts', () async {
+    final driver = _ScriptedScreen()
+      ..snapshot = const ScreenSnapshot(
+        packageName: 'com.android.chrome',
+        appLabel: 'Chrome',
+        nodes: [
+          ScreenNode(
+            id: 'url',
+            text: 'your bank balance',
+            editable: true,
+          ),
+        ],
+      );
+    final result = await LiveScreenLoop().run(
+      goal: 'look',
+      driver: driver,
+      model: ScriptedScreenModel(['scroll down']),
+      settle: Duration.zero,
+    );
+    expect(result.status, 'refused');
+    expect(result.speech, contains('banking'));
+    expect(result.performed, isEmpty);
+    expect(driver.performed, isEmpty);
+  });
+
+  test('the loop stops when asked and does not take the next step', () async {
+    final driver = _ScriptedScreen()..snapshot = messages();
+    var checks = 0;
+    final result = await LiveScreenLoop().run(
+      goal: 'search',
+      driver: driver,
+      model: ScriptedScreenModel(['scroll down', 'tap Search']),
+      settle: Duration.zero,
+      shouldStop: () => checks++ > 0,
+    );
+    expect(result.status, 'stopped');
+    expect(result.performed, ['scroll']);
   });
 }
 

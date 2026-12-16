@@ -269,7 +269,9 @@ class ScreenControlService : AccessibilityService() {
         val launch = named?.activityInfo?.packageName?.let { packageManager.getLaunchIntentForPackage(it) }
             ?: packageManager.getLaunchIntentForPackage(label)
             ?: return false
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        launch.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+        )
         return try {
             startActivity(launch)
             true

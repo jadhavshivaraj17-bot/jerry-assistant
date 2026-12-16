@@ -54,45 +54,53 @@ jobs:
         run: flutter pub get
       - name: Test
         run: flutter test
-      - name: Upload key from Actions secrets
+      - name: Release signing, or leave the build unsigned
+        id: signing
         env:
           KEYSTORE_B64: ${{ secrets.JERRY_ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.JERRY_ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "Release signing secrets are missing. Refusing a debug-signed build."
-            exit 1
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/jerry-upload.jks"
+            echo "JERRY_ANDROID_KEYSTORE=$RUNNER_TEMP/jerry-upload.jks" >> "$GITHUB_ENV"
+            echo "JERRY_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "JERRY_ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "JERRY_ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "JERRY_REQUIRE_RELEASE_SIGNING=1" >> "$GITHUB_ENV"
+            echo "mode=signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "Upload-key secrets are unset. Building an unsigned release for the owner to sign."
+            echo "JERRY_UNSIGNED_RELEASE=1" >> "$GITHUB_ENV"
+            echo "mode=unsigned" >> "$GITHUB_OUTPUT"
           fi
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/jerry-upload.jks"
-          echo "JERRY_ANDROID_KEYSTORE=$RUNNER_TEMP/jerry-upload.jks" >> "$GITHUB_ENV"
-          echo "JERRY_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "JERRY_ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "JERRY_ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-          echo "JERRY_REQUIRE_RELEASE_SIGNING=1" >> "$GITHUB_ENV"
       - name: Build arm64 release APK
         run: flutter build apk --release --target-platform android-arm64 --split-per-abi --obfuscate --split-debug-info=build/obfuscation-symbols
       - name: Check arm64 size and checksum
         run: |
-          apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          test -f "$apk"
+          apk=$(find build/app/outputs -type f -name '*arm64*release*.apk' | head -1)
+          test -n "$apk"
           bytes=$(stat -c%s "$apk")
-          echo "arm64 apk bytes: $bytes"
+          echo "arm64 apk: $apk ($bytes bytes)"
           test "$bytes" -lt 26214400
-          sha256sum "$apk" > build/app/outputs/flutter-apk/app-arm64-v8a-release.apk.sha256
+          cp "$apk" build/jerry-arm64-release.apk
+          sha256sum build/jerry-arm64-release.apk > build/jerry-arm64-release.apk.sha256
       - name: Build Play app bundle
         run: flutter build appbundle --release --obfuscate --split-debug-info=build/obfuscation-symbols
       - name: Bundle checksum
-        run: sha256sum build/app/outputs/bundle/release/app-release.aab > build/app/outputs/bundle/release/app-release.aab.sha256
-      - name: Confirm upload-key signature
         run: |
-          apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          aab=build/app/outputs/bundle/release/app-release.aab
+          aab=$(find build/app/outputs -type f -name '*.aab' | head -1)
+          test -n "$aab"
+          cp "$aab" build/jerry-release.aab
+          sha256sum build/jerry-release.aab > build/jerry-release.aab.sha256
+      - name: Confirm upload-key signature
+        if: steps.signing.outputs.mode == 'signed'
+        run: |
           signer=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort | tail -1)
           test -n "$signer"
-          "$signer" verify --print-certs "$apk" | tee /tmp/apk-certs.txt
-          keytool -printcert -jarfile "$aab" | tee /tmp/aab-certs.txt
+          "$signer" verify --print-certs build/jerry-arm64-release.apk | tee /tmp/apk-certs.txt
+          keytool -printcert -jarfile build/jerry-release.aab | tee /tmp/aab-certs.txt
           if grep -q "Android Debug" /tmp/apk-certs.txt /tmp/aab-certs.txt; then
             echo "A ship artifact is debug-signed."
             exit 1
@@ -101,14 +109,75 @@ jobs:
             echo "A ship artifact is not signed with the JERRY upload certificate."
             exit 1
           fi
+      - name: Confirm the release is unsigned
+        if: steps.signing.outputs.mode == 'unsigned'
+        run: |
+          signer=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort | tail -1)
+          test -n "$signer"
+          if "$signer" verify build/jerry-arm64-release.apk; then
+            echo "The APK is signed. Refusing it so a debug key cannot ship."
+            exit 1
+          fi
+          if jarsigner -verify build/jerry-release.aab >/dev/null 2>&1; then
+            echo "The app bundle is signed. Refusing it so a debug key cannot ship."
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.mode == 'unsigned'
+        with:
+          name: jerry-android-unsigned
+          path: |
+            client/build/jerry-arm64-release.apk
+            client/build/jerry-arm64-release.apk.sha256
+            client/build/jerry-release.aab
+            client/build/jerry-release.aab.sha256
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.mode == 'signed'
         with:
           name: jerry-android-release
           path: |
-            client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk.sha256
-            client/build/app/outputs/bundle/release/app-release.aab
-            client/build/app/outputs/bundle/release/app-release.aab.sha256
+            client/build/jerry-arm64-release.apk
+            client/build/jerry-arm64-release.apk.sha256
+            client/build/jerry-release.aab
+            client/build/jerry-release.aab.sha256
+
+  emulator:
+    name: Android emulator apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.47.6"
+          cache: true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Dependencies
+        working-directory: client
+        run: flutter pub get
+      - name: Drive Settings, Clock, and Chrome
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          cores: 2
+          ram-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
+          script: bash client/tool/emulator_drive.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jerry-emulator-drive
+          path: emulator-artifacts/
+          if-no-files-found: warn
 
   windows:
     name: Windows desktop
@@ -125,20 +194,60 @@ jobs:
           cache: true
       - name: Dependencies
         run: flutter pub get
+      - name: Test
+        run: flutter test
       - name: Build
         run: flutter build windows --release
-      - name: Zip
+      - name: Record the desktop
         shell: pwsh
         run: |
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath jerry-windows.zip
-          $hash = (Get-FileHash jerry-windows.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  jerry-windows.zip" | Out-File -Encoding ascii jerry-windows.zip.sha256
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\windows-capture" | Out-Null
+          @'
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $dir = Join-Path $env:GITHUB_WORKSPACE "windows-capture"
+          for ($i = 1; $i -le 40; $i++) {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $name = Join-Path $dir ("shot-{0:d2}.png" -f $i)
+            $bmp.Save($name, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose()
+            $bmp.Dispose()
+            Start-Sleep -Milliseconds 1000
+          }
+          '@ | Set-Content -Encoding ascii "$env:GITHUB_WORKSPACE\windows-capture\capture.ps1"
+          $proc = Start-Process -FilePath pwsh -ArgumentList "-File","$env:GITHUB_WORKSPACE\windows-capture\capture.ps1" -PassThru -WindowStyle Hidden
+          Set-Content "$env:GITHUB_WORKSPACE\windows-capture\capture.pid" $proc.Id
+      - name: Drive Notepad and File Explorer
+        run: flutter test integration_test/windows_apps_test.dart -d windows
+      - name: Stop the desktop recording
+        if: always()
+        shell: pwsh
+        run: |
+          $pidFile = "$env:GITHUB_WORKSPACE\windows-capture\capture.pid"
+          if (Test-Path $pidFile) {
+            $cap = Get-Content $pidFile
+            Stop-Process -Id $cap -Force -ErrorAction SilentlyContinue
+          }
+      - name: Zip
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path build/windows/x64/runner/Release) {
+            Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath jerry-windows.zip
+            $hash = (Get-FileHash jerry-windows.zip -Algorithm SHA256).Hash.ToLower()
+            "$hash  jerry-windows.zip" | Out-File -Encoding ascii jerry-windows.zip.sha256
+          }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: jerry-windows
           path: |
             client/jerry-windows.zip
             client/jerry-windows.zip.sha256
+            windows-capture/
 
   macos:
     name: macOS desktop

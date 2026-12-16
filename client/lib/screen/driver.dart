@@ -30,12 +30,7 @@ class AndroidScreenDriver implements ScreenDriver {
 
   final MethodChannel _channel;
 
-  bool get _onAndroid {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return false;
-    }
-    return !WidgetsBinding.instance.runtimeType.toString().contains('Test');
-  }
+  bool get _onAndroid => _hostChannel(TargetPlatform.android);
 
   Future<T?> _call<T>(String method, [Map<String, dynamic>? args]) async {
     if (!_onAndroid) {
@@ -96,6 +91,18 @@ class AndroidScreenDriver implements ScreenDriver {
   }
 }
 
+/// Widget tests stay off the real channel. Integration tests on a device use it.
+bool _hostChannel(TargetPlatform platform) {
+  if (kIsWeb || defaultTargetPlatform != platform) {
+    return false;
+  }
+  final binding = WidgetsBinding.instance.runtimeType.toString();
+  if (binding.contains('IntegrationTest')) {
+    return true;
+  }
+  return !binding.contains('Test');
+}
+
 ScreenDriver defaultScreenDriver() {
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
     return WindowsScreenDriver();
@@ -117,10 +124,7 @@ class WindowsScreenDriver implements ScreenDriver {
     if (force) {
       return true;
     }
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) {
-      return false;
-    }
-    return !WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    return _hostChannel(TargetPlatform.windows);
   }
 
   Future<T?> _call<T>(String method, [Map<String, dynamic>? args]) async {
