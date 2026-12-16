@@ -172,6 +172,12 @@ jobs:
       - name: Dependencies
         working-directory: client
         run: flutter pub get
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/share/boost /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/.ghcup || true
+          sudo apt-get clean || true
+          docker system prune -af || true
+          df -h /
       - name: Drive Settings, Clock, and Chrome
         uses: reactivecircus/android-emulator-runner@v2
         with:

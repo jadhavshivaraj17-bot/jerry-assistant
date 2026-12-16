@@ -45,6 +45,8 @@ void main() {
 
     await driver.setIndicator(null);
     await driver.stop();
+    // The desktop integration host turns semantics on and leaves one handle.
+    tester.binding.platformDispatcher.semanticsEnabledTestValue = false;
   }, timeout: const Timeout(Duration(minutes: 4)), semanticsEnabled: false);
 }
 
