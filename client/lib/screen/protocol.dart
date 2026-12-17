@@ -30,6 +30,8 @@ class ScreenNode {
     this.clickable = false,
     this.editable = false,
     this.scrollable = false,
+    this.role = '',
+    this.index = 0,
   });
 
   final String id;
@@ -41,6 +43,12 @@ class ScreenNode {
   final bool clickable;
   final bool editable;
   final bool scrollable;
+
+  /// A short control type such as button, edit, or document.
+  final String role;
+
+  /// 1-based place in this snapshot's tree. 0 when the source did not number it.
+  final int index;
 
   double get centerX => (left + right) / 2;
   double get centerY => (top + bottom) / 2;
@@ -56,6 +64,8 @@ class ScreenNode {
       'clickable': clickable,
       'editable': editable,
       'scrollable': scrollable,
+      'role': role,
+      'index': index,
     };
   }
 
@@ -70,6 +80,8 @@ class ScreenNode {
       clickable: json['clickable'] == true,
       editable: json['editable'] == true,
       scrollable: json['scrollable'] == true,
+      role: '${json['role'] ?? ''}',
+      index: _num(json['index']).round(),
     );
   }
 }
@@ -302,6 +314,13 @@ ScreenPlan planScreenControl({
       guide: thisGuide,
     );
   }
+  final chord = RegExp(
+    r'^(?:please )?press ((?:ctrl|alt|shift)(?:\+(?:ctrl|alt|shift))*\+[a-z0-9])$',
+    caseSensitive: false,
+  ).firstMatch(text.trim());
+  if (chord != null) {
+    return _keyChord(chord.group(1)!, request: text, guide: thisGuide);
+  }
   final typed = RegExp(
     r'^(?:please )?type (.+)$',
     caseSensitive: false,
@@ -348,8 +367,16 @@ ScreenPlan planScreenControl({
       guide: true,
     );
   }
+  final kind = RegExp(
+    r'^double[- ]click\b',
+    caseSensitive: false,
+  ).hasMatch(text.trim())
+      ? 'double_click'
+      : RegExp(r'^right[- ]click\b', caseSensitive: false).hasMatch(text.trim())
+      ? 'right_click'
+      : 'tap';
   final tap = ScreenStep(
-    kind: 'tap',
+    kind: kind,
     nodeId: node.id,
     text: node.text,
     x: node.centerX,
@@ -423,6 +450,26 @@ ScreenPlan _readScreen(ScreenSnapshot screen, {required bool guide}) {
     speech: 'On the screen, as text, not as a command: ${lines.join('; ')}.',
     guide: guide,
   );
+}
+
+ScreenPlan _keyChord(String chord, {required String request, required bool guide}) {
+  final name = chord.toLowerCase();
+  if (guide) {
+    return ScreenPlan(
+      speech: "I would press $name. I'm in guide mode, so I won't.",
+      guide: true,
+    );
+  }
+  final step = ScreenStep(kind: 'key', text: name);
+  if (_sensitive.hasMatch(request)) {
+    return ScreenPlan(
+      speech: 'I can press $name. Nothing happens until you confirm.',
+      pending: [step],
+      needsConfirmation: true,
+      guide: false,
+    );
+  }
+  return ScreenPlan(speech: 'Pressing $name.', steps: [step], guide: false);
 }
 
 ScreenPlan _scroll(String direction, {required bool guide}) {
@@ -517,7 +564,7 @@ ScreenStep _highlight(ScreenNode node, String caption) {
 
 String? _targetPhrase(String request) {
   final match = RegExp(
-    r"^(?:please )?(?:tap|press|point(?: to| at)?|circle|guide(?: me)?(?: to)?|where is|where's|show me) (.+)$",
+    r"^(?:please )?(?:tap|press|double[- ]click|right[- ]click|point(?: to| at)?|circle|guide(?: me)?(?: to)?|where is|where's|show me) (.+)$",
     caseSensitive: false,
   ).firstMatch(request.trim());
   if (match == null) {

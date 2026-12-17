@@ -666,6 +666,39 @@ void main() {
     expect(driver.performed, isEmpty);
   });
 
+  test('a double click on Send waits, and a key chord is a normal step', () {
+    final risky = planScreenControl(
+      request: 'double click Send',
+      screen: messages(),
+      enabled: true,
+      guide: false,
+    );
+    expect(risky.needsConfirmation, isTrue);
+    expect(risky.pending.single.kind, 'double_click');
+    expect(risky.steps, isEmpty);
+    final chord = planScreenControl(
+      request: 'press ctrl+a',
+      screen: messages(),
+      enabled: true,
+      guide: false,
+    );
+    expect(chord.needsConfirmation, isFalse);
+    expect(chord.steps.single.kind, 'key');
+    expect(chord.steps.single.text, 'ctrl+a');
+    final bank = planScreenControl(
+      request: 'right click Search',
+      screen: const ScreenSnapshot(
+        packageName: 'paypal.exe',
+        appLabel: 'PayPal',
+        nodes: [ScreenNode(id: 'balance', text: 'your bank balance', left: 1, top: 1, right: 20, bottom: 20)],
+      ),
+      enabled: true,
+      guide: false,
+    );
+    expect(bank.refused, isTrue);
+    expect(bank.steps, isEmpty);
+  });
+
   test('the loop stops when asked and does not take the next step', () async {
     final driver = _ScriptedScreen()..snapshot = messages();
     var checks = 0;

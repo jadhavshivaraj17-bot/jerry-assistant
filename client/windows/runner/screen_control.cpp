@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <uiautomation.h>
 
+#include <cctype>
 #include <cwctype>
 #include <memory>
 #include <string>
@@ -151,7 +152,8 @@ LRESULT CALLBACK RingProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
       HPEN pen = CreatePen(PS_SOLID, 3, RGB(61, 240, 255));
       HGDIOBJ old = SelectObject(dc, pen);
       SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-      Ellipse(dc, 4, 4, rect.right - 4, rect.bottom - 4);
+      Ellipse(dc, 2, 2, rect.right - 2, rect.bottom - 2);
+      Ellipse(dc, 14, 14, rect.right - 14, rect.bottom - 14);
       SelectObject(dc, old);
       DeleteObject(pen);
       EndPaint(hwnd, &paint);
@@ -244,8 +246,39 @@ std::string WindowTitle(HWND hwnd) {
   return WideToUtf8(std::wstring(title, title + copied));
 }
 
-void AddNode(IUIAutomationElement* element, std::vector<flutter::EncodableValue>* nodes) {
-  if (element == nullptr || nodes->size() >= 48) {
+std::string ControlRole(IUIAutomationElement* element) {
+  CONTROLTYPEID type_id = 0;
+  element->get_CurrentControlType(&type_id);
+  switch (type_id) {
+    case UIA_ButtonControlTypeId:
+      return "button";
+    case UIA_EditControlTypeId:
+      return "edit";
+    case UIA_DocumentControlTypeId:
+      return "document";
+    case UIA_TextControlTypeId:
+      return "text";
+    case UIA_HyperlinkControlTypeId:
+      return "link";
+    case UIA_CheckBoxControlTypeId:
+      return "checkbox";
+    case UIA_RadioButtonControlTypeId:
+      return "radio";
+    case UIA_ComboBoxControlTypeId:
+      return "combo";
+    case UIA_ListItemControlTypeId:
+      return "item";
+    case UIA_MenuItemControlTypeId:
+      return "menu";
+    case UIA_WindowControlTypeId:
+      return "window";
+    default:
+      return "control";
+  }
+}
+
+void AddNode(IUIAutomationElement* element, std::vector<flutter::EncodableValue>* nodes, int* index) {
+  if (element == nullptr || nodes->size() >= 64) {
     return;
   }
   BOOL offscreen = FALSE;
@@ -303,19 +336,22 @@ void AddNode(IUIAutomationElement* element, std::vector<flutter::EncodableValue>
   node[flutter::EncodableValue("clickable")] = flutter::EncodableValue(clickable);
   node[flutter::EncodableValue("editable")] = flutter::EncodableValue(editable);
   node[flutter::EncodableValue("scrollable")] = flutter::EncodableValue(scrollable);
+  node[flutter::EncodableValue("role")] = flutter::EncodableValue(ControlRole(element));
+  *index += 1;
+  node[flutter::EncodableValue("index")] = flutter::EncodableValue(static_cast<double>(*index));
   nodes->push_back(flutter::EncodableValue(node));
 }
 
 void Walk(IUIAutomationTreeWalker* walker, IUIAutomationElement* element, int depth,
-          std::vector<flutter::EncodableValue>* nodes) {
-  if (element == nullptr || walker == nullptr || depth > 6 || nodes->size() >= 48) {
+          std::vector<flutter::EncodableValue>* nodes, int* index) {
+  if (element == nullptr || walker == nullptr || depth > 8 || nodes->size() >= 64) {
     return;
   }
-  AddNode(element, nodes);
+  AddNode(element, nodes, index);
   IUIAutomationElement* child = nullptr;
   walker->GetFirstChildElement(element, &child);
-  while (child != nullptr && nodes->size() < 48) {
-    Walk(walker, child, depth + 1, nodes);
+  while (child != nullptr && nodes->size() < 64) {
+    Walk(walker, child, depth + 1, nodes, index);
     IUIAutomationElement* next = nullptr;
     walker->GetNextSiblingElement(child, &next);
     child->Release();
@@ -348,7 +384,8 @@ flutter::EncodableValue Capture() {
   IUIAutomationTreeWalker* walker = nullptr;
   g_automation->get_ControlViewWalker(&walker);
   std::vector<flutter::EncodableValue> nodes;
-  Walk(walker, root, 0, &nodes);
+  int index = 0;
+  Walk(walker, root, 0, &nodes, &index);
   if (walker) walker->Release();
   root->Release();
   RECT window{};
@@ -392,14 +429,123 @@ IUIAutomationElement* FindById(IUIAutomationElement* element, IUIAutomationTreeW
   return nullptr;
 }
 
+void MoveOnVirtualScreen(int x, int y) {
+  const int origin_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+  const int origin_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  if (width < 2) {
+    width = 2;
+  }
+  if (height < 2) {
+    height = 2;
+  }
+  int ax = (x - origin_x) * 65535 / (width - 1);
+  int ay = (y - origin_y) * 65535 / (height - 1);
+  if (ax < 0) {
+    ax = 0;
+  }
+  if (ay < 0) {
+    ay = 0;
+  }
+  if (ax > 65535) {
+    ax = 65535;
+  }
+  if (ay > 65535) {
+    ay = 65535;
+  }
+  INPUT input{};
+  input.type = INPUT_MOUSE;
+  input.mi.dx = ax;
+  input.mi.dy = ay;
+  input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+  SendInput(1, &input, sizeof(INPUT));
+}
+
+void ClickButton(int x, int y, DWORD down, DWORD up, int times) {
+  MoveOnVirtualScreen(x, y);
+  for (int i = 0; i < times; ++i) {
+    INPUT inputs[2]{};
+    inputs[0].type = INPUT_MOUSE;
+    inputs[0].mi.dwFlags = down;
+    inputs[1].type = INPUT_MOUSE;
+    inputs[1].mi.dwFlags = up;
+    SendInput(2, inputs, sizeof(INPUT));
+    if (i + 1 < times) {
+      Sleep(50);
+    }
+  }
+}
+
 void ClickAt(int x, int y) {
-  SetCursorPos(x, y);
-  INPUT inputs[2] = {};
-  inputs[0].type = INPUT_MOUSE;
-  inputs[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-  inputs[1].type = INPUT_MOUSE;
-  inputs[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
-  SendInput(2, inputs, sizeof(INPUT));
+  ClickButton(x, y, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, 1);
+}
+
+bool SendChord(const std::string& chord) {
+  std::vector<WORD> keys;
+  std::string lower = chord;
+  for (auto& ch : lower) {
+    ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+  }
+  size_t start = 0;
+  while (start < lower.size()) {
+    const size_t plus = lower.find('+', start);
+    const std::string part = lower.substr(start, plus == std::string::npos ? std::string::npos : plus - start);
+    WORD vk = 0;
+    if (part == "ctrl" || part == "control") {
+      vk = VK_CONTROL;
+    } else if (part == "alt") {
+      vk = VK_MENU;
+    } else if (part == "shift") {
+      vk = VK_SHIFT;
+    } else if (part.size() == 1) {
+      vk = static_cast<WORD>(toupper(static_cast<unsigned char>(part[0])));
+    }
+    if (vk == 0) {
+      return false;
+    }
+    keys.push_back(vk);
+    if (plus == std::string::npos) {
+      break;
+    }
+    start = plus + 1;
+  }
+  if (keys.empty()) {
+    return false;
+  }
+  std::vector<INPUT> inputs;
+  for (WORD vk : keys) {
+    INPUT down{};
+    down.type = INPUT_KEYBOARD;
+    down.ki.wVk = vk;
+    inputs.push_back(down);
+  }
+  for (auto it = keys.rbegin(); it != keys.rend(); ++it) {
+    INPUT up{};
+    up.type = INPUT_KEYBOARD;
+    up.ki.wVk = *it;
+    up.ki.dwFlags = KEYEVENTF_KEYUP;
+    inputs.push_back(up);
+  }
+  SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
+  return true;
+}
+
+void TypeUnicode(const std::string& text) {
+  const std::wstring wide = Utf8ToWide(text);
+  for (size_t i = 0; i < wide.size(); ++i) {
+    INPUT pair[2]{};
+    pair[0].type = INPUT_KEYBOARD;
+    pair[0].ki.wScan = wide[i];
+    pair[0].ki.dwFlags = KEYEVENTF_UNICODE;
+    pair[1].type = INPUT_KEYBOARD;
+    pair[1].ki.wScan = wide[i];
+    pair[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+    SendInput(2, pair, sizeof(INPUT));
+    if (i + 1 < wide.size()) {
+      Sleep(15);
+    }
+  }
 }
 
 std::wstring LowerWide(std::wstring text) {
@@ -513,6 +659,17 @@ bool Perform(const std::string& kind, const std::string& node_id, const std::str
     ClickAt(static_cast<int>(x), static_cast<int>(y));
     return true;
   }
+  if (kind == "double_click") {
+    ClickButton(static_cast<int>(x), static_cast<int>(y), MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, 2);
+    return true;
+  }
+  if (kind == "right_click") {
+    ClickButton(static_cast<int>(x), static_cast<int>(y), MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, 1);
+    return true;
+  }
+  if (kind == "key") {
+    return SendChord(text);
+  }
   if (kind == "type") {
     EnsureAutomation();
     HWND foreground = GetForegroundWindow();
@@ -539,6 +696,10 @@ bool Perform(const std::string& kind, const std::string& node_id, const std::str
     }
     if (walker) walker->Release();
     root->Release();
+    if (!typed && !text.empty()) {
+      TypeUnicode(text);
+      return true;
+    }
     return typed;
   }
   if (kind == "scroll") {
@@ -558,6 +719,17 @@ bool Perform(const std::string& kind, const std::string& node_id, const std::str
       scroll->Release();
     }
     root->Release();
+    if (!moved) {
+      RECT rect{};
+      if (GetWindowRect(foreground, &rect)) {
+        MoveOnVirtualScreen((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+      }
+      INPUT wheel{};
+      wheel.type = INPUT_MOUSE;
+      wheel.mi.dwFlags = MOUSEEVENTF_WHEEL;
+      wheel.mi.mouseData = text == "up" ? static_cast<DWORD>(WHEEL_DELTA) : static_cast<DWORD>(-WHEEL_DELTA);
+      moved = SendInput(1, &wheel, sizeof(INPUT)) == 1;
+    }
     return moved;
   }
   if (kind == "open_app" || kind == "switch_app") {
@@ -668,7 +840,20 @@ void RegisterHotkey() {
   }
 }
 
+void PrepareWindowsDpi() {
+  HMODULE user = GetModuleHandleW(L"user32.dll");
+  if (user == nullptr) {
+    return;
+  }
+  using SetContext = BOOL(WINAPI*)(HANDLE);
+  auto set_context = reinterpret_cast<SetContext>(GetProcAddress(user, "SetProcessDpiAwarenessContext"));
+  if (set_context != nullptr) {
+    set_context(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4)));
+  }
+}
+
 void RegisterScreenControl(flutter::BinaryMessenger* messenger) {
+  PrepareWindowsDpi();
   g_channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       messenger, "jerry/screen", &flutter::StandardMethodCodec::GetInstance());
   g_channel->SetMethodCallHandler(Handle);

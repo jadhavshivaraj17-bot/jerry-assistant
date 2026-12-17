@@ -31,6 +31,36 @@ void main() {
     final writtenText = written.nodes.map((node) => node.text).join('\n');
     expect(written.packageName.toLowerCase(), contains('notepad'));
     expect(writtenText, contains('Hello from Jerry'));
+    expect(
+      written.nodes.any((node) => node.right > node.left && node.bottom > node.top && node.index > 0),
+      isTrue,
+      reason: writtenText,
+    );
+    final selected = await driver.perform(const ScreenStep(kind: 'key', text: 'ctrl+a'));
+    expect(selected, isTrue);
+    final held = planScreenControl(
+      request: 'double click Send',
+      screen: const ScreenSnapshot(
+        packageName: 'com.example.messages',
+        appLabel: 'Messages',
+        nodes: [ScreenNode(id: 'send', text: 'Send', left: 10, top: 10, right: 40, bottom: 30, clickable: true)],
+      ),
+      enabled: true,
+      guide: false,
+    );
+    expect(held.needsConfirmation, isTrue);
+    expect(held.steps, isEmpty);
+    final refused = planScreenControl(
+      request: 'tap Search',
+      screen: const ScreenSnapshot(
+        packageName: 'paypal.exe',
+        appLabel: 'PayPal',
+        nodes: [ScreenNode(id: 'balance', text: 'your bank balance', left: 1, top: 1, right: 20, bottom: 20)],
+      ),
+      enabled: true,
+      guide: false,
+    );
+    expect(refused.refused, isTrue);
 
     final explorer = await LiveScreenLoop().run(
       goal: 'Open File Explorer',
@@ -42,6 +72,8 @@ void main() {
     final folder = await driver.capture();
     expect(folder.packageName.toLowerCase(), contains('explorer'));
     expect(folder.nodes, isNotEmpty, reason: folder.appLabel);
+    final scrolled = await driver.perform(const ScreenStep(kind: 'scroll', text: 'down'));
+    expect(scrolled, isTrue);
 
     await driver.setIndicator(null);
     await driver.stop();
