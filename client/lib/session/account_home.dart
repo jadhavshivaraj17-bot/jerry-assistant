@@ -28,6 +28,12 @@ import '../screen/guide_frame.dart';
 import '../screen/permission_page.dart';
 import '../screen/protocol.dart';
 import '../screen/vision.dart';
+import '../background/background_screen.dart';
+import '../background/mode.dart';
+import '../knowledge/knowledge_screen.dart';
+import '../knowledge/store.dart';
+import '../meetings/assistant.dart';
+import '../meetings/meetings_screen.dart';
 import '../screen/watch_banner.dart';
 import '../messages/oauth.dart';
 import '../skills/voice_skills.dart';
@@ -188,6 +194,8 @@ class _AccountHomeState extends State<AccountHome>
     const MethodChannel('jerry/screen').setMethodCallHandler((call) async {
       if (call.method == 'screenStopped') {
         await _stopScreen(speak: false);
+      } else if (call.method == 'hotkeyPressed') {
+        await _toggleBackgroundListen();
       }
     });
     _armWake();
@@ -634,6 +642,15 @@ class _AccountHomeState extends State<AccountHome>
       _guideDx = dx;
       _guideDy = dy;
     });
+  }
+
+  Future<void> _toggleBackgroundListen() async {
+    if (_phase == _VoicePhase.listening) {
+      widget.wakeWord?.stop();
+      _applyVoice(null, _VoicePhase.idle);
+      return;
+    }
+    await _onWake(widget.wakePhrase ?? 'Jerry');
   }
 
   Future<void> _stopScreen({bool speak = true}) async {
@@ -1497,6 +1514,42 @@ class _AccountHomeState extends State<AccountHome>
                     ],
                   ),
                   const SizedBox(height: 16),
+                  OutlinedButton(
+                    key: const Key('open-background'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => BackgroundScreen(mode: BackgroundMode()),
+                        ),
+                      );
+                    },
+                    child: const Text('Background'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-meetings'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MeetingsScreen(assistant: MeetingAssistant()),
+                        ),
+                      );
+                    },
+                    child: const Text('Meetings'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-knowledge'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => KnowledgeScreen(store: WorkKnowledge()),
+                        ),
+                      );
+                    },
+                    child: const Text('What Jerry knows'),
+                  ),
+                  const SizedBox(height: 8),
                   TextButton(
                     onPressed: _leaveAccount,
                     child: const Text('Sign out'),

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../background/mode.dart';
 import 'desktop_session.dart';
 
 DesktopSession createDesktopSession() {
@@ -63,11 +64,27 @@ class PluginDesktopSession extends DesktopSession with WindowListener, TrayListe
       await trayManager.setIcon(icon);
     }
     await trayManager.setToolTip('JERRY');
+    await _applyMenu();
+  }
+
+  var _paused = false;
+  var _screenOn = false;
+
+  @override
+  Future<void> refreshTray({bool paused = false, bool screenOn = false}) async {
+    _paused = paused;
+    _screenOn = screenOn;
+    if (_tray) {
+      await _applyMenu();
+    }
+  }
+
+  Future<void> _applyMenu() async {
     await trayManager.setContextMenu(
       Menu(
         items: [
-          MenuItem(key: 'show', label: 'Open JERRY'),
-          MenuItem(key: 'quit', label: 'Quit'),
+          for (final item in trayMenu(paused: _paused, screenOn: _screenOn))
+            MenuItem(key: item.key, label: item.label),
         ],
       ),
     );
@@ -140,6 +157,16 @@ class PluginDesktopSession extends DesktopSession with WindowListener, TrayListe
       _tray = false;
       windowManager.setPreventClose(false);
       windowManager.destroy();
+      return;
+    }
+    if (menuItem.key == 'listen') {
+      _paused = !_paused;
+      _applyMenu();
+      return;
+    }
+    if (menuItem.key == 'screen') {
+      _screenOn = !_screenOn;
+      _applyMenu();
       return;
     }
     showWindow();

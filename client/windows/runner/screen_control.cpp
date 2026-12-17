@@ -639,13 +639,48 @@ void Handle(const flutter::MethodCall<flutter::EncodableValue>& call,
 
 }  // namespace
 
+constexpr int kHotkeyId = 7;
+HWND g_hotkey = nullptr;
+
+LRESULT CALLBACK HotkeyProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (message == WM_HOTKEY && g_channel) {
+    g_channel->InvokeMethod("hotkeyPressed", std::make_unique<flutter::EncodableValue>());
+    return 0;
+  }
+  return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+void RegisterHotkey() {
+  static bool registered = false;
+  if (!registered) {
+    WNDCLASSW window{};
+    window.lpfnWndProc = HotkeyProc;
+    window.hInstance = GetModuleHandle(nullptr);
+    window.lpszClassName = L"JerryHotkey";
+    RegisterClassW(&window);
+    registered = true;
+  }
+  if (g_hotkey == nullptr) {
+    g_hotkey = CreateWindowExW(0, L"JerryHotkey", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandle(nullptr), nullptr);
+  }
+  if (g_hotkey != nullptr) {
+    RegisterHotKey(g_hotkey, kHotkeyId, MOD_CONTROL | MOD_ALT, 0x4A);
+  }
+}
+
 void RegisterScreenControl(flutter::BinaryMessenger* messenger) {
   g_channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       messenger, "jerry/screen", &flutter::StandardMethodCodec::GetInstance());
   g_channel->SetMethodCallHandler(Handle);
+  RegisterHotkey();
 }
 
 void ShutdownScreenControl() {
+  if (g_hotkey != nullptr) {
+    UnregisterHotKey(g_hotkey, kHotkeyId);
+    DestroyWindow(g_hotkey);
+    g_hotkey = nullptr;
+  }
   HideRing();
   HideBar();
   g_enabled = false;

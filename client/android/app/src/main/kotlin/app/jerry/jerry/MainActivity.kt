@@ -100,6 +100,33 @@ class MainActivity : FlutterActivity() {
                     stopService(Intent(this, WakeForegroundService::class.java))
                     result.success(true)
                 }
+                "setStartOnBoot" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(WakeBoot.START_ON_BOOT, enabled)
+                        .apply()
+                    result.success(enabled)
+                }
+                "setWakePaused" -> {
+                    val paused = call.argument<Boolean>("paused") ?: false
+                    getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(WakeBoot.PAUSED, paused)
+                        .apply()
+                    result.success(paused)
+                }
+                "requestBatteryExemption" -> {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                        .setData(Uri.parse("package:$packageName"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.success(false)
+                    }
+                }
                 "setAlarm" -> {
                     val hour = call.argument<Int>("hour") ?: 0
                     val minute = call.argument<Int>("minute") ?: 0
