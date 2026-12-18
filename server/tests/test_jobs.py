@@ -671,6 +671,148 @@ def test_neighbor_numbers_programme_dates_levels_and_reimport(tmp_path):
     assert jobs[0]["id"] == first["ids"][0]
 
 
+def test_split_boxes_logs_levels_and_style(tmp_path):
+    """Layouts taken from the real cover, table, log and tracker sheets."""
+
+    from openpyxl import Workbook
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from app.services.decks import update_deck
+    from app.services.jobs import JobStore, learn_template, parse_tracker
+
+    forms = Presentation()
+    blank = forms.slide_layouts[6]
+    cover = forms.slides.add_slide(blank)
+    report = cover.shapes.add_textbox(Inches(0.4), Inches(0.3), Inches(1.4), Inches(0.35))
+    report.text_frame.text = "REPORT -"
+    number = cover.shapes.add_textbox(Inches(6.2), Inches(0.3), Inches(1.2), Inches(0.35))
+    run = number.text_frame.paragraphs[0].add_run()
+    run.text = "6 0"
+    run.font.bold = True
+    cover.shapes.add_textbox(Inches(0.4), Inches(5.5), Inches(1), Inches(0.3)).text_frame.text = "99"
+    ending = cover.shapes.add_textbox(Inches(0.4), Inches(1.1), Inches(1.6), Inches(0.35))
+    ending.text_frame.text = "Week Ending"
+    cover.shapes.add_textbox(Inches(4.2), Inches(1.1), Inches(2.4), Inches(0.35)).text_frame.text = "14 December 2026"
+    cover.shapes.add_textbox(Inches(0.4), Inches(1.7), Inches(1.8), Inches(0.35)).text_frame.text = "Elapsed duration"
+    cover.shapes.add_textbox(Inches(2.6), Inches(1.7), Inches(1.4), Inches(0.35)).text_frame.text = "120 days"
+    cover.shapes.add_textbox(Inches(0.4), Inches(2.2), Inches(2.0), Inches(0.35)).text_frame.text = "Remaining duration"
+    cover.shapes.add_textbox(Inches(2.8), Inches(2.2), Inches(1.4), Inches(0.35)).text_frame.text = "40 days"
+    report_table = cover.shapes.add_table(1, 3, Inches(0.4), Inches(2.8), Inches(6), Inches(0.4)).table
+    report_table.cell(0, 0).text = "Weekly Report No."
+    report_table.cell(0, 1).text = ""
+    report_table.cell(0, 2).text = "17"
+    status = cover.shapes.add_table(3, 3, Inches(0.4), Inches(3.5), Inches(6), Inches(1.1)).table
+    status.cell(0, 0).text = "Activity"
+    status.cell(0, 1).text = "Target"
+    status.cell(0, 2).text = "Status"
+    status.cell(1, 0).text = "Block Works"
+    status.cell(1, 1).text = "80"
+    status.cell(1, 2).text = "40%"
+    status.cell(2, 0).text = "Plaster"
+    status.cell(2, 1).text = "80"
+    status.cell(2, 2).text = "90%"
+    second = forms.slides.add_slide(blank)
+    second.shapes.add_textbox(Inches(0.4), Inches(0.4), Inches(8), Inches(0.4)).text_frame.text = "taken as the status at the data date 14-Dec-2026"
+    source = tmp_path / "cover.pptx"
+    forms.save(source)
+    dest = tmp_path / "out" / "cover.pptx"
+    activities = [
+        {"activity": "Block work", "planned": 80, "actual": 55},
+        {"activity": "Plaster", "planned": 80, "actual": 40},
+    ]
+    saved = update_deck(
+        str(source),
+        dest,
+        activities=activities,
+        previous=[{"activity": "Block work", "planned": 80, "actual": 40}, {"activity": "Plaster", "planned": 80, "actual": 90}],
+        lookahead="none",
+        rules=[],
+        data_date=datetime(2026, 12, 21),
+    )
+    assert saved["saved"] is True
+    opened = Presentation(str(dest))
+    texts = [shape.text_frame.text for shape in opened.slides[0].shapes if shape.has_text_frame]
+    assert "6 1" in texts
+    assert opened.slides[0].shapes[1].text_frame.paragraphs[0].runs[0].font.bold is True
+    assert "99" in texts
+    assert "21 December 2026" in texts
+    assert "14 December 2026" not in texts
+    assert "127 days" in texts
+    assert "33 days" in texts
+    rows = [" | ".join(cell.text for cell in row.cells) for shape in opened.slides[0].shapes if shape.has_table for row in shape.table.rows]
+    assert "Weekly Report No. |  | 18" in rows
+    assert any(row.startswith("Block Works |") and row.endswith("| 55") for row in rows)
+    assert any(row.startswith("Plaster |") and row.endswith("| 90%") for row in rows)
+    caption = opened.slides[1].shapes[0].text_frame.text
+    assert caption == "taken as the status at the data date 14-Dec-2026"
+    number_change = next(item for item in saved["diff"] if item["old"].strip() == "6 0")
+    date_change = next(item for item in saved["diff"] if "December 2026" in item["old"])
+    assert number_change["expected"] is True and number_change["from_tracker"] is False
+    assert date_change["expected"] is True and date_change["from_tracker"] is False
+    tracker_change = next(item for item in saved["diff"] if "Block Works" in item["new"] and "55" in item["new"])
+    assert tracker_change["from_tracker"] is True and tracker_change["expected"] is True
+
+    dated = update_deck(
+        str(source),
+        tmp_path / "out" / "status-date.pptx",
+        activities=[],
+        previous=[],
+        lookahead="none",
+        rules=[],
+        data_date=datetime(2026, 12, 21),
+        status_date=datetime(2026, 12, 21),
+    )
+    assert dated["saved"] is True
+    moved = Presentation(str(tmp_path / "out" / "status-date.pptx"))
+    assert moved.slides[1].shapes[0].text_frame.text == "taken as the status at the data date 21-Dec-2026"
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Progress"
+    sheet.append(["Activity", "Target", "Current status (Completed)", "Building description"])
+    sheet.append(["Slab Casting", "Level 32", "Level 28", "Level 32"])
+    sheet.append(["Block Works", "Level 32", "Level 13 - 60%", "Level 32"])
+    sheet.append(["Paint", "", "Level 4 - 50%", ""])
+    path = tmp_path / "tracker.xlsx"
+    book.save(path)
+    parsed = {row["activity"]: row for row in parse_tracker(str(path), done_at=70)}
+    assert parsed["Slab Casting"]["actual"] == round(28 / 32 * 100, 2)
+    assert parsed["Slab Casting"]["floor"] == "Level 28"
+    assert "32" not in parsed["Slab Casting"]["floor"]
+    assert parsed["Block Works"]["actual"] == round((12 + 0.60) / 32 * 100, 2)
+    assert "70" in parsed["Block Works"]["explanation"]
+    assert parsed["Paint"]["actual"] == 50
+
+    log = Workbook()
+    notes = log.active
+    notes.title = "Sheet1"
+    notes.append(["Note"])
+    notes.append(["Poured the slab on Monday"])
+    log_path = tmp_path / "Engineering Log.xlsx"
+    log.save(log_path)
+    deck = tmp_path / "last.pptx"
+    forms.save(deck)
+    store = JobStore(tmp_path / "jobs.sqlite")
+    store.teach(
+        name="weekly deck",
+        instruction="Prepare the weekly deck.",
+        template=learn_template("# Summary\n"),
+        schedule="weekly monday",
+        output_format="pptx",
+        output_folder=str(tmp_path / "reports"),
+        input_types=["pptx", "xlsx"],
+    )
+    built = store.update("weekly deck", files=[str(deck), str(log_path)], notes="", private=True, confirmed=True)
+    store.close()
+    assert built.get("needs_input") is not True
+    assert built.get("needs_confirmation") is not True
+    assert built.get("ok") is True
+    assert "No progress data found" not in (built.get("speech") or "")
+    built_text = "\n".join(shape.text_frame.text for slide in Presentation(built["path"]).slides for shape in slide.shapes if shape.has_text_frame)
+    assert "6 1" in built_text
+
+
 def test_reminder_names_the_job_on_its_weekday():
     from app.services.jobs import reminder
 

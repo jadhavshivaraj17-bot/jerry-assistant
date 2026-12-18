@@ -110,25 +110,54 @@ def eligible(message: dict, *, owner: str) -> str | None:
     return None
 
 
+def _polish_written(text: str, profile: dict) -> str:
+    """Keep the learned voice even when a model writes the body, and drop a Subject line."""
+
+    body = re.sub(r"(?im)^\s*subject\s*:[^\n]*(?:\n+|$)", "", text or "", count=1).strip()
+    greeting = str(profile.get("greeting") or "Hello,").strip()
+    signoff = str(profile.get("signoff") or "Regards,").strip()
+    phrase = str(profile.get("phrases") or "").strip()
+    if greeting and greeting.lower() not in body.lower():
+        body = f"{greeting}\n\n{body}".strip()
+    if phrase and phrase.lower() not in body.lower():
+        if greeting and greeting in body:
+            body = body.replace(greeting, f"{greeting}\n\n{phrase}", 1)
+        else:
+            body = f"{phrase}\n\n{body}".strip()
+    if signoff and signoff.lower() not in body.lower():
+        body = f"{body.rstrip()}\n\n{signoff}".strip()
+    return body.strip()
+
+
 def draft_llm(message: dict, profile: dict) -> str:
     """Use a configured local or free model when one is already available. Otherwise the style profile is enough."""
 
     import os
 
-    if not any(os.environ.get(name) for name in ("JERRY_OLLAMA_URL", "JERRY_LOCAL_GGUF", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY")):
+    if not any(os.environ.get(name) for name in ("JERRY_OLLAMA_URL", "JERRY_LOCAL_GGUF", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY")):
         return ""
     from app.services.speech_runtime import answer_with_free_models
 
+    greeting = profile.get("greeting") or "Hello,"
+    signoff = profile.get("signoff") or "Regards,"
+    phrase = str(profile.get("phrases") or "").strip()
     prompt = (
-        f"Write a short email reply. Greeting: {profile.get('greeting') or 'Hello,'}. "
-        f"Sign-off: {profile.get('signoff') or 'Regards,'}. Subject: {message.get('subject') or 'this'}. "
+        "Write a short email reply in the owner's voice. "
+        f"Start with this greeting: {greeting}. "
+        f"Use this phrase: {phrase or 'the points you raised'}. "
+        f"End with this sign-off: {signoff}. "
+        "Do not include a Subject line. "
+        f"Their subject was: {message.get('subject') or 'this'}. "
         f"Their note: {message.get('body') or ''}. Two or three sentences. Do not send it."
     )
-    text = answer_with_free_models(prompt, private=not bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENROUTER_API_KEY")))
-    lowered = text.lower()
-    if "local model" in lowered or "needs the laptop" in lowered:
+    try:
+        text = answer_with_free_models(prompt, private=not bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENROUTER_API_KEY")))
+    except Exception:
         return ""
-    return text
+    lowered = text.lower()
+    if not text.strip() or "local model" in lowered or "needs the laptop" in lowered:
+        return ""
+    return _polish_written(text, profile)
 
 
 def draft_reply(message: dict, profile: dict, *, thread: list[str] | None = None, private: bool = True, reply_fn=None) -> dict:
@@ -148,7 +177,12 @@ def draft_reply(message: dict, profile: dict, *, thread: list[str] | None = None
     phrase = str(profile.get("phrases") or "").strip()
     lead = f"{phrase} the points on {subject}." if phrase else f"I read your note on {subject} and will answer the points you raised."
     written = str(reply_fn(message, profile) or "").strip() if callable(reply_fn) else ""
-    body = written or f"{greeting}\n\n{lead}{check}\n\n{signoff}"
+    if written:
+        body = _polish_written(written, profile)
+        if check and "[CHECK]" not in body:
+            body = f"{body}{check}"
+    else:
+        body = f"{greeting}\n\n{lead}{check}\n\n{signoff}"
     if private:
         body = f"{body}\n\n(Private mode: this draft used only the local style profile.)"
     if context and not private:

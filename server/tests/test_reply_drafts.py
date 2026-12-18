@@ -71,10 +71,14 @@ def test_prepare_reply_creates_the_mailbox_draft(tmp_path):
     assert all("/send" not in url.lower() for _, url in calls)
 
 
-def test_weekday_morning_prepare_calls_the_mailbox(tmp_path):
+def test_weekday_morning_prepare_calls_the_mailbox(tmp_path, monkeypatch):
     from datetime import datetime
 
     from app.services.reply_drafts import prepare_due
+
+    for name in ("GEMINI_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "JERRY_OLLAMA_URL", "JERRY_LOCAL_GGUF"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("app.services.reply_drafts.draft_llm", lambda message, profile: "Subject: Weekly\n\nI will reply tomorrow.")
 
     book = StyleBook(tmp_path / "style.sqlite")
     book.learn([{"body": "Hello,\n\nPlease find the note.\n\nRegards,"}])
@@ -117,14 +121,17 @@ def test_weekday_morning_prepare_calls_the_mailbox(tmp_path):
     assert actions["cc"] == "skip"
     assert actions["pay"] == "flag"
     assert calls == []
-    assert "please find" in prepare_due(
+    fresh = prepare_due(
         book,
         [{**message, "id": "fresh"}],
         provider="outlook",
         poster=poster,
         now=datetime(2026, 12, 15, 8),
         force=True,
-    )["results"][0]["body"].lower()
+    )["results"][0]["body"]
+    assert "please find" in fresh.lower()
+    assert "regards," in fresh.lower()
+    assert not fresh.lower().lstrip().startswith("subject:")
     book.close()
 
 

@@ -314,7 +314,7 @@ def _level_percent(value) -> tuple[str, int, float] | None:
 
 def level_policy(rules: list[str]) -> tuple[int | None, float]:
     total = None
-    done_at = 100.0
+    done_at = 70.0
     for rule in rules or []:
         count = re.search(r"(\d+)\s+levels", rule, re.I)
         if count:
@@ -347,9 +347,9 @@ def rollup_levels(text: str, *, total: int | None = None, done_at: float = 100, 
         if level > completed_count:
             completed_count = max(level - 1, 0)
             partial = percent / 100
-    total_levels = total or max(level for level, _percent in parsed)
-    if total_levels <= 0:
+    if not total or int(total) <= 0:
         return None
+    total_levels = int(total)
     actual = round((completed_count + partial) / total_levels * 100, 2)
     explanation = f"{completed_count} levels complete"
     if partial:
@@ -360,19 +360,60 @@ def rollup_levels(text: str, *, total: int | None = None, done_at: float = 100, 
     return {"actual": actual, "floor": f"Level {max(level for level, _percent in parsed)}", "explanation": explanation}
 
 
-def _progress_from_dicts(rows: list[dict], *, total: int | None = None, done_at: float = 100, completed: bool = False) -> list[dict]:
+def _column_kind(header: str) -> str:
+    text = str(header or "").lower()
+    if "target" in text or re.search(r"\bplan(?:ned)?\b", text):
+        return "target"
+    if "completed" in text or "current status" in text or re.search(r"\bcurrent\b", text):
+        return "completed"
+    if "building" in text:
+        return "description"
+    return ""
+
+
+def _level_total(value) -> int | None:
+    text = str(value or "")
+    if "%" in text:
+        return None
+    match = re.search(r"(?i)\blevel\s+(\d+)\b", text)
+    if match:
+        return int(match.group(1))
+    match = re.search(r"(?i)\b(\d+)\s+levels\b", text)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def _progress_from_dicts(rows: list[dict], *, total: int | None = None, done_at: float = 70, completed: bool = False) -> list[dict]:
     grouped: dict[str, dict] = {}
     order: list[str] = []
     for row in rows:
         mapped: dict[str, object] = {}
         levels: list[tuple[str, int, float]] = []
+        completed_lines: list[str] = []
+        plain_lines: list[str] = []
+        row_total = None
+        from_completed = False
         for key, value in row.items():
             field = _header_field(str(key))
-            if field and field not in mapped:
+            kind = _column_kind(str(key))
+            level_count = _level_total(value) if kind in {"target", "description"} else None
+            if field and field not in mapped and not (kind == "target" and level_count):
                 mapped[field] = value
+            if kind in {"target", "description"} and level_count and (kind == "target" or row_total is None):
+                row_total = level_count
+            if level_count:
+                continue
+            if kind == "completed":
+                text = str(value or "").strip()
+                if re.search(r"(?i)level\s+\d+", text):
+                    completed_lines.append(text)
+                    from_completed = True
+                continue
             found = _level_percent(value)
             if found:
                 levels.append(found)
+                plain_lines.append(str(value).strip())
         name = str(mapped.get("activity") or "").strip()
         if not name or name.lower() in {"activity", "description", "task"}:
             if len(levels) == 1:
@@ -391,19 +432,24 @@ def _progress_from_dicts(rows: list[dict], *, total: int | None = None, done_at:
                 "status": str(mapped.get("status") or ""),
                 "_level": -1,
                 "_lines": [],
+                "_plain": [],
+                "_row_total": None,
+                "_completed_source": False,
             }
         item = grouped[name]
-        for value in row.values():
-            text = str(value or "")
-            if re.search(r"(?i)level\s+\d+", text) and ("\n" in text or (completed and re.match(r"(?i)^\s*level\s+\d+\s*$", text.strip()))):
-                item["_lines"].append(text)
-        if levels:
-            label, level, percent = max(levels, key=lambda row: row[1])
+        item["_lines"].extend(completed_lines)
+        item["_plain"].extend(plain_lines)
+        if from_completed:
+            item["_completed_source"] = True
+        if row_total:
+            item["_row_total"] = row_total
+        if levels and not completed_lines:
+            label, level, percent = max(levels, key=lambda item: item[1])
             if level >= int(item["_level"]):
                 item["_level"] = level
                 item["actual"] = percent
                 item["floor"] = label
-        elif mapped.get("actual") not in (None, ""):
+        elif mapped.get("actual") not in (None, "") and not completed_lines:
             item["actual"] = _num(mapped.get("actual"))
             if mapped.get("planned") not in (None, ""):
                 item["planned"] = _num(mapped.get("planned"))
@@ -411,13 +457,26 @@ def _progress_from_dicts(rows: list[dict], *, total: int | None = None, done_at:
     for name in order:
         item = grouped[name]
         lines = item.pop("_lines", [])
+        plain = item.pop("_plain", [])
+        row_total = item.pop("_row_total", None) or total
+        from_completed = item.pop("_completed_source", False)
         item.pop("_level", None)
-        if lines and (total or any("\n" in line for line in lines)):
-            rolled = rollup_levels("\n".join(lines), total=total, done_at=done_at, completed=completed)
+        source = lines or plain
+        if source and row_total:
+            rolled = rollup_levels("\n".join(source), total=row_total, done_at=done_at, completed=from_completed or completed)
             if rolled:
                 item["actual"] = rolled["actual"]
                 item["floor"] = rolled["floor"]
                 item["explanation"] = rolled["explanation"]
+        elif source:
+            best = None
+            for line in "\n".join(source).splitlines():
+                found = _level_percent(line)
+                if found and (best is None or found[1] > best[1]):
+                    best = found
+            if best:
+                item["actual"] = best[2]
+                item["floor"] = best[0]
         activities.append(item)
     return activities
 
@@ -469,9 +528,10 @@ def parse_logs(path: str) -> list[str]:
         book = openpyxl.load_workbook(file, data_only=True)
     except Exception:
         return []
+    file_log = _log_sheet(file.name)
     lines = []
     for sheet in book.worksheets:
-        if not _log_sheet(sheet.title):
+        if not file_log and not _log_sheet(sheet.title):
             continue
         for row in sheet.iter_rows(values_only=True):
             cells = [str(cell).strip() for cell in row if cell is not None and str(cell).strip()]
@@ -509,7 +569,7 @@ def _header_levels(matrix: list[tuple]) -> tuple[int | None, bool]:
     completed = False
     for row in matrix[:8]:
         text = " ".join(str(cell or "") for cell in row)
-        count = re.search(r"(?i)(\d+)\s+levels|levels?\s+\d+\s*[-–]\s*(\d+)", text)
+        count = re.search(r"(?i)(\d+)\s+levels\b|\blevels\s+\d+\s*[-–]\s*(\d+)\b(?!\s*%)", text)
         if count:
             total = int(count.group(1) or count.group(2))
         if re.search(r"(?i)completed", text):
@@ -517,7 +577,7 @@ def _header_levels(matrix: list[tuple]) -> tuple[int | None, bool]:
     return total, completed
 
 
-def parse_tracker(path: str, *, total_levels: int | None = None, done_at: float = 100) -> list[dict]:
+def parse_tracker(path: str, *, total_levels: int | None = None, done_at: float = 70) -> list[dict]:
     """Read a progress sheet. Counts without a percent source are not progress."""
 
     if _comments_path(path) or _log_sheet(Path(path).name):
@@ -548,7 +608,56 @@ def _num(value) -> float:
 
 
 def _log_sheet(name: str) -> bool:
-    return bool(re.search(r"(?i)\b(ncr|sor|submittals?|long[-\s]?lead)\b", name or ""))
+    return bool(re.search(r"(?i)\b(ncr|sor|submittals?|long[-\s]?lead|engineering\s+log|\blog\b)", name or ""))
+
+
+def _file_is_log(path: str) -> bool:
+    if _log_sheet(Path(path).name):
+        return True
+    file = Path(path)
+    if file.suffix.lower() not in {".xlsx", ".xlsm"}:
+        return False
+    try:
+        import openpyxl
+
+        book = openpyxl.load_workbook(file, read_only=True)
+        titles = [sheet.title for sheet in book.worksheets]
+        book.close()
+    except Exception:
+        return False
+    return bool(titles) and all(_log_sheet(title) or "comment" in title.lower() for title in titles)
+
+
+def read_status_date(path: str):
+    """A tracker can name its own status date. A caption is not a data date."""
+
+    file = Path(path)
+    if file.suffix.lower() not in {".xlsx", ".xlsm"}:
+        return None
+    try:
+        import openpyxl
+
+        book = openpyxl.load_workbook(file, data_only=True, read_only=True)
+    except Exception:
+        return None
+    from app.services.decks import _as_date
+
+    found = None
+    for sheet in book.worksheets:
+        for row in sheet.iter_rows(max_row=40, values_only=True):
+            cells = list(row)
+            for index, cell in enumerate(cells):
+                text = str(cell or "")
+                if not re.search(r"(?i)status\s+date", text):
+                    continue
+                found = _as_date(text)
+                if found is None and index + 1 < len(cells):
+                    found = _as_date(str(cells[index + 1] or ""))
+                if found is not None:
+                    book.close()
+                    return found
+    book.close()
+    return found
 
 
 _LEVEL_PERCENT = re.compile(r"(?i)^(.+?)\s*-\s*(\d+(?:\.\d+)?)\s*%$")
@@ -659,6 +768,7 @@ def render_report(job: dict, diff: dict, *, version: int) -> dict:
             images=job.get("images") or [],
             data_date=job.get("data_date"),
             logs=job.get("logs") or [],
+            status_date=job.get("status_date"),
             confirmed=bool(job.get("confirmed")),
             preview=bool(job.get("preview")),
             programme=bool(job.get("programme")),
@@ -1236,6 +1346,7 @@ class JobStore:
         bare_tracker = False
         programme = False
         previous_deck = None
+        status_date = None
         for path in files:
             suffix = Path(path).suffix.lower()
             if _comments_path(path):
@@ -1251,23 +1362,21 @@ class JobStore:
             if suffix == ".xer":
                 current.extend(parse_xer(path)["tasks"])
             elif suffix in {".xlsx", ".xlsm", ".csv"}:
+                if status_date is None:
+                    status_date = read_status_date(path)
+                if _file_is_log(path):
+                    logs.extend(parse_logs(path))
+                    continue
                 total_levels, done_at = level_policy(list(job.get("review_rules") or []) + list(job.get("corrections") or []))
                 found = parse_tracker(path, total_levels=total_levels, done_at=done_at)
                 if found:
                     current.extend(found)
-                elif not _comments_path(path) and not _log_sheet(Path(path).name):
+                elif not _comments_path(path):
                     bare_tracker = True
                 logs.extend(parse_logs(path))
             else:
                 current.extend(parse_tracker(path))
                 logs.extend(parse_logs(path))
-        if bare_tracker and not current:
-            return {
-                "ok": False,
-                "needs_input": True,
-                "speech": "No progress data found. Which sheet has the percents?",
-                "sent": False,
-            }
         history = self.runs(job["id"])
         previous = history[-1]["snapshot"] if history else []
         if previous_deck is None:
@@ -1275,6 +1384,13 @@ class JobStore:
                 if str(run["output_path"]).lower().endswith(".pptx"):
                     previous_deck = run["output_path"]
                     break
+        if bare_tracker and not current and previous_deck is None and not logs:
+            return {
+                "ok": False,
+                "needs_input": True,
+                "speech": "No progress data found. Which sheet has the percents?",
+                "sent": False,
+            }
         diff = diff_progress(previous, current, notes)
         version = len(history) + 1
         written = render_report(
@@ -1288,6 +1404,7 @@ class JobStore:
                 "images": images,
                 "logs": logs,
                 "data_date": week_data_date(job.get("schedule") or "", notes=notes),
+                "status_date": status_date,
                 "confirmed": confirmed,
                 "preview": preview,
                 "programme": programme,
