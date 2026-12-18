@@ -228,6 +228,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(MaterialApp(home: VoicePickerScreen(onSave: (voice) => saved = voice)));
     expect(find.text('Using Jerry'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('private-mode'))).value, isTrue);
     expect(tester.widget<SwitchListTile>(find.byKey(const Key('edge-optional'))).value, isFalse);
     await tester.ensureVisible(find.byKey(const Key('preview-edge-en-US-GuyNeural')));
     await tester.tap(find.byKey(const Key('preview-edge-en-US-GuyNeural')));

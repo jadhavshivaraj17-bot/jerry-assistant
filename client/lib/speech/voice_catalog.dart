@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'cascade.dart';
 
 /// One free voice. [id] is the engine's own name, checked against its voice list.
 class FreeVoice {
@@ -247,6 +248,7 @@ class _VoicePickerScreenState extends State<VoicePickerScreen> {
   var _consent = false;
   var _edge = false;
   var _chatter = false;
+  var _private = true;
 
   @override
   Widget build(BuildContext context) {
@@ -259,6 +261,14 @@ class _VoicePickerScreenState extends State<VoicePickerScreen> {
           children: [
             Text('Using ${_saved.label}', key: const Key('voice-saved')),
             const SizedBox(height: 8),
+            SwitchListTile(
+              key: const Key('private-mode'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Private mode for email and notes'),
+              subtitle: Text(PrivateMode().notice(_private ? 'email' : 'chat')),
+              value: _private,
+              onChanged: (value) => setState(() => _private = value),
+            ),
             SwitchListTile(
               key: const Key('edge-optional'),
               contentPadding: EdgeInsets.zero,
