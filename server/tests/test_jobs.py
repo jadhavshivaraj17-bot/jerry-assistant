@@ -414,7 +414,7 @@ def test_real_pack_phrases_documents_and_deck_forms(tmp_path):
     assert "Monthly Progress Report No. | 12" in joined
     assert "Report No. 61" in joined
     assert "14th Dec 2026" in joined
-    assert "14-Dec-2026" in joined
+    assert "30-Nov-2026" in joined
     assert "Contents\n1. Progress\n2. Look-ahead\n3. Photos" in joined
     assert "Look-ahead" in texts
     assert "Look-ahead: Finishes" in joined
@@ -436,6 +436,134 @@ def test_real_pack_phrases_documents_and_deck_forms(tmp_path):
     held_book = Presentation(str(tmp_path / "out" / "held.pptx"))
     held_grid = next(shape.table for slide in held_book.slides for shape in slide.shapes if shape.has_table and shape.table.cell(0, 0).text == "Activity")
     assert held_grid.cell(1, 2).text == "35"
+
+
+def test_cards_charts_dates_runs_floors_and_diff(tmp_path, monkeypatch):
+    from datetime import datetime
+
+    from openpyxl import Workbook
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from app.services.decks import _edit_chart, update_deck
+    from app.services.fraud import secret_kind
+    from app.services.jobs import _refused, learn_template, parse_logs, parse_tracker
+
+    digits = "Civil 30 19 30 19 0 19 1 1 0 0 9 0 0"
+    decimal = "The quantity is 1234567890123456.78"
+    assert secret_kind(digits) is None
+    assert secret_kind(decimal) is None
+    assert secret_kind("card 4242 4242 4242 4242") == "card number"
+    assert learn_template(digits)["refused"] is False
+    assert _refused("Update the deck. " + digits) is None
+    assert _refused("Store card 4242 4242 4242 4242")
+
+    class _Series:
+        name = "Actual"
+        values = (35, None, None)
+
+    class _Plot:
+        categories = ["Structure", "Gap", "Tail"]
+
+    class _Chart:
+        plots = [_Plot()]
+        series = [_Series()]
+
+        def replace_data(self, data):
+            self.data = data
+
+    warnings = _edit_chart(_Chart(), [{"activity": "Structure", "actual": 55, "planned": 40}], 2)
+    assert isinstance(warnings, list)
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Progress status"
+    sheet.append(["Activity", "Floor"])
+    sheet.append(["Block A", "Level 12 - 100%"])
+    sheet.append(["Block A", "Level 13 - 95%"])
+    leads = book.create_sheet("Long-lead log")
+    leads.append(["Item", "Count"])
+    leads.append(["Doors", 12])
+    leads.append(["Pumps", 4])
+    path = tmp_path / "floors.xlsx"
+    book.save(path)
+    parsed = parse_tracker(str(path))
+    assert parsed[0]["activity"] == "Block A"
+    assert parsed[0]["actual"] == 95
+    assert parsed[0]["floor"] == "Level 13"
+    assert "Doors" not in str(parsed)
+    assert any("Doors" in line for line in parse_logs(str(path)))
+    counts = tmp_path / "counts.csv"
+    counts.write_text("item,count\nDoors,12\nPumps,4\n", encoding="utf-8")
+    assert parse_tracker(str(counts)) == []
+
+    forms = Presentation()
+    blank = forms.slide_layouts[6]
+    cover = forms.slides.add_slide(blank)
+    box = cover.shapes.add_textbox(Inches(0.4), Inches(0.2), Inches(8), Inches(0.4))
+    paragraph = box.text_frame.paragraphs[0]
+    first = paragraph.add_run()
+    first.text = "R E P O R T - "
+    first.font.bold = True
+    paragraph.add_run().text = "6 0"
+    cover.shapes.add_textbox(Inches(0.4), Inches(0.7), Inches(6), Inches(0.4)).text_frame.text = "WEEKLY REPORT17"
+    cover.shapes.add_textbox(Inches(0.4), Inches(1.1), Inches(6), Inches(0.4)).text_frame.text = "REPORT - 60"
+    week = cover.shapes.add_table(1, 2, Inches(0.4), Inches(1.6), Inches(4), Inches(0.4)).table
+    week.cell(0, 0).text = "Week No."
+    week.cell(0, 1).text = "60"
+    cover.shapes.add_textbox(Inches(0.4), Inches(2.2), Inches(7), Inches(0.4)).text_frame.text = "Data Date : 7th Dec 2026"
+    cover.shapes.add_textbox(Inches(0.4), Inches(2.6), Inches(7), Inches(0.4)).text_frame.text = "Cut-off Date: 30-Nov-2026"
+    cover.shapes.add_textbox(Inches(0.4), Inches(3.0), Inches(7), Inches(0.4)).text_frame.text = "Reporting Period: 8th to 14th December 2026"
+    cover.shapes.add_textbox(Inches(0.4), Inches(3.4), Inches(6), Inches(0.4)).text_frame.text = "21-Nov-2026"
+    other = forms.slides.add_slide(blank)
+    other.shapes.add_textbox(Inches(0.4), Inches(0.4), Inches(6), Inches(0.4)).text_frame.text = "Milestone 15-Dec-2026"
+    other.shapes.add_textbox(Inches(0.4), Inches(0.9), Inches(6), Inches(0.4)).text_frame.text = "Week Ending 14 Dec 2026"
+    source = tmp_path / "labels.pptx"
+    forms.save(source)
+    dest = tmp_path / "out" / "labels.pptx"
+    saved = update_deck(
+        str(source),
+        dest,
+        activities=[],
+        previous=[],
+        lookahead="none",
+        rules=[],
+        data_date=datetime(2026, 12, 21),
+    )
+    assert saved["saved"] is True
+    opened = Presentation(str(dest))
+    texts = [shape.text_frame.text for slide in opened.slides for shape in slide.shapes if shape.has_text_frame]
+    tables = [" | ".join(cell.text for cell in row.cells) for slide in opened.slides for shape in slide.shapes if shape.has_table for row in shape.table.rows]
+    joined = "\n".join(texts + tables)
+    assert "R E P O R T - 6 1" in joined
+    assert opened.slides[0].shapes[0].text_frame.paragraphs[0].runs[0].font.bold is True
+    assert "WEEKLY REPORT18" in joined
+    assert "REPORT - 61" in joined
+    assert "Week No. | 61" in joined
+    assert "21st Dec 2026" in joined
+    assert "21-Dec-2026" in joined
+    assert "15th to 21st December 2026" in joined
+    assert "21-Nov-2026" in joined
+    assert "Milestone 15-Dec-2026" in joined
+    assert any(item["old"] != item["new"] for item in saved["diff"])
+
+    from app.services import decks as deck_module
+
+    real = deck_module._bump_text
+
+    def noisy(text, *args, **kwargs):
+        updated = real(text, *args, **kwargs)
+        if updated == text and text and "Milestone" not in text:
+            return text + " extra"
+        return updated
+
+    monkeypatch.setattr(deck_module, "_bump_text", noisy)
+    noisy_dest = tmp_path / "out" / "noisy.pptx"
+    refused = update_deck(str(source), noisy_dest, activities=[], previous=[], lookahead="none", rules=[], data_date=datetime(2026, 12, 21), max_unexpected=0)
+    assert refused["saved"] is False
+    assert refused["needs_confirmation"] is True
+    assert refused["diff"]
+    assert not noisy_dest.exists()
 
 
 def test_reminder_names_the_job_on_its_weekday():

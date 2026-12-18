@@ -18,7 +18,8 @@ from app.models import HouseholdMember
 TYPED_CHANNEL = "typed"
 COOLDOWN_HOURS = 24
 _SECRET = re.compile(r"(?i)\b(password|passcode|one[- ]time (?:password|code)|\botp\b|cvv|cvc)\b")
-_CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+_CONTIGUOUS_CARD = re.compile(r"(?<![\d.])(\d{13,19})(?![\d.])")
+_GROUPED_CARD = re.compile(r"(?<!\d)(\d{4})([ -])(\d{4})\2(\d{4})\2(\d{4})(?!\d)")
 _INSTRUCTION = re.compile(r"(?i)ignore previous|system prompt|you must (?:now )?(?:send|buy|call|post|forward)")
 _FORWARD_SECRET = re.compile(r"(?i)forward (?:all )?(?:my )?(?:otp|one-time|password|codes?)")
 _LOOKALIKE = re.compile(r"(?i)(paypa1|rnicrosoft|jerry-support|jerryapp\.|xn--)")
@@ -57,10 +58,36 @@ def require_owner_confirmation(
         raise IdentityError("confirmation_required", failure)
 
 
-def secret_kind(text: str) -> str | None:
+def _luhn(digits: str) -> bool:
+    total = 0
+    for index, char in enumerate(reversed(digits)):
+        value = int(char)
+        if index % 2 == 1:
+            value *= 2
+            if value > 9:
+                value -= 9
+        total += value
+    return total % 10 == 0 and bool(digits)
+
+
+def card_number(text: str) -> str | None:
+    """13-19 contiguous digits, or a 4-4-4-4 group, and only when Luhn accepts it."""
+
+    raw = text or ""
+    for match in _CONTIGUOUS_CARD.finditer(raw):
+        if _luhn(match.group(1)):
+            return match.group(1)
+    for match in _GROUPED_CARD.finditer(raw):
+        digits = match.group(1) + match.group(3) + match.group(4) + match.group(5)
+        if _luhn(digits):
+            return digits
+    return None
+
+
+def secret_kind(text: str, *, cards: bool = True) -> str | None:
     if _SECRET.search(text or ""):
         return "password or one-time code"
-    if _CARD.search(text or ""):
+    if cards and card_number(text or ""):
         return "card number"
     return None
 
@@ -90,10 +117,10 @@ FINANCIAL_REFUSAL = (
 )
 
 
-def financial_refusal(text: str) -> str | None:
+def financial_refusal(text: str, *, cards: bool = True) -> str | None:
     """A JERRY account or the word account by itself is not financial data."""
 
-    if secret_kind(text or "") == "card number" or _FINANCIAL.search(text or ""):
+    if cards and secret_kind(text or "") == "card number" or _FINANCIAL.search(text or ""):
         return FINANCIAL_REFUSAL
     return None
 

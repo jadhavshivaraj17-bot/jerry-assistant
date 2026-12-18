@@ -71,6 +71,35 @@ def test_prepare_reply_creates_the_mailbox_draft(tmp_path):
     assert all("/send" not in url.lower() for _, url in calls)
 
 
+def test_weekday_morning_prepare_calls_the_mailbox(tmp_path):
+    from datetime import datetime
+
+    from app.services.reply_drafts import prepare_due
+
+    book = StyleBook(tmp_path / "style.sqlite")
+    book.learn([{"body": "Hello,\n\nPlease find the note.\n\nRegards,"}])
+    calls = []
+
+    def poster(method, url, body):
+        calls.append(method)
+        return {"id": "draft-4"}
+
+    message = {
+        "id": "m4",
+        "owner": "owner@example.com",
+        "to": ["owner@example.com"],
+        "sender": "site@example.com",
+        "subject": "Weekly progress",
+        "body": "Please confirm the dates.",
+    }
+    weekend = prepare_due(book, [message], provider="outlook", poster=poster, now=datetime(2026, 12, 19, 8))
+    assert weekend["ran"] is False and calls == []
+    morning = prepare_due(book, [{**message, "id": "m5"}], provider="outlook", poster=poster, now=datetime(2026, 12, 15, 8))
+    book.close()
+    assert morning["ran"] is True and morning["count"] == 1 and morning["sent"] is False
+    assert calls[0] == "POST"
+
+
 def test_provider_drafts_use_create_reply_and_never_send():
     from app.services.reply_drafts import save_gmail_draft, save_outlook_draft
 

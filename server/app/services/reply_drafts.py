@@ -209,6 +209,23 @@ def prepare_reply(book: StyleBook, message: dict, *, provider: str, poster, priv
     return {**prepared, "mailbox": mailed, "folder": "Drafts", "sent": False}
 
 
+def weekday_morning(now: datetime) -> bool:
+    return now.weekday() < 5 and 7 <= now.hour < 10
+
+
+def prepare_due(book: StyleBook, messages: list[dict], *, provider: str, poster, now: datetime, private: bool = True) -> dict:
+    """Weekday morning is the scheduled prepare. Other times leave the mailbox alone."""
+
+    if not weekday_morning(now):
+        return {"ran": False, "count": 0, "sent": False, "speech": "Drafts wait for a weekday morning."}
+    count = 0
+    for message in messages:
+        result = prepare_reply(book, message, provider=provider, poster=poster, private=private)
+        if result.get("action") == "draft" and result.get("mailbox"):
+            count += 1
+    return {"ran": True, "count": count, "sent": False, "speech": spoken_summary(count)}
+
+
 def spoken_summary(count: int, *, folder: str = "Drafts") -> str:
     if count == 0:
         return "I did not add any drafts."

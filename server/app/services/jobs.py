@@ -30,8 +30,15 @@ _WEEKDAYS = {
 }
 
 
-def _refused(text: str) -> str | None:
-    return financial_refusal(text) or (FINANCIAL_REFUSAL if secret_kind(text) else None)
+def _refused(text: str, *, cards: bool = True) -> str | None:
+    """Card numbers are checked on instructions and updates, not on sample-file text."""
+
+    if financial_refusal(text, cards=cards):
+        return FINANCIAL_REFUSAL
+    kind = secret_kind(text, cards=cards)
+    if kind and kind != "card number":
+        return FINANCIAL_REFUSAL
+    return None
 
 
 def parse_schedule(text: str) -> str:
@@ -111,7 +118,7 @@ def parse_job_command(text: str) -> dict | None:
 
 
 def learn_template(sample_text: str) -> dict:
-    refused = _refused(sample_text)
+    refused = _refused(sample_text, cards=False)
     if refused:
         return {"refused": True, "speech": refused}
     headings = []
@@ -294,19 +301,39 @@ def _header_score(cells: list) -> int:
     return score
 
 
+def _level_percent(value) -> tuple[str, int, float] | None:
+    match = _LEVEL_PERCENT.match(str(value or "").strip())
+    if not match:
+        return None
+    label = match.group(1).strip()
+    percent = float(match.group(2))
+    number = re.search(r"(\d+)", label)
+    level = int(number.group(1)) if number else 0
+    return label, level, percent
+
+
 def _progress_from_dicts(rows: list[dict]) -> list[dict]:
-    activities = []
+    grouped: dict[str, dict] = {}
+    order: list[str] = []
     for row in rows:
         mapped: dict[str, object] = {}
+        levels: list[tuple[str, int, float]] = []
         for key, value in row.items():
             field = _header_field(str(key))
             if field and field not in mapped:
                 mapped[field] = value
+            found = _level_percent(value)
+            if found:
+                levels.append(found)
         name = str(mapped.get("activity") or "").strip()
         if not name or name.lower() in {"activity", "description", "task"}:
-            continue
-        activities.append(
-            {
+            if len(levels) == 1:
+                name = levels[0][0]
+            else:
+                continue
+        if name not in grouped:
+            order.append(name)
+            grouped[name] = {
                 "activity": name,
                 "planned": _num(mapped.get("planned")),
                 "actual": _num(mapped.get("actual")),
@@ -314,8 +341,24 @@ def _progress_from_dicts(rows: list[dict]) -> list[dict]:
                 "finish": str(mapped.get("finish") or ""),
                 "floor": str(mapped.get("floor") or ""),
                 "status": str(mapped.get("status") or ""),
+                "_level": -1,
             }
-        )
+        item = grouped[name]
+        if levels:
+            label, level, percent = max(levels, key=lambda row: row[1])
+            if level >= int(item["_level"]):
+                item["_level"] = level
+                item["actual"] = percent
+                item["floor"] = label
+        elif mapped.get("actual") not in (None, ""):
+            item["actual"] = _num(mapped.get("actual"))
+            if mapped.get("planned") not in (None, ""):
+                item["planned"] = _num(mapped.get("planned"))
+    activities = []
+    for name in order:
+        item = grouped[name]
+        item.pop("_level", None)
+        activities.append(item)
     return activities
 
 
@@ -377,16 +420,45 @@ def parse_logs(path: str) -> list[str]:
     return lines
 
 
+def _sheet_has_percent(matrix: list[tuple]) -> bool:
+    for row in matrix:
+        for cell in row:
+            text = str(cell or "")
+            if "%" in text or _level_percent(text):
+                return True
+            try:
+                number = float(text)
+            except ValueError:
+                continue
+            if 0 < number <= 1:
+                return True
+    return False
+
+
+def _matrix_is_progress(matrix: list[tuple]) -> bool:
+    if _sheet_has_percent(matrix):
+        return True
+    for row in _dicts_from_matrix(matrix)[:8]:
+        if any(_header_field(str(key)) in {"planned", "actual"} for key in row):
+            return True
+    return False
+
+
 def parse_tracker(path: str) -> list[dict]:
-    """Read a progress sheet. The header row is detected, including a title row above it."""
+    """Read a progress sheet. Counts without a percent source are not progress."""
 
     if _comments_path(path) or _log_sheet(Path(path).name):
         return []
     file = Path(path)
     if file.suffix.lower() in {".xlsx", ".xlsm"}:
-        return _progress_from_dicts(_dicts_from_matrix(_xlsx_matrix(file.read_bytes())))
+        matrix = _xlsx_matrix(file.read_bytes())
+        if not _matrix_is_progress(matrix):
+            return []
+        return _progress_from_dicts(_dicts_from_matrix(matrix))
     lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
     matrix = [tuple(next(csv.reader([line]))) for line in lines if line.strip()]
+    if not _matrix_is_progress(matrix):
+        return []
     dicts = _dicts_from_matrix(matrix)
     if not dicts:
         with file.open(newline="", encoding="utf-8") as handle:
@@ -407,7 +479,10 @@ def _num(value) -> float:
 
 
 def _log_sheet(name: str) -> bool:
-    return bool(re.search(r"(?i)\b(ncr|sor|submittals?)\b", name or ""))
+    return bool(re.search(r"(?i)\b(ncr|sor|submittals?|long[-\s]?lead)\b", name or ""))
+
+
+_LEVEL_PERCENT = re.compile(r"(?i)^(.+?)\s*-\s*(\d+(?:\.\d+)?)\s*%$")
 
 
 def parse_xer(path: str) -> dict:
@@ -514,12 +589,25 @@ def render_report(job: dict, diff: dict, *, version: int) -> dict:
             images=job.get("images") or [],
             data_date=job.get("data_date"),
             logs=job.get("logs") or [],
+            confirmed=bool(job.get("confirmed")),
         )
-        if outcome.get("violations"):
+        if outcome.get("needs_confirmation"):
+            return {
+                "needs_confirmation": True,
+                "diff": outcome.get("diff") or [],
+                "warnings": outcome.get("warnings") or [],
+                "speech": outcome.get("speech") or "Confirm these deck edits before I save.",
+                "path": str(path),
+                "sent": False,
+                "summary": "",
+            }
+        if outcome.get("violations") or not outcome.get("saved", True):
             return {
                 "needs_confirmation": False,
-                "violations": outcome["violations"],
-                "speech": "I did not save the deck. " + "; ".join(outcome["violations"]),
+                "violations": outcome.get("violations") or [],
+                "warnings": outcome.get("warnings") or [],
+                "diff": outcome.get("diff") or [],
+                "speech": "I did not save the deck. " + "; ".join(outcome.get("violations") or outcome.get("warnings") or ["the deck was not saved"]),
                 "sent": False,
                 "summary": "",
             }
@@ -963,7 +1051,7 @@ class JobStore:
         review_rules: list[str] | None = None,
         naming: str = "{name}-v{version}",
     ) -> dict:
-        refused = _refused(instruction) or _refused(json.dumps(template)) or _refused(update_procedure)
+        refused = _refused(instruction) or _refused(json.dumps(template), cards=False) or _refused(update_procedure)
         if refused:
             return {"ok": False, "refused": True, "speech": refused, "sent": False}
         row_id = uuid.uuid4().hex[:12]
@@ -1039,6 +1127,7 @@ class JobStore:
         current: list[dict] = []
         images = []
         logs: list[str] = []
+        bare_tracker = False
         previous_deck = None
         for path in files:
             suffix = Path(path).suffix.lower()
@@ -1052,9 +1141,23 @@ class JobStore:
                 continue
             if suffix == ".xer":
                 current.extend(parse_xer(path)["tasks"])
+            elif suffix in {".xlsx", ".xlsm", ".csv"}:
+                found = parse_tracker(path)
+                if found:
+                    current.extend(found)
+                elif not _comments_path(path) and not _log_sheet(Path(path).name):
+                    bare_tracker = True
+                logs.extend(parse_logs(path))
             else:
                 current.extend(parse_tracker(path))
                 logs.extend(parse_logs(path))
+        if bare_tracker and not current:
+            return {
+                "ok": False,
+                "needs_input": True,
+                "speech": "No progress data found. Which sheet has the percents?",
+                "sent": False,
+            }
         history = self.runs(job["id"])
         previous = history[-1]["snapshot"] if history else []
         if previous_deck is None:
@@ -1075,6 +1178,7 @@ class JobStore:
                 "images": images,
                 "logs": logs,
                 "data_date": week_data_date(job.get("schedule") or "", notes=notes),
+                "confirmed": confirmed,
             },
             diff,
             version=version,
@@ -1082,7 +1186,14 @@ class JobStore:
         if written.get("violations"):
             return {"ok": False, "saved": False, "violations": written["violations"], "speech": written["speech"], "sent": False}
         if written.get("needs_confirmation"):
-            return {"ok": True, "needs_confirmation": True, "speech": written["speech"], "path": written["path"], "sent": False}
+            return {
+                "ok": True,
+                "needs_confirmation": True,
+                "speech": written["speech"],
+                "path": written.get("path"),
+                "diff": written.get("diff") or [],
+                "sent": False,
+            }
         self._db.execute(
             "insert into job_runs values (?,?,?,?,?,?,?)",
             (uuid.uuid4().hex[:12], job["id"], datetime.utcnow().isoformat(), json.dumps(files), written["path"], written["summary"], json.dumps(current)),

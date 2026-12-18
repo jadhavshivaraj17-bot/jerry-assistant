@@ -47,6 +47,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
   void initState() {
     super.initState();
     _notifications = widget.notifications?.enabled ?? false;
+    if (shouldPrepareDrafts(DateTime.now())) {
+      _prepareDrafts(scheduled: true);
+    }
   }
 
   @override
@@ -136,6 +139,36 @@ class _MessagesScreenState extends State<MessagesScreen> {
       _error = null;
       _status = 'Jerry does not send email to $recipient. The draft stays here.';
       _draft = sent;
+    });
+  }
+
+  Future<void> _prepareDrafts({bool scheduled = false}) async {
+    final mailbox = widget.mailbox;
+    final http = widget.mailHttp;
+    final secrets = widget.secrets;
+    if (mailbox == null || http == null || secrets == null) {
+      if (!scheduled && mounted) {
+        setState(() => _status = 'Connect Gmail or Outlook before preparing drafts.');
+      }
+      return;
+    }
+    final outlook = await secrets.readTokens('outlook');
+    final gmail = await secrets.readTokens('gmail');
+    final tokens = outlook ?? gmail;
+    if (tokens == null) {
+      if (!scheduled && mounted) {
+        setState(() => _status = 'Connect Gmail or Outlook before preparing drafts.');
+      }
+      return;
+    }
+    final notes = await mailbox.listRecent();
+    final count = await prepareInboxDrafts(http: http, accessToken: tokens.accessToken, notes: notes);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _error = null;
+      _status = 'I prepared $count drafts in your Drafts folder. I will not send them.';
     });
   }
 
@@ -244,6 +277,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 OutlinedButton(key: const Key('mailbox-connect'), onPressed: _connect, child: const Text('Connect mailbox')),
                 const SizedBox(height: 8),
                 OutlinedButton(key: const Key('inbox-refresh'), onPressed: _refresh, child: const Text('Refresh inbox')),
+                const SizedBox(height: 16),
+                Text('Drafts', style: text.titleMedium),
+                const SizedBox(height: 8),
+                Text('Weekday mornings prepare reply drafts in your mailbox. Nothing is sent.', style: text.bodyMedium),
+                const SizedBox(height: 8),
+                FilledButton(key: const Key('prepare-drafts'), onPressed: _prepareDrafts, child: const Text('Prepare drafts')),
                 const SizedBox(height: 12),
                 NotificationAccessSwitch(
                   enabled: _notifications,

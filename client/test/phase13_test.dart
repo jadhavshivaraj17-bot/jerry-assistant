@@ -158,6 +158,46 @@ void main() {
     expect(http.patches.single.uri.path, '/v1.0/me/messages/draft-2');
     expect(http.posts.single.uri.toString(), isNot(contains('/send')));
   });
+
+  test('weekday morning is the draft schedule', () {
+    expect(shouldPrepareDrafts(DateTime(2026, 12, 15, 8)), isTrue);
+    expect(shouldPrepareDrafts(DateTime(2026, 12, 19, 8)), isFalse);
+    expect(shouldPrepareDrafts(DateTime(2026, 12, 15, 18)), isFalse);
+  });
+
+  testWidgets('the drafts panel prepares a mailbox draft', (tester) async {
+    tester.view.physicalSize = const Size(800, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final http = ScriptedMailHttp(routes: {
+      '/v1.0/me/messages/m1/createReply': '{"id":"draft-3"}',
+    });
+    final secrets = MemoryMailSecrets();
+    await secrets.writeTokens('outlook', const MailTokens(accessToken: 'token'));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MessagesScreen(
+          api: MemoryJerryApi(),
+          session: const AccountSession(token: 'token', userId: 'user', email: 'ada@example.com'),
+          sms: ScriptedSms(),
+          mailbox: ScriptedMailbox([
+            const MailNote(sender: 'site@example.com', subject: 'Weekly', body: 'Please confirm the dates.', id: 'm1', provider: 'outlook'),
+          ]),
+          mailHttp: http,
+          secrets: secrets,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('prepare-drafts')));
+    await tester.tap(find.byKey(const Key('prepare-drafts')));
+    await tester.pump();
+    await tester.pump();
+    expect(http.posts.any((call) => call.uri.path.endsWith('/createReply')), isTrue);
+    expect(http.posts.any((call) => call.uri.path.toLowerCase().contains('sendmail')), isFalse);
+    expect(find.textContaining('will not send'), findsWidgets);
+  });
 }
 
 List<int> _storedZip(String name, List<int> payload) {

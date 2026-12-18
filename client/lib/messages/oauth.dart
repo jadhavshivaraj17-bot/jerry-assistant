@@ -144,11 +144,21 @@ Future<MailTokens> exchangeCode({
 }
 
 class MailNote {
-  const MailNote({required this.sender, required this.subject, required this.body});
+  const MailNote({
+    required this.sender,
+    required this.subject,
+    required this.body,
+    this.id = '',
+    this.threadId = '',
+    this.provider = 'outlook',
+  });
 
   final String sender;
   final String subject;
   final String body;
+  final String id;
+  final String threadId;
+  final String provider;
 
   String get safeSubject {
     final text = subject.trim();
@@ -216,6 +226,46 @@ Future<MailResponse> saveOutlookDraft(MailHttp http, {required String accessToke
       'body': {'contentType': 'Text', 'content': body},
     }),
   );
+}
+
+bool shouldPrepareDrafts(DateTime now) {
+  return now.weekday >= DateTime.monday && now.weekday <= DateTime.friday && now.hour >= 7 && now.hour < 10;
+}
+
+Future<int> prepareInboxDrafts({
+  required MailHttp http,
+  required String accessToken,
+  required List<MailNote> notes,
+}) async {
+  var count = 0;
+  for (final note in notes) {
+    if (note.id.isEmpty) {
+      continue;
+    }
+    await prepareMailboxDraft(
+      http: http,
+      provider: note.provider,
+      accessToken: accessToken,
+      messageId: note.id,
+      threadId: note.threadId.isEmpty ? note.id : note.threadId,
+      subject: 'Re: ${note.safeSubject}',
+      body: 'Thanks for the note on ${note.safeSubject}.',
+    );
+    count += 1;
+  }
+  return count;
+}
+
+Future<int> prepareDraftsIfDue({
+  required DateTime now,
+  required MailHttp http,
+  required String accessToken,
+  required List<MailNote> notes,
+}) async {
+  if (!shouldPrepareDrafts(now)) {
+    return 0;
+  }
+  return prepareInboxDrafts(http: http, accessToken: accessToken, notes: notes);
 }
 
 Future<MailResponse> prepareMailboxDraft({
