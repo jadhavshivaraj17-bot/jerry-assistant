@@ -13,7 +13,9 @@ import 'package:jerry/present/desk.dart';
 import 'package:jerry/screen/protocol.dart';
 import 'package:jerry/security/guards.dart';
 import 'package:jerry/skills/travel_book.dart';
+import 'package:jerry/speech/cascade.dart';
 import 'package:jerry/speech/live_session.dart';
+import 'package:jerry/speech/voice_catalog.dart';
 
 void main() {
   test('live voice barges in and refuses a paid speaker', () {
@@ -24,10 +26,13 @@ void main() {
     expect(paid.refusedPaid, 'elevenlabs');
     expect(paid.stt, 'gemini_live');
     final local = resolveVoicePlan(tts: 'piper', stt: 'vosk', vosk: true, fasterWhisper: true);
-    expect(local.tts, 'piper');
-    expect(local.voice, 'en_US-ryan-medium');
+    expect(local.tts, 'kokoro');
+    expect(local.voice, 'am_michael');
     expect(local.stt, 'vosk');
-    expect(local.ttsChain, ['kokoro', 'piper', 'system']);
+    expect(local.ttsChain, ['kokoro', 'system']);
+    final binary = resolveVoicePlan(tts: 'piper', piperBinary: true);
+    expect(binary.tts, 'piper');
+    expect(binary.voice, 'en_US-ryan-medium');
 
     final session = LiveVoiceSession()..startListening();
     session.hearFinal('What is on my list?');
@@ -89,7 +94,9 @@ void main() {
     expect(opened.kind, 'sheet');
     expect(opened.command, contains('excel'));
     expect(opened.needsConfirmation, isTrue);
-    expect(planOpen(deck.path).command, contains('powerpnt /s'));
+    expect(planOpen(deck.path).command, contains('powerpnt.exe /s'));
+    expect(planOpen(sheet.path).keys, 'ctrl+shift+f1');
+    expect(planOpen(brief.path).keys, 'f11');
     expect(planOpen(brief.path).command, contains('/MAX'));
     expect(planOpen('${hidden.path}${Platform.pathSeparator}wages.xlsx', excluded: ['payroll']).refused, isTrue);
 
@@ -176,6 +183,61 @@ void main() {
     final mail = planAgent('summarize my inbox');
     expect(mail.pending.single.tool, 'email');
     expect(mail.pending.single.narration, contains('will not send'));
+  });
+
+  test('quota, private mode, instant commands, and the kill switch stay local', () {
+    final quota = VoiceQuota();
+    final live = routeSpeech(quota: quota, privateMode: false);
+    expect(live.stt, 'gemini_live');
+    expect(live.tts, 'kokoro');
+    expect(live.voice, 'am_michael');
+    expect(quota.geminiLive, 19);
+    expect(live.notice, contains('left'));
+    final quiet = routeSpeech(quota: VoiceQuota(), privateMode: true);
+    expect(quiet.stt, 'faster_whisper');
+    expect(quiet.textModel, 'openrouter_free_nolog');
+    expect(PrivateMode().notice('email'), contains('Private mode is on'));
+    expect(instantCommand('next slide'), 'page');
+    expect(instantCommand('what is the capital of France'), isNull);
+    final kill = KillSwitch();
+    expect(kill.press('escape'), isFalse);
+    expect(kill.press('escape'), isTrue);
+    expect(KillSwitch().press('Jerry stop'), isTrue);
+    final same = const ScreenSnapshot(packageName: 'notepad.exe', appLabel: 'Notepad', nodes: [ScreenNode(id: '1', text: 'Hello', left: 1, top: 1)]);
+    expect(screenChanged(same, same), isFalse);
+    final typed = planScreenControl(
+      request: 'type my password',
+      screen: const ScreenSnapshot(
+        packageName: 'notepad.exe',
+        appLabel: 'Notepad',
+        nodes: [ScreenNode(id: '1', text: 'box', editable: true)],
+      ),
+      enabled: true,
+      guide: false,
+    );
+    expect(typed.refused, isTrue);
+    expect(planVoicePreview('piper', 'en_US-ryan-medium', 'Hello').refused, isTrue);
+    expect(planVoicePreview('edge', 'en-US-GuyNeural', 'Hello').engine, 'kokoro');
+  });
+
+  testWidgets('the voice picker keeps Edge off until the switch is on', (tester) async {
+    SavedVoice? saved;
+    tester.view.physicalSize = const Size(800, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: VoicePickerScreen(onSave: (voice) => saved = voice)));
+    expect(find.text('Using Jerry'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('edge-optional'))).value, isFalse);
+    await tester.ensureVisible(find.byKey(const Key('preview-edge-en-US-GuyNeural')));
+    await tester.tap(find.byKey(const Key('preview-edge-en-US-GuyNeural')));
+    await tester.pump();
+    expect(find.textContaining('online and unofficial'), findsOneWidget);
+    expect(saved, isNull);
+    await tester.ensureVisible(find.byKey(const Key('preview-kokoro-bm_george')));
+    await tester.tap(find.byKey(const Key('preview-kokoro-bm_george')));
+    await tester.pump();
+    expect(saved?.id, 'bm_george');
   });
 
   testWidgets('what Jerry knows can edit a memory, and the desk shows notes without a send button', (tester) async {

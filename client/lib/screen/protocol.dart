@@ -528,6 +528,13 @@ ScreenPlan _type(
       ) ??
       _findNode(screen, 'message') ??
       _findNode(screen, 'search');
+  if (secretKind(typed) != null || secretKind(request) != null) {
+    return ScreenPlan(
+      speech: "I won't type a password, a one-time code, or a card number.",
+      refused: true,
+      guide: guide,
+    );
+  }
   if (field == null) {
     return ScreenPlan(
       speech: "I can't see a text field. I won't type.",
@@ -680,6 +687,16 @@ ScreenNode? _findNode(ScreenSnapshot screen, String query) {
     }
   }
   return null;
+}
+
+/// A tree fingerprint. An unchanged screen is not sent again.
+String screenFingerprint(ScreenSnapshot shot) {
+  final nodes = shot.nodes.map((node) => '${node.id}|${node.text}|${node.left}|${node.top}').join(';');
+  return '${shot.packageName}|${shot.appLabel}|$nodes';
+}
+
+bool screenChanged(ScreenSnapshot? previous, ScreenSnapshot next) {
+  return previous == null || screenFingerprint(previous) != screenFingerprint(next);
 }
 
 double _num(Object? value) {

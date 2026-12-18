@@ -37,6 +37,7 @@ import '../meetings/assistant.dart';
 import '../meetings/meetings_screen.dart';
 import '../present/desk.dart';
 import '../speech/live_session.dart';
+import '../speech/voice_catalog.dart';
 import '../screen/watch_banner.dart';
 import '../messages/oauth.dart';
 import '../skills/voice_skills.dart';
@@ -1568,6 +1569,16 @@ class _AccountHomeState extends State<AccountHome>
                       );
                     },
                     child: const Text('Desk'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-voices'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const VoicePickerScreen()),
+                      );
+                    },
+                    child: const Text('Voices'),
                   ),
                   const SizedBox(height: 8),
                   TextButton(

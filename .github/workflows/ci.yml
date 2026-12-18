@@ -26,6 +26,9 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Test
         run: pytest -q
+      - name: Voice command report
+        working-directory: ${{ github.workspace }}
+        run: python scripts/e2e_voice_report.py
       - name: Dependency audit
         run: |
           python -m pip install --upgrade pip
@@ -217,6 +220,10 @@ jobs:
         run: flutter pub get
       - name: Test
         run: flutter test
+      - name: Voice command report
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: python scripts/e2e_voice_report.py
       - name: Build
         run: flutter build windows --release
       - name: Record the desktop

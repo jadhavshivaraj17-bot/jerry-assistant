@@ -31,3 +31,60 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Source: https://github.com/walidboulanouar/freefall
+
+## Kokoro-82M
+
+Jerry's default male voice is Kokoro `am_michael`, labeled Jerry. Adam (`am_adam`),
+George (`bm_george`), and Lewis (`bm_lewis`) are the other male English voices
+listed in the model's `voices/` directory and `VOICES.md`. The weights are
+Apache-2.0. This repository does not include the model files. The laptop relay
+can load them with kokoro-onnx when `JERRY_KOKORO_ONNX` points at the model.
+
+Copyright the Kokoro authors. License: Apache License 2.0.
+Source: https://huggingface.co/hexgrad/Kokoro-82M
+
+## Edge neural voices
+
+`edge-tts` can speak the male voices `en-GB-RyanNeural`, `en-US-GuyNeural`,
+`en-US-AndrewNeural`, `en-IN-PrabhatNeural`, and `en-AU-WilliamNeural`. Those
+short names are in the public `edge-tts --list-voices` catalog. The service is
+free, unofficial, and online. The picker says so. The `edge-tts` package is
+GPL-3.0 and is not vendored here. Jerry does not call ElevenLabs or any paid
+speech service.
+
+## Chatterbox
+
+Chatterbox by Resemble AI is MIT licensed. It is optional, laptop-only, and
+heavy. A GPU is preferred. Jerry will tune it from a short sample only after
+the owner checks that the sample is their own voice or a voice they have
+consent to use. It will not clone a celebrity or a third-party voice.
+Source: https://github.com/resemble-ai/chatterbox
+
+## Piper
+
+Piper is not linked into Jerry. The current piper engine is GPL-3.0, so it
+stays a separate program the owner can install. Jerry does not ship that
+binary. The older rhasspy/piper tree is MIT, Copyright (c) 2022 Michael Hansen.
+The `en_US-ryan-medium` model card names the RyanSpeech dataset under
+CC BY-NC-SA 4.0. XTTS-v2 is not used. Its weights are non-commercial.
+Source: https://github.com/rhasspy/piper
+
+## Speech libraries Jerry may call, without copying them
+
+Kokoro on Windows and Android is planned through sherpa-onnx (Apache-2.0).
+Local speech recognition may use whisper.cpp or faster-whisper, both MIT.
+Groq Whisper and Gemini Live are free-tier network options. Gemini Live is
+about 20 requests a day, and the full-duplex model about 5. OpenRouter free
+models and Gemini Flash are text fallbacks. Private mode, on by default for
+email and meeting notes, keeps that text off Gemini because the free tier may
+be reviewed by people.
+
+Ideas for changed frames, a fast checker, line-by-line actions, instant
+commands, a kill switch, and a stop button follow public assistant projects
+under MIT or Apache-2.0. Jerry does not copy their code. Projects under a
+non-commercial or AGPL license were not used.
+
+## Device voice
+
+When Kokoro, Edge, Chatterbox, and Piper are unavailable, Jerry uses the
+Android or Windows system voice. That is the last resort.

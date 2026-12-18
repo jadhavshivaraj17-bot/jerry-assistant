@@ -49,8 +49,8 @@ DisplayPlan? planDisplay(String text) {
   if (lower.contains('miracast') || lower.contains('wireless') || lower.contains('cast')) {
     return const DisplayPlan(
       mode: 'cast',
-      command: 'ms-settings-connectabledevices:devicediscovery',
-      speech: 'I will open the cast panel. I will not select the TV until you confirm.',
+      command: 'Win+K ms-settings-connectabledevices:devicediscovery',
+      speech: 'I will open the cast panel with Win+K. I will not select the TV until you confirm.',
       wireless: true,
     );
   }
@@ -78,6 +78,7 @@ class OpenPlan {
     required this.kind,
     required this.command,
     required this.speech,
+    this.keys = '',
     this.needsConfirmation = true,
     this.refused = false,
   });
@@ -85,6 +86,7 @@ class OpenPlan {
   final String path;
   final String kind;
   final String command;
+  final String keys;
   final String speech;
   final bool needsConfirmation;
   final bool refused;
@@ -131,7 +133,27 @@ List<FileHit> searchFiles(String query, List<String> paths, {List<String> exclud
     hits.add(FileHit(path: path, name: name, score: score));
   }
   hits.sort((a, b) => b.score.compareTo(a.score));
+  if (hits.length > 1 && hits[1].score == hits.first.score) {
+    return hits.where((hit) => hit.score == hits.first.score).take(3).toList();
+  }
   return hits.take(limit).toList();
+}
+
+/// Windows Search and Everything are optional. The name index is the fallback.
+class IndexQuery {
+  const IndexQuery({required this.systemIndex, required this.everything});
+
+  final String systemIndex;
+  final String everything;
+}
+
+IndexQuery windowsIndexQuery(String query, String drive) {
+  final safe = query.replaceAll("'", '');
+  final root = drive.endsWith(':') ? drive : drive;
+  return IndexQuery(
+    systemIndex: "SELECT System.ItemPathDisplay FROM SystemIndex WHERE SCOPE='file:$root' AND System.FileName LIKE '%$safe%'",
+    everything: 'es.exe $safe $root',
+  );
 }
 
 OpenPlan planOpen(String path, {List<String> excluded = const []}) {
@@ -152,7 +174,8 @@ OpenPlan planOpen(String path, {List<String> excluded = const []}) {
       path: path,
       kind: 'sheet',
       command: 'cmd /c start "" /MAX excel "$path"',
-      speech: 'I can open $name full screen in the spreadsheet. Nothing opens until you confirm.',
+      keys: 'ctrl+shift+f1',
+      speech: 'Excel has no full screen. I will maximize $name and hide the ribbon after you confirm.',
     );
   }
   if (lower.endsWith('.pdf')) {
@@ -160,14 +183,15 @@ OpenPlan planOpen(String path, {List<String> excluded = const []}) {
       path: path,
       kind: 'pdf',
       command: 'cmd /c start "" /MAX "$path"',
-      speech: 'I can open $name full screen. Nothing opens until you confirm.',
+      keys: 'f11',
+      speech: 'I can open $name and send F11 for full screen. Nothing opens until you confirm.',
     );
   }
   if (lower.endsWith('.pptx') || lower.endsWith('.ppt')) {
     return OpenPlan(
       path: path,
       kind: 'slideshow',
-      command: 'powerpnt /s "$path"',
+      command: 'powerpnt.exe /s "$path"',
       speech: 'I can start the slideshow for $name. Nothing opens until you confirm.',
     );
   }

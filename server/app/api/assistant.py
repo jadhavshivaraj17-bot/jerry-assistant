@@ -7,7 +7,20 @@ import os
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.services.assistant_local import RecallStore, plan_agent, plan_display, plan_open, plan_trip, search_files, suggest_inbox, voice_plan
+from app.services.assistant_local import (
+    VoicePrefs,
+    VOICES,
+    clone_voice,
+    plan_agent,
+    plan_display,
+    plan_open,
+    plan_trip,
+    preview_voice,
+    RecallStore,
+    search_files,
+    suggest_inbox,
+    voice_plan,
+)
 
 router = APIRouter(prefix="/api/assistant")
 
@@ -52,6 +65,28 @@ class OpenIn(BaseModel):
     excluded: list[str] = Field(default_factory=list)
 
 
+class PreviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    engine: str = "kokoro"
+    voice: str = "am_michael"
+    text: str = ""
+
+
+class ChoiceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    engine: str
+    voice: str
+
+
+class CloneIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    consent: bool = False
+    source: str = ""
+
+
 class TextIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -75,9 +110,37 @@ def store() -> RecallStore:
     return RecallStore.shared
 
 
+def _prefs() -> VoicePrefs:
+    if VoicePrefs.shared is None:
+        VoicePrefs.shared = VoicePrefs()
+    return VoicePrefs.shared
+
+
 @router.get("/voice")
 def voice() -> dict:
-    return voice_plan()
+    plan = voice_plan()
+    plan["choice"] = _prefs().view()
+    return plan
+
+
+@router.get("/voices")
+def voices() -> dict:
+    return {"voices": list(VOICES), "order": ["kokoro", "edge", "chatterbox", "piper", "system"], "paid": False}
+
+
+@router.post("/voice/preview")
+def preview(body: PreviewIn) -> dict:
+    return preview_voice(body.engine, body.voice, body.text)
+
+
+@router.post("/voice/choice")
+def choose(body: ChoiceIn) -> dict:
+    return _prefs().choose(body.engine, body.voice)
+
+
+@router.post("/voice/clone")
+def clone(body: CloneIn) -> dict:
+    return clone_voice(consent=body.consent, source=body.source)
 
 
 @router.get("/memory")

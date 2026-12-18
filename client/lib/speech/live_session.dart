@@ -23,7 +23,14 @@ class VoicePlan {
 }
 
 const _paidTts = {'elevenlabs', 'eleven', 'openai', 'openai_tts', 'gemini', 'gemini_tts', 'playht', 'cartesia'};
-const _maleVoices = {'kokoro': 'am_adam', 'piper': 'en_US-ryan-medium', 'system': 'male'};
+const _maleVoices = {
+  'kokoro': 'am_michael',
+  'edge': 'en-GB-RyanNeural',
+  'chatterbox': 'default',
+  'piper': 'en_US-ryan-medium',
+  'system': 'male',
+};
+const freeTtsChain = ['kokoro', 'system'];
 
 /// [gemini] and [groq] are booleans. The key itself never enters this function.
 VoicePlan resolveVoicePlan({
@@ -34,6 +41,9 @@ VoicePlan resolveVoicePlan({
   bool whisperCpp = false,
   bool fasterWhisper = false,
   bool vosk = false,
+  bool edge = false,
+  bool chatterbox = false,
+  bool piperBinary = false,
 }) {
   var speech = tts.trim().toLowerCase();
   String? refused;
@@ -41,7 +51,14 @@ VoicePlan resolveVoicePlan({
     refused = speech;
     speech = 'system';
   }
-  if (!_maleVoices.containsKey(speech)) {
+  final allowed = {
+    'kokoro',
+    'system',
+    if (edge) 'edge',
+    if (chatterbox) 'chatterbox',
+    if (piperBinary) 'piper',
+  };
+  if (!allowed.contains(speech)) {
     speech = 'kokoro';
   }
   final sttReady = <String>[
@@ -59,7 +76,13 @@ VoicePlan resolveVoicePlan({
     tts: speech,
     voice: _maleVoices[speech]!,
     sttChain: sttReady,
-    ttsChain: const ['kokoro', 'piper', 'system'],
+    ttsChain: [
+      'kokoro',
+      if (edge) 'edge',
+      if (chatterbox) 'chatterbox',
+      if (piperBinary) 'piper',
+      'system',
+    ],
     refusedPaid: refused,
   );
 }

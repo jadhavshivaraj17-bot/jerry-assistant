@@ -12,7 +12,29 @@ from datetime import datetime, timedelta
 from app.services.fraud import FINANCIAL_REFUSAL, financial_refusal, secret_kind
 
 PAID_TTS = {"elevenlabs", "eleven", "openai", "openai_tts", "gemini", "gemini_tts", "playht", "cartesia"}
-MALE = {"kokoro": "am_adam", "piper": "en_US-ryan-medium", "system": "male"}
+MALE = {
+    "kokoro": "am_michael",
+    "edge": "en-GB-RyanNeural",
+    "chatterbox": "default",
+    "piper": "en_US-ryan-medium",
+    "system": "male",
+}
+TTS_ORDER = ("kokoro", "system")
+# Ids checked against Kokoro VOICES.md / voices/*.pt and edge-tts --list-voices.
+VOICES = (
+    {"engine": "kokoro", "id": "am_michael", "label": "Jerry", "online": False, "license": "Apache-2.0"},
+    {"engine": "kokoro", "id": "am_adam", "label": "Adam", "online": False, "license": "Apache-2.0"},
+    {"engine": "kokoro", "id": "bm_george", "label": "George", "online": False, "license": "Apache-2.0"},
+    {"engine": "kokoro", "id": "bm_lewis", "label": "Lewis", "online": False, "license": "Apache-2.0"},
+    {"engine": "edge", "id": "en-GB-RyanNeural", "label": "Ryan", "online": True, "license": "unofficial-edge"},
+    {"engine": "edge", "id": "en-US-GuyNeural", "label": "Guy", "online": True, "license": "unofficial-edge"},
+    {"engine": "edge", "id": "en-US-AndrewNeural", "label": "Andrew", "online": True, "license": "unofficial-edge"},
+    {"engine": "edge", "id": "en-IN-PrabhatNeural", "label": "Prabhat", "online": True, "license": "unofficial-edge"},
+    {"engine": "edge", "id": "en-AU-WilliamNeural", "label": "William", "online": True, "license": "unofficial-edge"},
+    {"engine": "chatterbox", "id": "default", "label": "Expressive", "online": False, "license": "MIT"},
+    {"engine": "piper", "id": "en_US-ryan-medium", "label": "Piper Ryan", "online": False, "license": "MIT-code-CC-BY-NC-SA-voice"},
+    {"engine": "system", "id": "male", "label": "Device male", "online": False, "license": "platform"},
+)
 WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
 NOTES_INDICATOR = "Jerry is taking notes"
 NOTES_CONSENT = "Jerry is taking notes for this presentation."
@@ -23,8 +45,19 @@ def voice_plan(env: dict | None = None) -> dict:
     gemini = bool(str(source.get("GEMINI_API_KEY") or "").strip())
     groq = bool(str(source.get("GROQ_API_KEY") or "").strip())
     speech = str(source.get("JERRY_TTS_PROVIDER") or "kokoro").strip().lower()
+    edge = str(source.get("JERRY_EDGE_TTS") or "").strip().lower() in {"1", "true", "on"}
+    chatter = str(source.get("JERRY_CHATTERBOX") or "").strip().lower() in {"1", "true", "on"}
+    piper = bool(str(source.get("JERRY_PIPER_BIN") or "").strip())
     refused = speech if speech in PAID_TTS else None
-    if refused or speech not in MALE:
+    order = ["kokoro"]
+    if edge:
+        order.append("edge")
+    if chatter:
+        order.append("chatterbox")
+    if piper:
+        order.append("piper")
+    order.append("system")
+    if refused or speech not in order:
         speech = "system" if refused else "kokoro"
     chain = []
     if gemini:
@@ -45,7 +78,9 @@ def voice_plan(env: dict | None = None) -> dict:
         "tts": speech,
         "voice": MALE[speech],
         "stt_chain": chain,
-        "tts_chain": ["kokoro", "piper", "system"],
+        "tts_chain": order,
+        "edge_enabled": edge,
+        "piper_linked": False,
         "paid": False,
         "refused_paid": refused,
         "keys": {"gemini": gemini, "groq": groq},
@@ -164,7 +199,7 @@ def plan_display(text: str) -> dict | None:
     elif "miracast" in lower or "wireless" in lower or "cast" in lower:
         return {
             "mode": "cast",
-            "command": "ms-settings-connectabledevices:devicediscovery",
+            "command": "Win+K ms-settings-connectabledevices:devicediscovery",
             "wireless": True,
             "needs_confirmation": True,
             "speech": "I will open the cast panel. I will not select the TV until you confirm.",
@@ -230,6 +265,8 @@ def search_files(query: str, paths: list[str], excluded: list[str] | None = None
         if score > 0:
             hits.append({"path": path, "name": name, "score": score})
     hits.sort(key=lambda row: row["score"], reverse=True)
+    if len(hits) > 1 and hits[1]["score"] == hits[0]["score"]:
+        return [row for row in hits if row["score"] == hits[0]["score"]][:3]
     return hits[:5]
 
 
@@ -237,18 +274,20 @@ def plan_open(path: str, excluded: list[str] | None = None) -> dict:
     if _blocked(path, excluded or []):
         return {"refused": True, "needs_confirmation": False, "command": "", "speech": FINANCIAL_REFUSAL, "kind": "refused"}
     name = re.split(r"[\\/]", path)[-1].lower()
+    keys = ""
     if name.endswith((".xlsx", ".xls")):
-        kind, command = "sheet", f'cmd /c start "" /MAX excel "{path}"'
+        kind, command, keys = "sheet", f'cmd /c start "" /MAX excel "{path}"', "ctrl+shift+f1"
     elif name.endswith(".pdf"):
-        kind, command = "pdf", f'cmd /c start "" /MAX "{path}"'
+        kind, command, keys = "pdf", f'cmd /c start "" /MAX "{path}"', "f11"
     elif name.endswith((".pptx", ".ppt")):
-        kind, command = "slideshow", f'powerpnt /s "{path}"'
+        kind, command = "slideshow", f'powerpnt.exe /s "{path}"'
     else:
         kind, command = "file", f'cmd /c start "" "{path}"'
     return {
         "refused": False,
         "needs_confirmation": True,
         "command": command,
+        "keys": keys,
         "kind": kind,
         "speech": "Nothing opens until you confirm.",
     }
@@ -358,6 +397,121 @@ def plan_trip(text: str, now: datetime | None = None) -> dict:
         "enters_card": False,
         "needs_confirmation": booking,
     }
+
+
+class VoicePrefs:
+    shared = None
+
+    def __init__(self) -> None:
+        self.engine = "kokoro"
+        self.voice = "am_michael"
+        self.label = "Jerry"
+
+    def choose(self, engine: str, voice: str) -> dict:
+        saved = resolve_tts(engine, voice)
+        self.engine = saved["engine"]
+        self.voice = saved["voice"]
+        self.label = saved["label"]
+        return self.view()
+
+    def view(self) -> dict:
+        return {"engine": self.engine, "voice": self.voice, "label": self.label, "paid": False}
+
+
+def _known(engine: str, voice: str) -> dict | None:
+    for row in VOICES:
+        if row["engine"] == engine and row["id"] == voice:
+            return row
+    return None
+
+
+def resolve_tts(engine: str, voice: str, ready: set[str] | None = None) -> dict:
+    available = ready if ready is not None else {"kokoro", "system"}
+    asked = (engine or "").strip().lower()
+    if asked in PAID_TTS:
+        row = _known("system", "male")
+        return {"engine": "system", "voice": "male", "label": row["label"], "paid": False, "refused_paid": asked}
+    order = [asked] + [item for item in TTS_ORDER if item != asked]
+    for candidate in order:
+        if candidate not in available:
+            continue
+        if candidate == asked:
+            row = _known(candidate, voice)
+            if row is not None:
+                return {"engine": row["engine"], "voice": row["id"], "label": row["label"], "paid": False, "refused_paid": None}
+        row = next(item for item in VOICES if item["engine"] == candidate)
+        return {"engine": row["engine"], "voice": row["id"], "label": row["label"], "paid": False, "refused_paid": None}
+    return {"engine": "system", "voice": "male", "label": "Device male", "paid": False, "refused_paid": None}
+
+
+def split_sentences(text: str) -> list[str]:
+    parts = [part.strip() for part in re.split(r"(?<=[.!?])\s+", text or "") if part.strip()]
+    return parts or ["Hi sir, how are you? What can I do for you?"]
+
+
+def preview_voice(engine: str, voice: str, text: str, ready: set[str] | None = None) -> dict:
+    saved = resolve_tts(engine, voice, ready)
+    row = _known(saved["engine"], saved["voice"])
+    note = "Unofficial online voice." if row and row["online"] else "On-device voice."
+    if saved["engine"] == "piper":
+        note = "Piper is offline. Its code is MIT. The Ryan voice card names CC BY-NC-SA 4.0."
+    return {**saved, "sentences": split_sentences(text), "note": note, "audio": None}
+
+
+def clone_voice(*, consent: bool, source: str) -> dict:
+    kind = (source or "").strip().lower()
+    if not consent:
+        return {"allowed": False, "speech": "Cloning stays off until you confirm this is your voice or one you may use."}
+    if kind not in {"own", "consented"}:
+        return {"allowed": False, "speech": "Jerry will not clone a celebrity or someone else's voice."}
+    return {"allowed": True, "speech": "A short sample can tune Chatterbox on this laptop."}
+
+
+class VoiceQuota:
+    def __init__(self) -> None:
+        self.gemini_live = 20
+        self.gemini_duplex = 5
+        self.groq_seconds = 7200
+        self.active = "kokoro"
+
+    def take_gemini(self, duplex: bool = False) -> bool:
+        if duplex:
+            if self.gemini_duplex <= 0:
+                return False
+            self.gemini_duplex -= 1
+            self.gemini_live = max(0, self.gemini_live - 1)
+            return True
+        if self.gemini_live <= 0:
+            return False
+        self.gemini_live -= 1
+        return True
+
+    def label(self) -> str:
+        return (
+            f"Gemini Live {self.gemini_live} left, duplex {self.gemini_duplex} left, "
+            f"Groq audio {self.groq_seconds // 60} min left. Speaking with {self.active}."
+        )
+
+
+def route_speech(*, private: bool, quota: VoiceQuota, local_whisper: bool = True, groq: bool = False, duplex: bool = False) -> dict:
+    if not private and quota.take_gemini(duplex):
+        stt = "gemini_live_duplex" if duplex else "gemini_live"
+    elif local_whisper:
+        stt = "faster_whisper"
+    elif groq and quota.groq_seconds > 0:
+        stt = "groq_whisper"
+    else:
+        stt = "device"
+    text_model = "openrouter_free_nolog" if private else "gemini_flash"
+    quota.active = "kokoro"
+    notice = ("Private mode is on. " if private else "A cloud model may see this turn. ") + quota.label()
+    return {"stt": stt, "text_model": text_model, "tts": "kokoro", "voice": "am_michael", "notice": notice, "paid": False}
+
+
+def private_notice(kind: str, enabled: bool = True) -> str:
+    if enabled and kind in {"email", "notes"}:
+        return f"Private mode is on. This {kind} stays on the laptop or a no-log free model. Gemini does not see it."
+    return f"Private mode is off for this {kind}. Gemini free tier may be reviewed by people."
 
 
 def plan_agent(text: str, files: list[str] | None = None) -> dict:

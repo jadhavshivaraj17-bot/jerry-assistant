@@ -27,9 +27,14 @@ def test_voice_stays_free_and_keeps_keys_out_of_the_plan():
     assert plan["refused_paid"] == "elevenlabs"
     assert "secret-gemini" not in str(plan)
     local = voice_plan({"JERRY_TTS_PROVIDER": "piper", "JERRY_STT_PROVIDER": "faster_whisper", "JERRY_FASTER_WHISPER": "model"})
-    assert local["tts"] == "piper"
+    assert local["tts"] == "kokoro"
     assert local["stt"] == "faster_whisper"
-    assert local["tts_chain"] == ["kokoro", "piper", "system"]
+    assert local["tts_chain"] == ["kokoro", "system"]
+    assert local["voice"] == "am_michael"
+    assert local["piper_linked"] is False
+    linked = voice_plan({"JERRY_TTS_PROVIDER": "piper", "JERRY_PIPER_BIN": "/opt/piper"})
+    assert linked["tts"] == "piper"
+    assert "piper" in linked["tts_chain"]
 
 
 def test_sqlite_memory_searches_and_refuses_a_balance(tmp_path):
@@ -62,7 +67,8 @@ def test_display_files_notes_mail_and_travel():
     assert search_files("wages", paths, ["payroll"]) == []
     opened = plan_open(hits[0]["path"])
     assert "excel" in opened["command"]
-    assert "powerpnt /s" in plan_open(r"D:\work\Friday deck.pptx")["command"]
+    assert "powerpnt.exe /s" in plan_open(r"D:\work\Friday deck.pptx")["command"]
+    assert plan_open(hits[0]["path"])["keys"] == "ctrl+shift+f1"
     assert plan_open(r"D:\payroll\wages.xlsx", ["payroll"])["refused"] is True
 
     wav = bytearray(44)
@@ -97,6 +103,46 @@ def test_display_files_notes_mail_and_travel():
     assert trip["needs_confirmation"] is True
     assert "Lisbon" in trip["flight_url"]
     assert plan_trip("pay with my credit card")["refused"] is True
+
+
+def test_voice_picker_preview_fallback_and_saved_choice(tmp_path):
+    from app.services.assistant_local import VoicePrefs, clone_voice, preview_voice, resolve_tts
+
+    jerry = resolve_tts("kokoro", "am_michael")
+    assert jerry["label"] == "Jerry"
+    assert jerry["voice"] == "am_michael"
+    assert resolve_tts("kokoro", "am_michael", ready={"edge", "system"})["engine"] == "system"
+    assert resolve_tts("edge", "en-US-GuyNeural")["engine"] == "kokoro"
+    assert resolve_tts("edge", "en-US-GuyNeural", ready={"kokoro", "edge", "system"})["voice"] == "en-US-GuyNeural"
+    assert resolve_tts("elevenlabs", "rachel")["engine"] == "system"
+    preview = preview_voice("edge", "en-US-GuyNeural", "Hello there. How are you?", ready={"kokoro", "edge", "system"})
+    assert preview["paid"] is False
+    assert preview["engine"] == "edge"
+    assert preview["sentences"] == ["Hello there.", "How are you?"]
+    assert "unofficial" in preview["note"].lower()
+    assert clone_voice(consent=False, source="own")["allowed"] is False
+    assert clone_voice(consent=True, source="celebrity")["allowed"] is False
+    assert clone_voice(consent=True, source="own")["allowed"] is True
+
+    VoicePrefs.shared = VoicePrefs()
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'voices.db'}"))
+    with TestClient(app) as client:
+        catalog = client.get("/api/assistant/voices")
+        ids = [row["id"] for row in catalog.json()["voices"]]
+        assert ids[:4] == ["am_michael", "am_adam", "bm_george", "bm_lewis"]
+        assert "en-US-AndrewNeural" in ids
+        heard = client.post("/api/assistant/voice/preview", json={"engine": "kokoro", "voice": "bm_george", "text": "Good evening."})
+        assert heard.json()["voice"] == "bm_george"
+        assert heard.json()["audio"] is None
+        saved = client.post("/api/assistant/voice/choice", json={"engine": "kokoro", "voice": "bm_george"})
+        assert saved.json()["engine"] == "kokoro"
+        assert saved.json()["voice"] == "bm_george"
+        skipped = client.post("/api/assistant/voice/choice", json={"engine": "piper", "voice": "en_US-ryan-medium"})
+        assert skipped.json()["engine"] == "kokoro"
+        again = client.get("/api/assistant/voice")
+        assert again.json()["choice"]["voice"] == "am_michael"
+        assert "elevenlabs" not in again.text.lower()
+    VoicePrefs.shared = None
 
 
 def test_agent_holds_the_gate_and_the_api_hides_keys(tmp_path):

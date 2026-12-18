@@ -28,7 +28,8 @@ void main() {
     final hits = searchFiles('pspc trakcer', [sheet.path, deck.path, brief.path]);
     expect(hits.first.name, 'PSPC tracker.xlsx');
     expect(planOpen(sheet.path).command, contains('excel'));
-    expect(planOpen(deck.path).command, contains('powerpnt /s'));
+    expect(planOpen(deck.path).command, contains('powerpnt.exe /s'));
+    expect(planOpen(sheet.path).keys, 'ctrl+shift+f1');
     expect(planOpen(brief.path).command, contains('/MAX'));
     final echoed = await Process.run('cmd', ['/c', 'echo', planOpen(sheet.path).command]);
     expect(echoed.exitCode, 0);
