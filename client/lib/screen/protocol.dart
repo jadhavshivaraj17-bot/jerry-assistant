@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../present/desk.dart';
 import '../security/guards.dart';
 
 /// Shared screen-control contract for a phone now and a Windows laptop later.
@@ -302,6 +303,17 @@ ScreenPlan planScreenControl({
   final scroll = RegExp(r'^(?:please )?scroll (up|down)\b').firstMatch(lower);
   if (scroll != null) {
     return _scroll(scroll.group(1)!, guide: thisGuide);
+  }
+  final page = planPage(text.trim());
+  if (page != null) {
+    if (thisGuide) {
+      return ScreenPlan(speech: "I would ${page.speech.toLowerCase()} I'm in guide mode, so I won't.", guide: true);
+    }
+    return ScreenPlan(
+      speech: page.speech,
+      steps: [ScreenStep(kind: 'key', text: page.key)],
+      guide: false,
+    );
   }
   final open = RegExp(
     r'^(?:please )?(open|launch|switch to) (.+)$',

@@ -758,7 +758,7 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           OnboardingCopy.namedJerry(setup.assistantName)
-              ? 'Jerry uses he/him. Male is selected until you pick another voice. Clear, Warm, Bright, and Male use the closest installed voice. Gemini and OpenAI each have a male voice with a preview.'
+              ? 'Jerry uses he/him. Male is selected until you pick another voice. Clear, Warm, Bright, and Male use the closest installed voice. Kokoro and Piper are male voices on this machine.'
               : 'Clear, Warm, Bright, and Male use the closest installed voice, and fall back to the device default. Pick a specific voice when you want one.',
           style: text.bodyMedium,
         ),
@@ -779,10 +779,7 @@ class SettingsPage extends StatelessWidget {
         Wrap(
           spacing: 8,
           children: [
-            for (final voice in [
-              ...geminiTtsVoices,
-              ...openAiTtsVoices,
-            ].where((voice) => voice.male))
+            for (final voice in localTtsVoices.where((voice) => voice.male))
               TextButton(
                 key: Key('settings-preview-${voice.engine}-${voice.id}'),
                 onPressed: () async {

@@ -16,26 +16,17 @@ class TtsVoiceOption {
   final bool male;
 }
 
-const geminiTtsModel = 'gemini-2.5-flash-preview-tts';
-const openAiTtsModel = 'gpt-4o-mini-tts';
+const kokoroMaleVoice = 'am_adam';
+const piperMaleVoice = 'en_US-ryan-medium';
 
-/// Natural male defaults. Setup can pre-select the device male voice. Cloud stays unselected until asked.
-const geminiMaleVoice = 'Charon';
-const openAiMaleVoice = 'onyx';
-
-const geminiTtsVoices = [
-  TtsVoiceOption(engine: 'gemini', id: 'Charon', label: 'Charon', male: true),
-  TtsVoiceOption(engine: 'gemini', id: 'Fenrir', label: 'Fenrir', male: true),
-  TtsVoiceOption(engine: 'gemini', id: 'Orus', label: 'Orus', male: true),
-  TtsVoiceOption(engine: 'gemini', id: 'Kore', label: 'Kore', male: false),
+/// On-device male voices. Kokoro and Piper run locally. The device voice is the fallback.
+const localTtsVoices = [
+  TtsVoiceOption(engine: 'kokoro', id: kokoroMaleVoice, label: 'Adam', male: true),
+  TtsVoiceOption(engine: 'piper', id: piperMaleVoice, label: 'Ryan', male: true),
+  TtsVoiceOption(engine: 'system', id: 'male', label: 'Device male', male: true),
 ];
 
-const openAiTtsVoices = [
-  TtsVoiceOption(engine: 'openai', id: 'onyx', label: 'Onyx', male: true),
-  TtsVoiceOption(engine: 'openai', id: 'echo', label: 'Echo', male: true),
-  TtsVoiceOption(engine: 'openai', id: 'ash', label: 'Ash', male: true),
-  TtsVoiceOption(engine: 'openai', id: 'nova', label: 'Nova', male: false),
-];
+const paidTtsEngines = {'elevenlabs', 'eleven', 'openai', 'openai_tts', 'gemini', 'gemini_tts', 'playht', 'cartesia'};
 
 class TtsRequest {
   const TtsRequest({required this.engine, required this.url, required this.headers, required this.body});
@@ -46,55 +37,26 @@ class TtsRequest {
   final Map<String, Object?> body;
 }
 
-/// Null when the key is empty, so a preview never calls a provider without one.
+/// Speech is never sent to a paid voice service. Kokoro, Piper, and the device
+/// voice are spoken locally, so this returns null instead of an HTTP call.
 TtsRequest? buildTtsRequest({
   required String engine,
   required String voice,
   required String text,
   required String apiKey,
 }) {
-  final key = apiKey.trim();
-  if (key.isEmpty || text.trim().isEmpty) {
+  final named = engine.trim().isEmpty || voice.trim().isEmpty || text.trim().isEmpty || apiKey.trim().isEmpty;
+  if (named || paidTtsEngines.contains(engine) || engine == 'kokoro' || engine == 'piper' || engine == 'system') {
     return null;
-  }
-  if (engine == 'gemini') {
-    return TtsRequest(
-      engine: 'gemini',
-      url: 'https://generativelanguage.googleapis.com/v1beta/models/$geminiTtsModel:generateContent',
-      headers: {'x-goog-api-key': key, 'Content-Type': 'application/json'},
-      body: {
-        'contents': [
-          {
-            'parts': [
-              {'text': text},
-            ],
-          },
-        ],
-        'generationConfig': {
-          'responseModalities': ['AUDIO'],
-          'speechConfig': {
-            'voiceConfig': {
-              'prebuiltVoiceConfig': {'voiceName': voice},
-            },
-          },
-        },
-      },
-    );
-  }
-  if (engine == 'openai') {
-    return TtsRequest(
-      engine: 'openai',
-      url: 'https://api.openai.com/v1/audio/speech',
-      headers: {'Authorization': 'Bearer $key', 'Content-Type': 'application/json'},
-      body: {'model': openAiTtsModel, 'voice': voice, 'input': text},
-    );
   }
   return null;
 }
 
 String cloudPreviewRefusal(String engine) {
-  final name = engine == 'gemini' ? 'Gemini' : 'OpenAI';
-  return 'Add the $name key in Studio first. Nothing was spoken.';
+  if (paidTtsEngines.contains(engine)) {
+    return 'Paid voices are off. Jerry uses Kokoro, Piper, or the male device voice.';
+  }
+  return 'This preview uses the male device voice. Kokoro and Piper run on the machine when they are installed.';
 }
 
 /// Gemini returns base64 PCM in the JSON body. OpenAI returns audio bytes directly.

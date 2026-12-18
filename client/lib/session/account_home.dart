@@ -32,8 +32,11 @@ import '../background/background_screen.dart';
 import '../background/mode.dart';
 import '../knowledge/knowledge_screen.dart';
 import '../knowledge/store.dart';
+import '../agent/planner.dart';
 import '../meetings/assistant.dart';
 import '../meetings/meetings_screen.dart';
+import '../present/desk.dart';
+import '../speech/live_session.dart';
 import '../screen/watch_banner.dart';
 import '../messages/oauth.dart';
 import '../skills/voice_skills.dart';
@@ -1548,6 +1551,23 @@ class _AccountHomeState extends State<AccountHome>
                       );
                     },
                     child: const Text('What Jerry knows'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-desk'),
+                    onPressed: () {
+                      final voice = LiveVoiceSession()..startListening();
+                      final plan = planAgent('find the tracker');
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => DeskScreen(
+                            phase: voice.phase.name,
+                            matches: plan.steps.map((step) => step.narration).toList(),
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Desk'),
                   ),
                   const SizedBox(height: 8),
                   TextButton(

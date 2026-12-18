@@ -498,6 +498,18 @@ bool SendChord(const std::string& chord) {
       vk = VK_MENU;
     } else if (part == "shift") {
       vk = VK_SHIFT;
+    } else if (part == "right") {
+      vk = VK_RIGHT;
+    } else if (part == "left") {
+      vk = VK_LEFT;
+    } else if (part == "up") {
+      vk = VK_UP;
+    } else if (part == "down") {
+      vk = VK_DOWN;
+    } else if (part == "=" || part == "plus") {
+      vk = VK_OEM_PLUS;
+    } else if (part == "-" || part == "minus") {
+      vk = VK_OEM_MINUS;
     } else if (part.size() == 1) {
       vk = static_cast<WORD>(toupper(static_cast<unsigned char>(part[0])));
     }

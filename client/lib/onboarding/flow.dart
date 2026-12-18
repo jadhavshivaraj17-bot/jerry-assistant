@@ -985,38 +985,25 @@ class _VoiceState extends State<_Voice> {
           onPressed: () => _speak(controller.playPreview()),
         ),
         const SizedBox(height: 16),
-        Text('Gemini voice', style: text.titleMedium),
+        Text('On-device voice', style: text.titleMedium),
         const SizedBox(height: 8),
         Text(
-          'Male voices are Charon, Fenrir, and Orus. Nothing is sent until you tap Preview, and that needs the Gemini key in Studio.',
+          'Kokoro Adam and Piper Ryan are male voices on this machine. The preview uses the device voice until one of those is installed. Paid voices are not used.',
           style: text.bodyMedium,
         ),
         const SizedBox(height: 8),
         _CloudVoices(
-          voices: geminiTtsVoices,
-          selected: snapshot.ttsEngine == 'gemini' ? snapshot.cloudVoice : '',
+          voices: localTtsVoices,
+          selected: snapshot.cloudVoice,
           onSelect: (voice) {
-            controller.selectCloudVoice('gemini', voice);
+            final engine = localTtsVoices.firstWhere((item) => item.id == voice).engine;
+            controller.selectCloudVoice(engine, voice);
             onChanged();
           },
-          onPreview: (voice) => _previewCloud('gemini', voice),
-        ),
-        const SizedBox(height: 16),
-        Text('OpenAI voice', style: text.titleMedium),
-        const SizedBox(height: 8),
-        Text(
-          'Male voices are Onyx, Echo, and Ash. Preview uses the OpenAI key from Studio. The key stays on this device.',
-          style: text.bodyMedium,
-        ),
-        const SizedBox(height: 8),
-        _CloudVoices(
-          voices: openAiTtsVoices,
-          selected: snapshot.ttsEngine == 'openai' ? snapshot.cloudVoice : '',
-          onSelect: (voice) {
-            controller.selectCloudVoice('openai', voice);
-            onChanged();
+          onPreview: (voice) {
+            final engine = localTtsVoices.firstWhere((item) => item.id == voice).engine;
+            _previewCloud(engine, voice);
           },
-          onPreview: (voice) => _previewCloud('openai', voice),
         ),
         if (_cloudMessage != null) ...[
           const SizedBox(height: 8),

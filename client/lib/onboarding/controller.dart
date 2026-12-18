@@ -438,7 +438,7 @@ class DemoOnboarding {
   }
 
   void selectCloudVoice(String engine, String voice) {
-    if (engine != 'gemini' && engine != 'openai') {
+    if (engine != 'kokoro' && engine != 'piper' && engine != 'system') {
       return;
     }
     snapshot = snapshot.copy(ttsEngine: engine, cloudVoice: voice, voiceChosen: true, clearError: true);

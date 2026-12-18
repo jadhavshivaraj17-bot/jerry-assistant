@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:jerry/present/desk.dart';
 import 'package:jerry/screen/driver.dart';
 import 'package:jerry/screen/loop.dart';
 import 'package:jerry/screen/protocol.dart';
@@ -16,6 +17,21 @@ void main() {
     expect(permitted, isTrue, reason: 'UI Automation did not start');
     await driver.setEnabled(true);
     await driver.setIndicator('Jerry is watching');
+    expect(planDisplay('connect the laptop to the TV')!.command, 'DisplaySwitch.exe /extend');
+    final root = await Directory.systemTemp.createTemp('jerry-d');
+    final sheet = File('${root.path}\\PSPC tracker.xlsx');
+    final deck = File('${root.path}\\Friday deck.pptx');
+    final brief = File('${root.path}\\brief.pdf');
+    await sheet.writeAsString('sheet');
+    await deck.writeAsString('deck');
+    await brief.writeAsString('pdf');
+    final hits = searchFiles('pspc trakcer', [sheet.path, deck.path, brief.path]);
+    expect(hits.first.name, 'PSPC tracker.xlsx');
+    expect(planOpen(sheet.path).command, contains('excel'));
+    expect(planOpen(deck.path).command, contains('powerpnt /s'));
+    expect(planOpen(brief.path).command, contains('/MAX'));
+    final echoed = await Process.run('cmd', ['/c', 'echo', planOpen(sheet.path).command]);
+    expect(echoed.exitCode, 0);
 
     final notepad = await LiveScreenLoop().run(
       goal: 'Open Notepad and type a line',

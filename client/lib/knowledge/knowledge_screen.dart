@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../memory/recall.dart';
 import '../theme.dart';
 import 'store.dart';
 
 class KnowledgeScreen extends StatefulWidget {
-  const KnowledgeScreen({super.key, required this.store});
+  const KnowledgeScreen({super.key, required this.store, this.recall});
 
   final WorkKnowledge store;
+  final RecallBook? recall;
 
   @override
   State<KnowledgeScreen> createState() => _KnowledgeScreenState();
@@ -14,10 +16,12 @@ class KnowledgeScreen extends StatefulWidget {
 
 class _KnowledgeScreenState extends State<KnowledgeScreen> {
   final _rule = TextEditingController();
+  final _memory = TextEditingController();
 
   @override
   void dispose() {
     _rule.dispose();
+    _memory.dispose();
     super.dispose();
   }
 
@@ -74,6 +78,34 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
               onPressed: () => setState(widget.store.wipe),
               child: const Text('Wipe all'),
             ),
+            if (widget.recall != null) ...[
+              const SizedBox(height: 16),
+              const Text('Memories'),
+              for (final entry in widget.recall!.entries)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(entry.text, key: Key('memory-${entry.id}')),
+                  trailing: IconButton(
+                    key: Key('delete-memory-${entry.id}'),
+                    onPressed: () => setState(() => widget.recall!.delete(entry.id)),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+              TextField(
+                key: const Key('memory-text'),
+                controller: _memory,
+                decoration: const InputDecoration(labelText: 'Add a memory'),
+              ),
+              FilledButton(
+                key: const Key('memory-add'),
+                onPressed: () => setState(() {
+                  widget.recall!.learning = true;
+                  widget.recall!.remember(_memory.text);
+                  _memory.clear();
+                }),
+                child: const Text('Remember'),
+              ),
+            ],
           ],
         ),
       ),
