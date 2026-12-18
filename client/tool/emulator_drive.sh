@@ -39,17 +39,10 @@ enable_service() {
 echo "packages before install:"
 adb shell pm list packages | grep -E 'chrome|deskclock|settings' || true
 
-echo "local file search and live voice"
-flutter test integration_test/assistant_local_test.dart -d emulator --reporter expanded
-LOCAL=$?
-echo "flutter local test exit $LOCAL"
-if [ "$LOCAL" -ne 0 ]; then
-  exit "$LOCAL"
-fi
-
-# flutter test reinstalls the app, which drops the accessibility binding.
-# Keep putting the service back until the test process exits.
-flutter test integration_test/real_apps_test.dart -d emulator --reporter expanded &
+# One flutter test process builds the debug APK once. A second invocation
+# compiles again and the emulator job runs out of time.
+echo "file search, live voice, Settings, Clock, and Chrome"
+flutter test integration_test/assistant_local_test.dart integration_test/real_apps_test.dart -d emulator --reporter expanded &
 TEST_PID=$!
 (
   i=1
