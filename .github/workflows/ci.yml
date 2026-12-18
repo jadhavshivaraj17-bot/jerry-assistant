@@ -293,11 +293,7 @@ jobs:
               }
             }
             Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath jerry-windows.zip
-            $hash = (Get-FileHash jerry-windows.zip -Algorithm SHA256).Hash.ToLower()
-            "$hash  jerry-windows.zip" | Out-File -Encoding ascii jerry-windows.zip.sha256
-            python -c "import pathlib; p=pathlib.Path('jerry-windows.zip'); data=p.read_bytes(); size=90*1024*1024; parts=[];
-[parts.append(p.with_name('jerry-windows.zip.part-%02d'%i).write_bytes(data[s:s+size]) or p.with_name('jerry-windows.zip.part-%02d'%i).name) for i,s in enumerate(range(0,len(data),size))];
-pathlib.Path('JOIN.txt').write_text('Join with: copy /b ' + '+'.join(parts) + ' jerry-windows.zip\nSHA-256 ' + pathlib.Path('jerry-windows.zip.sha256').read_text().strip() + '\n', encoding='ascii')"
+            python "$env:GITHUB_WORKSPACE\scripts\split_windows_zip.py" jerry-windows.zip
           }
       - uses: actions/upload-artifact@v4
         if: always()
