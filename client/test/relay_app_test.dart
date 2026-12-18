@@ -12,6 +12,7 @@ import 'package:jerry/meetings/notes_job.dart';
 import 'package:jerry/present/desk.dart';
 import 'package:jerry/security/guards.dart';
 import 'package:jerry/session/account_home.dart';
+import 'package:jerry/speech/mic_recorder.dart';
 import 'package:jerry/skills/travel_book.dart';
 import 'package:jerry/speech/relay_voice.dart';
 import 'package:jerry/speech/speech_preview.dart';
@@ -202,6 +203,7 @@ void main() {
       ),
     );
     final speech = MemorySpeech();
+    final mic = FixtureMic([pcmTone(), pcmTone()]);
     await tester.pumpWidget(
       MaterialApp(
         home: AccountHome(
@@ -210,7 +212,7 @@ void main() {
           onSignedOut: () {},
           speech: speech,
           relay: relay,
-          micFrames: () => Stream.fromIterable([Uint8List.fromList([1, 2, 3, 4])]),
+          mic: mic,
           wakeEnabled: true,
           wakePhrase: 'Jerry',
         ),
@@ -234,5 +236,58 @@ void main() {
       findsOneWidget,
       reason: 'heard=${relay.session.heard} spoken=${speech.lines.map((line) => line.text).join(' / ')}',
     );
+    expect(mic.starts, 1);
+    expect(mic.stops, greaterThan(0));
+  });
+
+  test('silence does not barge in, and a voiced frame does', () async {
+    expect(speechEnergy(pcmSilence()), isFalse);
+    expect(speechEnergy(pcmTone()), isTrue);
+    final incoming = StreamController<String>();
+    addTearDown(incoming.close);
+    final sink = RecordingSink();
+    final relay = RelayVoice(
+      sink: sink,
+      link: LiveLink(
+        incoming: incoming.stream,
+        send: (text) {
+          final message = jsonDecode(text) as Map<String, dynamic>;
+          if (message['barge'] == true) {
+            incoming.add(jsonEncode({'stop_playback': true, 'provider': 'gemini_live', 'stt': 'gemini_live', 'text': ''}));
+            return;
+          }
+          incoming.add(jsonEncode({'provider': 'gemini_live', 'stt': 'gemini_live', 'audio': base64Encode(utf8.encode('RIFFfake')), 'text': 'hello'}));
+        },
+      ),
+    );
+    await relay.streamMic(Stream.fromIterable([pcmTone(), pcmSilence(), pcmTone()]));
+    expect(sink.stops, 1);
+    expect(sink.played, isNotEmpty);
+  });
+
+  test('without a Gemini key the same recorder posts the cascade', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final paths = <String>[];
+    server.listen((request) async {
+      final raw = await utf8.decoder.bind(request).join();
+      paths.add(request.uri.path);
+      request.response.headers.contentType = ContentType.json;
+      if (request.uri.path.endsWith('/voice/cascade')) {
+        final body = jsonDecode(raw) as Map<String, dynamic>;
+        expect(body['wav_base64'], isNotEmpty);
+        request.response.write(jsonEncode({'stt': 'faster_whisper', 'text': 'what is my bank balance', 'live_ready': false, 'audio': null}));
+      } else {
+        request.response.write(jsonEncode({'live_ready': false, 'keys': {'gemini': false, 'groq': false}}));
+      }
+      await request.response.close();
+    });
+    final mic = FixtureMic([pcmTone()]);
+    final relay = RelayVoice(baseUrl: 'http://${server.address.host}:${server.port}');
+    final heard = await relay.hear(mic);
+    expect(heard, 'what is my bank balance');
+    expect(paths, contains('/api/assistant/voice'));
+    expect(paths, contains('/api/assistant/voice/cascade'));
+    expect(mic.starts, 1);
   });
 }

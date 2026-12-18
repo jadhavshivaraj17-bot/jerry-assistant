@@ -127,6 +127,7 @@ def _prefs() -> VoicePrefs:
 @router.get("/voice")
 def voice() -> dict:
     plan = voice_plan()
+    plan["live_ready"] = bool((plan.get("keys") or {}).get("gemini"))
     plan["choice"] = _prefs().view()
     return plan
 
@@ -157,10 +158,24 @@ def listen(body: AudioIn) -> dict:
 
 @router.post("/voice/cascade")
 def cascade(body: AudioIn) -> dict:
+    import base64
+
     from app.services.assistant_local import VoiceQuota, route_speech
+    from app.services.speech_runtime import transcribe_faster_whisper
 
     route = route_speech(private=body.private, quota=VoiceQuota(), live_ready=False)
     route["wired"] = True
+    route["live_ready"] = bool((os.environ.get("GEMINI_API_KEY") or "").strip())
+    route["text"] = ""
+    if not body.wav_base64:
+        return route
+    try:
+        raw = base64.b64decode(body.wav_base64)
+        route["text"] = transcribe_faster_whisper(raw)
+        route["stt"] = "faster_whisper"
+    except Exception as exc:
+        route["stt"] = "device"
+        route["reason"] = exc.__class__.__name__
     return route
 
 

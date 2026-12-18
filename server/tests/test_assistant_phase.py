@@ -321,3 +321,20 @@ def test_live_socket_and_notes_use_the_assistant_routes(tmp_path):
         if speech.notes_recorder is not None:
             speech.notes_recorder.stop()
         speech.notes_recorder = None
+
+
+def test_cascade_without_a_gemini_key_reports_the_device(tmp_path, monkeypatch):
+    import base64
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'cascade.db'}"))
+    with TestClient(app) as client:
+        ready = client.get("/api/assistant/voice")
+        assert ready.status_code == 200
+        assert ready.json()["live_ready"] is False
+        assert "GEMINI_API_KEY" not in ready.text
+        heard = client.post("/api/assistant/voice/cascade", json={"wav_base64": base64.b64encode(b"RIFFjunk").decode(), "private": True})
+        body = heard.json()
+        assert body["live_ready"] is False
+        assert body["stt"] == "device"
+        assert body["stt"] != "gemini_live"

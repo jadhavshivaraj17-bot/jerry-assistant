@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'skills/voice_skills.dart';
 import 'speech/cloud_player.dart';
 import 'speech/desktop_session.dart';
 import 'speech/desktop_session_io.dart'
@@ -26,6 +25,7 @@ import 'session/token_store.dart';
 import 'session/device_llm.dart';
 import 'speech/platform_speech_to_text.dart';
 import 'speech/speech_engine.dart';
+import 'speech/mic_recorder.dart';
 import 'speech/relay_voice.dart';
 import 'speech/speech_preview.dart';
 import 'speech/wake_answer.dart';
@@ -47,6 +47,7 @@ Future<void> main() async {
   runApp(
     JerryApp(
       relay: relay,
+      mic: platformMic(),
       tokenStore: SecureTokenStore(),
       relayStore: SecureRelayStore(),
       modelStore: SecureModelStore(),
@@ -71,6 +72,7 @@ class JerryApp extends StatefulWidget {
     super.key,
     this.speech,
     this.relay,
+    this.mic,
     this.api,
     this.installedVoices = const [],
     this.tokenStore,
@@ -92,6 +94,7 @@ class JerryApp extends StatefulWidget {
 
   final SpeechPreview? speech;
   final RelayVoice? relay;
+  final MicRecorder? mic;
   final JerryApi? api;
   final List<InstalledVoice> installedVoices;
   final TokenStore? tokenStore;
@@ -441,6 +444,7 @@ class _JerryAppState extends State<JerryApp> {
               speech: widget.speech,
               speechToText: widget.speechToText,
               relay: widget.relay,
+              mic: widget.mic,
               wakeWord: widget.wakeWord,
               wakeEnabled: _wakeEnabled,
               alwaysListening: _alwaysListening,

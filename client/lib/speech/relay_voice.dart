@@ -7,6 +7,7 @@ import 'package:audioplayers/audioplayers.dart';
 
 import '../product.dart';
 import 'live_session.dart';
+import 'mic_recorder.dart';
 import 'speech_preview.dart';
 
 /// Plays bytes the relay returned. Tests pass their own sink.
@@ -125,6 +126,43 @@ class RelayVoice {
     await _sink?.stop();
   }
 
+  /// True when the relay has a Gemini key. The key itself is never returned.
+  Future<bool> liveReady() async {
+    if (link != null) {
+      return true;
+    }
+    final body = await _get('/api/assistant/voice');
+    return body?['live_ready'] == true;
+  }
+
+  /// After the device recognizer hears the wake phrase, the command microphone streams here.
+  /// A Gemini key uses the live socket. Otherwise the same frames go to the cascade.
+  Future<String> hear(MicRecorder mic) async {
+    if (!await mic.ensurePermission()) {
+      lastError = 'microphone permission was not granted';
+      return '';
+    }
+    try {
+      final frames = await mic.start();
+      if (await liveReady()) {
+        final events = await streamMic(frames);
+        return events.map((event) => '${event['text'] ?? ''}').where((text) => text.trim().isNotEmpty).join(' ').trim();
+      }
+      final wav = await _wavFrom(frames);
+      final body = await cascade(wav, privateMode: true);
+      final audio = body['audio'];
+      if (audio is String && audio.isNotEmpty) {
+        await play(base64Decode(audio));
+      }
+      return '${body['text'] ?? ''}'.trim();
+    } catch (error) {
+      lastError = '$error';
+      return '';
+    } finally {
+      await mic.stop();
+    }
+  }
+
   /// Stream microphone frames to the relay live socket and play whatever audio comes back.
   Future<List<Map<String, dynamic>>> streamMic(Stream<Uint8List> frames) async {
     final local = link;
@@ -147,15 +185,30 @@ class RelayVoice {
     final incoming = StreamIterator<dynamic>(incomingStream);
     final events = <Map<String, dynamic>>[];
     session.startListening();
+    var spoke = false;
+    var silentMs = 0;
     try {
       await for (final frame in frames) {
-        if (playing) {
-          await stop();
-          send(jsonEncode({'barge': true}));
-          final barge = await _next(incoming);
-          if (barge != null) {
-            events.add(barge);
+        final voiced = speechEnergy(frame);
+        if (voiced) {
+          spoke = true;
+          silentMs = 0;
+          if (playing) {
+            await stop();
+            send(jsonEncode({'barge': true}));
+            final barge = await _next(incoming);
+            if (barge != null) {
+              events.add(barge);
+            }
           }
+        } else if (spoke) {
+          silentMs += pcmDurationMs(frame);
+          if (silentMs >= 700) {
+            break;
+          }
+        }
+        if (!voiced && playing) {
+          continue;
         }
         stopped = false;
         send(jsonEncode({'pcm': base64Encode(frame)}));
@@ -187,6 +240,49 @@ class RelayVoice {
       } catch (_) {}
     }
     return events;
+  }
+
+  Future<Uint8List> _wavFrom(Stream<Uint8List> frames) async {
+    final pcm = BytesBuilder(copy: false);
+    var spoke = false;
+    var silentMs = 0;
+    await for (final frame in frames) {
+      if (speechEnergy(frame)) {
+        spoke = true;
+        silentMs = 0;
+        if (playing) {
+          await stop();
+        }
+      } else if (spoke) {
+        silentMs += pcmDurationMs(frame);
+        if (silentMs >= 700) {
+          break;
+        }
+      }
+      pcm.add(frame);
+      if (pcm.length >= 16000 * 2 * 12) {
+        break;
+      }
+    }
+    return pcmToWav(pcm.takeBytes());
+  }
+
+  Future<Map<String, dynamic>?> _get(String path) async {
+    try {
+      final uri = Uri.parse(baseUrl).replace(path: path);
+      final request = await _client.getUrl(uri).timeout(const Duration(seconds: 8));
+      final response = await request.close().timeout(const Duration(seconds: 8));
+      final text = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        lastError = 'HTTP ${response.statusCode}';
+        return null;
+      }
+      final decoded = jsonDecode(text);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (error) {
+      lastError = '$error';
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>?> _next(StreamIterator<dynamic> incoming) async {

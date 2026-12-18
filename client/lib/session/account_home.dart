@@ -39,6 +39,7 @@ import '../meetings/assistant.dart';
 import '../meetings/meetings_screen.dart';
 import '../present/desk.dart';
 import '../speech/live_session.dart';
+import '../speech/mic_recorder.dart';
 import '../speech/relay_voice.dart';
 import '../speech/voice_catalog.dart';
 import '../screen/watch_banner.dart';
@@ -66,7 +67,7 @@ class AccountHome extends StatefulWidget {
     this.speech,
     this.speechToText,
     this.relay,
-    this.micFrames,
+    this.mic,
     this.wakeWord,
     this.wakeEnabled = false,
     this.alwaysListening = false,
@@ -99,7 +100,9 @@ class AccountHome extends StatefulWidget {
   final SpeechPreview? speech;
   final SpeechToTextEngine? speechToText;
   final RelayVoice? relay;
-  final Stream<Uint8List> Function()? micFrames;
+
+  /// Command microphone after the wake phrase. The wake phrase itself stays on the device recognizer.
+  final MicRecorder? mic;
   final WakeWordEngine? wakeWord;
   final bool wakeEnabled;
   final bool alwaysListening;
@@ -394,13 +397,12 @@ class _AccountHomeState extends State<AccountHome>
     if (turn.listenAgain) {
       _applyVoice(null, _VoicePhase.listening);
       final relay = widget.relay;
-      final frames = widget.micFrames;
-      if (relay != null && frames != null) {
-        final events = await relay.streamMic(frames());
+      final mic = widget.mic;
+      if (relay != null && mic != null) {
+        final heard = await relay.hear(mic);
         if (!mounted) {
           return;
         }
-        final heard = events.map((event) => '${event['text'] ?? ''}').where((text) => text.trim().isNotEmpty).join(' ').trim();
         if (heard.isNotEmpty) {
           await _onWake(heard);
           return;
