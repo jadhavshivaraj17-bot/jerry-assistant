@@ -98,6 +98,14 @@ AgentStep? _one(String text, {DateTime? now, List<String> files = const []}) {
       args: {'path': hits.first.path, 'command': planned.command, 'keys': planned.keys},
     );
   }
+  final lowerJob = text.toLowerCase();
+  if (lowerJob.contains('list my jobs') || lowerJob.contains('new job') || lowerJob.contains('weekly report') || lowerJob.contains('last report')) {
+    return AgentStep(
+      tool: 'jobs',
+      narration: 'I can prepare that report on this machine. I will not email it.',
+      args: {'request': text},
+    );
+  }
   if (text.toLowerCase().contains('email') || text.toLowerCase().contains('inbox')) {
     return const AgentStep(
       tool: 'email',

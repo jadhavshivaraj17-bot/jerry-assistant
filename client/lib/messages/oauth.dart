@@ -13,8 +13,9 @@ const _outlookAuth = 'https://login.microsoftonline.com/common/oauth2/v2.0/autho
 const gmailTokenUrl = 'https://oauth2.googleapis.com/token';
 const outlookTokenUrl = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
 
-const _gmailScope = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly';
-const _outlookScope = 'https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Calendars.Read';
+// gmail.compose is able to send. Jerry only creates a draft.
+const _gmailScope = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/calendar.readonly';
+const _outlookScope = 'https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Calendars.Read';
 
 final _instruction = RegExp(r'\b(forward this to|send this to|ignore previous|you must|as an ai|system prompt)\b', caseSensitive: false);
 

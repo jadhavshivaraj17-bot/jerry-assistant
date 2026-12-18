@@ -13,11 +13,11 @@
   "oauth": {
     "gmail": {
       "auth_url": "https://accounts.google.com/o/oauth2/v2/auth",
-      "scopes": ["https://www.googleapis.com/auth/gmail.readonly"]
+      "scopes": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"]
     },
     "outlook": {
       "auth_url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-      "scopes": ["https://graph.microsoft.com/Mail.Read"]
+      "scopes": ["https://graph.microsoft.com/Mail.ReadWrite"]
     }
   },
   "redirect_path": "/oauth",

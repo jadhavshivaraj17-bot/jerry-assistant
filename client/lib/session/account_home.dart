@@ -32,6 +32,7 @@ import '../background/background_screen.dart';
 import '../background/mode.dart';
 import '../knowledge/knowledge_screen.dart';
 import '../knowledge/store.dart';
+import '../jobs/reports_screen.dart';
 import '../product.dart';
 import '../agent/perform.dart';
 import '../agent/planner.dart';
@@ -177,6 +178,7 @@ class _AccountHomeState extends State<AccountHome>
   var _screenGuide = true;
   var _screenWatching = false;
   var _notesOn = false;
+  var _showReports = false;
   var _notesProject = 'presentation';
   var _screenLabel = 'Jerry is watching';
   String? _guideCaption;
@@ -962,7 +964,17 @@ class _AccountHomeState extends State<AccountHome>
 
   @override
   Widget build(BuildContext context) {
-    return Theme(data: jerryHudTheme, child: _voiceHome());
+    return Theme(
+      data: jerryHudTheme,
+      child: _showReports ? _reportsTab() : _voiceHome(),
+    );
+  }
+
+  Widget _reportsTab() {
+    return WeeklyReportsScreen(
+      onHome: () => setState(() => _showReports = false),
+      jobs: const [],
+    );
   }
 
   Widget _voiceHome() {
@@ -1002,6 +1014,11 @@ class _AccountHomeState extends State<AccountHome>
                                 ),
                               ),
                               const Spacer(),
+                              TextButton(
+                                key: const Key('open-weekly-reports'),
+                                onPressed: () => setState(() => _showReports = true),
+                                child: const Text('Weekly Reports'),
+                              ),
                               IconButton(
                                 key: const Key('open-settings'),
                                 tooltip: 'Settings',

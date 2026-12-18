@@ -1,0 +1,166 @@
+"""Reply drafts in the owner's style. Jerry never sends mail."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from app.services.fraud import FINANCIAL_REFUSAL, financial_refusal
+
+GMAIL_SCOPES = (
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.compose",
+)
+OUTLOOK_SCOPES = ("https://graph.microsoft.com/Mail.ReadWrite",)
+
+_SKIP = re.compile(r"\b(newsletter|no-reply|noreply|do-not-reply|automated|mailer-daemon)\b", re.I)
+_PAY = re.compile(r"\b(invoice|payment|transfer|payroll|payslip|bank statement)\b", re.I)
+_UNSURE = re.compile(r"\b(attach|attachment|decide|decision|which option|approve the fee)\b", re.I)
+
+
+def guard_mail_url(url: str) -> None:
+    lower = url.lower()
+    if "/send" in lower or "sendmail" in lower:
+        raise RuntimeError("Jerry never sends mail")
+
+
+class StyleBook:
+    def __init__(self, path: str | Path) -> None:
+        self._db = sqlite3.connect(str(path))
+        self._db.executescript(
+            """
+            create table if not exists style (
+              id integer primary key,
+              greeting text,
+              signoff text,
+              length text,
+              tone text,
+              phrases text
+            );
+            create table if not exists drafts (
+              id text primary key,
+              message_id text unique,
+              sender text,
+              subject text,
+              body text,
+              created text
+            );
+            """
+        )
+
+    def close(self) -> None:
+        self._db.close()
+
+    def learn(self, sent: list[dict], *, months: int = 12) -> dict:
+        months = min(12, max(1, months))
+        greetings = []
+        signoffs = []
+        phrases = []
+        for item in sent:
+            body = str(item.get("body") or "")
+            lines = [line.strip() for line in body.splitlines() if line.strip()]
+            if lines:
+                greetings.append(lines[0])
+                signoffs.append(lines[-1])
+            if "please find" in body.lower():
+                phrases.append("please find")
+        greeting = max(set(greetings), key=greetings.count) if greetings else "Hello,"
+        signoff = max(set(signoffs), key=signoffs.count) if signoffs else "Regards,"
+        self._db.execute("delete from style")
+        self._db.execute(
+            "insert into style (greeting, signoff, length, tone, phrases) values (?,?,?,?,?)",
+            (greeting, signoff, "short" if sum(len(str(item.get("body") or "")) for item in sent) < 800 else "medium", "direct", ",".join(phrases)),
+        )
+        self._db.commit()
+        return self.profile() | {"months": months, "private": True, "sent": False}
+
+    def profile(self) -> dict:
+        row = self._db.execute("select * from style").fetchone()
+        if row is None:
+            return {"greeting": "Hello,", "signoff": "Regards,", "length": "short", "tone": "direct", "phrases": ""}
+        return {"greeting": row[1], "signoff": row[2], "length": row[3], "tone": row[4], "phrases": row[5]}
+
+    def learn_edit(self, draft: str, sent: str) -> dict:
+        """Remember a change the owner made before sending. The sent text is only a local sample."""
+
+        profile = self.profile()
+        if sent and sent.splitlines():
+            profile["signoff"] = sent.splitlines()[-1].strip() or profile["signoff"]
+            self._db.execute("update style set signoff = ?", (profile["signoff"],))
+            self._db.commit()
+        return {"ok": True, "sent": False, "signoff": profile["signoff"]}
+
+
+def eligible(message: dict, *, owner: str) -> str | None:
+    """Return a skip reason, or None when a draft should be prepared."""
+
+    to = [item.lower() for item in message.get("to") or []]
+    cc = [item.lower() for item in message.get("cc") or []]
+    owner = owner.lower()
+    if owner not in to:
+        return "not-to-owner" if owner in cc else "not-addressed"
+    blob = " ".join([str(message.get("sender") or ""), str(message.get("subject") or ""), str(message.get("body") or "")])
+    if financial_refusal(blob) or _PAY.search(blob):
+        return "financial"
+    if _SKIP.search(blob):
+        return "automated"
+    return None
+
+
+def draft_reply(message: dict, profile: dict, *, thread: list[str] | None = None, private: bool = True) -> dict:
+    reason = eligible(message, owner=message.get("owner") or "")
+    if reason == "financial":
+        return {"action": "flag", "label": "needs your attention", "speech": FINANCIAL_REFUSAL, "sent": False}
+    if reason:
+        return {"action": "skip", "reason": reason, "sent": False}
+    unsure = bool(_UNSURE.search(str(message.get("body") or "")))
+    if message.get("needs_attachment") or message.get("needs_decision"):
+        unsure = True
+    context = " ".join(thread or [])
+    greeting = profile.get("greeting") or "Hello,"
+    signoff = profile.get("signoff") or "Regards,"
+    check = " [CHECK]" if unsure else ""
+    body = f"{greeting}\n\nThanks for the note on {message.get('subject') or 'this'}.{check}\nI will look at the points you raised.\n\n{signoff}"
+    if private:
+        body = f"{body}\n\n(Private mode: this draft used only the local style profile.)"
+    if context and not private:
+        body = body  # context stays available for a hosted model; private mode does not add it
+    return {
+        "action": "draft",
+        "body": body,
+        "message_id": str(message.get("id") or ""),
+        "uncertain": unsure,
+        "sent": False,
+        "label": "needs your attention" if unsure else "draft",
+    }
+
+
+def save_draft(book: StyleBook, message: dict, profile: dict, *, private: bool = True) -> dict:
+    prepared = draft_reply(message, profile, private=private)
+    if prepared["action"] != "draft":
+        return prepared
+    try:
+        book._db.execute(
+            "insert into drafts (id, message_id, sender, subject, body, created) values (?,?,?,?,?,?)",
+            (
+                uuid.uuid4().hex[:12],
+                prepared["message_id"],
+                message.get("sender") or "",
+                message.get("subject") or "",
+                prepared["body"],
+                datetime.utcnow().isoformat(),
+            ),
+        )
+        book._db.commit()
+    except sqlite3.IntegrityError:
+        return {"action": "duplicate", "sent": False, "message_id": prepared["message_id"]}
+    return {**prepared, "saved": True}
+
+
+def spoken_summary(count: int, *, folder: str = "Drafts") -> str:
+    if count == 0:
+        return "I did not add any drafts."
+    return f"I prepared {count} drafts in your {folder} folder. I will not send them."

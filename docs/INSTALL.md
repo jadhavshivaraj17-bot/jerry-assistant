@@ -210,7 +210,7 @@ On each laptop, open **Files**. Type a folder name and, if you want JERRY to ind
 
 From the phone you can ask the chosen laptop to search those folders, open a file, reveal it, send it (up to 50 MB), copy it to the other laptop, create a folder, move or rename a file, list what is running, report the battery, or return a screenshot. Sending, copying, creating a folder, and moving or renaming wait for confirmation on the laptop.
 
-Gmail and Outlook: in Messages, enter the public client id (the field starts empty) and sign in on the device. Jerry requests only gmail.readonly and Mail.Read. It never sends email. The token stays in the keystore. IMAP marked connected on the relay is unchanged and does not call Gmail or Graph.
+Gmail and Outlook: in Messages, enter the public client id (the field starts empty) and sign in on the device. Outlook uses Mail.ReadWrite so Jerry can create a reply draft. It does not request Mail.Send. Gmail uses gmail.readonly plus gmail.compose so a draft can be created. gmail.compose is also able to send; Jerry never calls drafts.send or messages.send. The owner sends the draft. The token stays in the keystore. IMAP marked connected on the relay is unchanged and does not call Gmail or Graph.
 
 ## 12. Pilot
 

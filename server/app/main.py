@@ -13,6 +13,7 @@ from app.api.device import router as device_router
 from app.api.files import router as files_router
 from app.api.handoff import router as handoff_router
 from app.api.assistant import router as assistant_router
+from app.api.jobs_api import router as jobs_router
 from app.api.knowledge import router as knowledge_router
 from app.api.meetings import router as meetings_router
 from app.api.household import router as household_router
@@ -124,6 +125,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(knowledge_router)
     app.include_router(meetings_router)
     app.include_router(assistant_router)
+    app.include_router(jobs_router)
     return app
 
 
