@@ -140,6 +140,24 @@ void main() {
     expect(gmail.body, contains('thread-1'));
     expect(gmail.uri.toString(), isNot(contains('/send')));
   });
+
+  test('preparing a reply creates the mailbox draft on the thread', () async {
+    final http = ScriptedMailHttp(routes: {
+      '/v1.0/me/messages/m1/createReply': '{"id":"draft-2"}',
+    });
+    await prepareMailboxDraft(
+      http: http,
+      provider: 'outlook',
+      accessToken: 'token',
+      messageId: 'm1',
+      threadId: 'm1',
+      subject: 'Weekly',
+      body: 'Thanks',
+    );
+    expect(http.posts.single.uri.path, '/v1.0/me/messages/m1/createReply');
+    expect(http.patches.single.uri.path, '/v1.0/me/messages/draft-2');
+    expect(http.posts.single.uri.toString(), isNot(contains('/send')));
+  });
 }
 
 List<int> _storedZip(String name, List<int> payload) {

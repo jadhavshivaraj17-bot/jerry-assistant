@@ -47,11 +47,36 @@ def parse_schedule(text: str) -> str:
 
 def output_format_of(text: str) -> str:
     lower = (text or "").lower()
+    if "pptx" in lower or "powerpoint" in lower or "power point" in lower:
+        return "pptx"
     if "xlsx" in lower or "spreadsheet" in lower or "excel" in lower:
         return "xlsx"
     if "pdf" in lower:
         return "pdf"
     return "docx"
+
+
+def week_data_date(schedule: str, today: datetime | None = None, notes: str = "") -> datetime:
+    """The report's data date is the schedule weekday, or a date the owner typed."""
+
+    today = today or datetime.now()
+    if re.search(r"data\s+date", notes or "", re.I):
+        match = re.search(r"(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\s+(\d{4})", notes, re.I)
+        dashed = re.search(r"(\d{1,2})-([A-Za-z]{3,9})-(\d{4})", notes or "")
+        token = None
+        if match:
+            token = f"{int(match.group(1))} {match.group(2)[:3]} {match.group(3)}"
+        elif dashed:
+            token = f"{int(dashed.group(1))} {dashed.group(2)[:3]} {dashed.group(3)}"
+        if token:
+            try:
+                return datetime.strptime(token, "%d %b %Y")
+            except ValueError:
+                pass
+    lower = (schedule or "").lower()
+    weekday = next((index for name, index in _WEEKDAYS.items() if name in lower), today.weekday())
+    start = today - timedelta(days=today.weekday())
+    return start + timedelta(days=weekday)
 
 
 def job_name_from(text: str) -> str:
@@ -114,11 +139,41 @@ def learn_template(sample_text: str) -> dict:
 
 
 def _read_docx_text(data: bytes) -> str:
-    with zipfile.ZipFile(io.BytesIO(data)) as package:
-        xml = package.read("word/document.xml").decode("utf-8", errors="replace")
-    text = re.sub(r"</w:p>", "\n", xml)
-    text = re.sub(r"<[^>]+>", "", text)
-    return text
+    try:
+        import docx
+
+        document = docx.Document(io.BytesIO(data))
+        lines = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+        for table in document.tables:
+            for row in table.rows:
+                lines.append(" ".join(cell.text.strip() for cell in row.cells if cell.text.strip()))
+        return "\n".join(lines)
+    except Exception:
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as package:
+                xml = package.read("word/document.xml").decode("utf-8", errors="replace")
+        except Exception:
+            return ""
+        text = re.sub(r"</w:p>", "\n", xml)
+        return re.sub(r"<[^>]+>", "", text)
+
+
+def _read_pptx_text(data: bytes) -> str:
+    try:
+        from pptx import Presentation
+
+        deck = Presentation(io.BytesIO(data))
+    except Exception:
+        return ""
+    lines = []
+    for slide in deck.slides:
+        for shape in slide.shapes:
+            if getattr(shape, "has_text_frame", False) and shape.text_frame.text.strip():
+                lines.append(shape.text_frame.text.strip())
+            if getattr(shape, "has_table", False):
+                for row in shape.table.rows:
+                    lines.append(" ".join(cell.text.strip() for cell in row.cells if cell.text.strip()))
+    return "\n".join(lines)
 
 
 def _read_pdf_text(data: bytes) -> str:
@@ -169,17 +224,37 @@ def _inline_xlsx_rows(data: bytes) -> list[tuple]:
 
 
 def read_sample(path: str) -> str:
+    """Visible text only. Zip bytes are not scanned, so compression noise cannot look like a secret."""
+
     file = Path(path)
     data = file.read_bytes()
     suffix = file.suffix.lower()
     if suffix == ".docx":
         return _read_docx_text(data)
+    if suffix == ".pptx":
+        return _read_pptx_text(data)
     if suffix == ".pdf":
         return _read_pdf_text(data)
     if suffix in {".xlsx", ".xlsm"}:
+        return _read_xlsx_text(data)
+    return data.decode("utf-8", errors="replace")
+
+
+def _read_xlsx_text(data: bytes) -> str:
+    try:
+        import openpyxl
+
+        book = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+        lines = []
+        for sheet in book.worksheets:
+            for row in sheet.iter_rows(values_only=True):
+                cells = [str(cell).strip() for cell in row if cell is not None and str(cell).strip()]
+                if cells:
+                    lines.append(" ".join(cells))
+        return "\n".join(lines)
+    except Exception:
         rows = _read_xlsx_rows(data)
         return "\n".join(", ".join(f"{key}: {value}" for key, value in row.items()) for row in rows)
-    return data.decode("utf-8", errors="replace")
 
 
 _PROGRESS_FIELDS = {
@@ -269,7 +344,7 @@ def _xlsx_matrix(data: bytes) -> list[tuple]:
 
         book = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
         for sheet in book.worksheets:
-            if "comment" in sheet.title.lower():
+            if "comment" in sheet.title.lower() or _log_sheet(sheet.title):
                 continue
             rows = [tuple(row) for row in sheet.iter_rows(values_only=True)]
             if rows and any(_header_score(list(row)) > 1 for row in rows[:25]):
@@ -279,10 +354,33 @@ def _xlsx_matrix(data: bytes) -> list[tuple]:
         return _inline_xlsx_rows(data)
 
 
+def parse_logs(path: str) -> list[str]:
+    """NCR, SOR and submittal sheets are logs, not progress."""
+
+    file = Path(path)
+    if file.suffix.lower() not in {".xlsx", ".xlsm"}:
+        return []
+    try:
+        import openpyxl
+
+        book = openpyxl.load_workbook(file, data_only=True)
+    except Exception:
+        return []
+    lines = []
+    for sheet in book.worksheets:
+        if not _log_sheet(sheet.title):
+            continue
+        for row in sheet.iter_rows(values_only=True):
+            cells = [str(cell).strip() for cell in row if cell is not None and str(cell).strip()]
+            if cells and not _header_score(cells):
+                lines.append(f"{sheet.title}: {' '.join(cells)}")
+    return lines
+
+
 def parse_tracker(path: str) -> list[dict]:
     """Read a progress sheet. The header row is detected, including a title row above it."""
 
-    if _comments_path(path):
+    if _comments_path(path) or _log_sheet(Path(path).name):
         return []
     file = Path(path)
     if file.suffix.lower() in {".xlsx", ".xlsm"}:
@@ -297,10 +395,19 @@ def parse_tracker(path: str) -> list[dict]:
 
 
 def _num(value) -> float:
+    text = str(value if value is not None else "").strip()
+    percent = "%" in text
     try:
-        return float(str(value).replace("%", "").strip() or 0)
+        number = float(text.replace("%", "").replace(",", "") or 0)
     except ValueError:
         return 0.0
+    if not percent and 0 < number <= 1:
+        return round(number * 100, 4)
+    return number
+
+
+def _log_sheet(name: str) -> bool:
+    return bool(re.search(r"(?i)\b(ncr|sor|submittals?)\b", name or ""))
 
 
 def parse_xer(path: str) -> dict:
@@ -406,6 +513,7 @@ def render_report(job: dict, diff: dict, *, version: int) -> dict:
             rules=list(job.get("corrections") or []) + list(job.get("review_rules") or []),
             images=job.get("images") or [],
             data_date=job.get("data_date"),
+            logs=job.get("logs") or [],
         )
         if outcome.get("violations"):
             return {
@@ -590,21 +698,65 @@ def _as_strings(value) -> list[str]:
     return found
 
 
-def _input_format(value) -> str:
+_TYPE_WORDS = (
+    ("powerpoint", "pptx"),
+    ("pptx", "pptx"),
+    ("ppt", "pptx"),
+    ("spreadsheet", "xlsx"),
+    ("excel", "xlsx"),
+    ("xlsm", "xlsx"),
+    ("xlsx", "xlsx"),
+    ("xls", "xlsx"),
+    ("docx", "docx"),
+    ("pdf", "pdf"),
+    ("xer", "xer"),
+    ("csv", "csv"),
+    ("jpeg", "image"),
+    ("jpg", "image"),
+    ("png", "image"),
+    ("photo", "image"),
+    ("image", "image"),
+)
+
+
+def _types_in(value) -> list[str]:
     if isinstance(value, dict):
         value = value.get("format") or value.get("type") or value.get("name") or ""
-    text = str(value or "").strip().lower().lstrip(".")
-    aliases = {
-        "xls": "xlsx",
-        "xlsm": "xlsx",
-        "png": "image",
-        "jpg": "image",
-        "jpeg": "image",
-        "photo": "image",
-        "ppt": "pptx",
-        "powerpoint": "pptx",
-    }
-    return aliases.get(text, text)
+    pieces = re.split(r"[+,/()]+", str(value or ""))
+    found = []
+    for piece in pieces:
+        lower = piece.lower()
+        for needle, kind in _TYPE_WORDS:
+            if re.search(rf"\b{needle}\b", lower) and kind not in found and kind in _INPUTS:
+                found.append(kind)
+    return found
+
+
+def _output_format(value) -> str:
+    if isinstance(value, list):
+        for item in value:
+            mapped = _output_format(item)
+            if mapped in _FORMATS:
+                return mapped
+        return ""
+    text = _as_text(value).lower()
+    hits = []
+    for needle, kind in (("pptx", "pptx"), ("powerpoint", "pptx"), ("xlsx", "xlsx"), ("excel", "xlsx"), ("docx", "docx"), ("pdf", "pdf")):
+        index = text.find(needle)
+        if index >= 0 and kind in _FORMATS:
+            hits.append((index, kind))
+    if not hits:
+        return ""
+    hits.sort()
+    return hits[0][1]
+
+
+def _schedule_text(value) -> str:
+    if isinstance(value, dict):
+        cycle = str(value.get("cycle") or value.get("frequency") or "weekly").strip().lower()
+        day = str(value.get("due_day") or value.get("weekday") or value.get("day") or "").strip().lower()
+        return " ".join(part for part in (cycle, day) if part)
+    return _as_text(value)
 
 
 def normalize_job(job: dict) -> dict:
@@ -613,17 +765,20 @@ def normalize_job(job: dict) -> dict:
     job["instruction"] = _as_text(job.get("instruction"))
     job["update_procedure"] = _as_text(job.get("update_procedure"))
     job["template_sections"] = _as_strings(job.get("template_sections"))
+    job["schedule"] = _schedule_text(job.get("schedule"))
     inputs = job.get("inputs")
-    if isinstance(inputs, list):
-        job["inputs"] = [_input_format(item) for item in inputs]
+    collected = []
+    source = inputs if isinstance(inputs, list) else [inputs]
+    for item in source:
+        for kind in _types_in(item):
+            if kind not in collected:
+                collected.append(kind)
+    job["inputs"] = collected
     outputs = job.get("outputs") if isinstance(job.get("outputs"), dict) else {}
-    formats = outputs.get("format")
-    if isinstance(formats, list):
-        formats = next((item for item in formats if _input_format(item) in _FORMATS), formats[0] if formats else "")
     naming = outputs.get("naming")
     if isinstance(naming, list):
         naming = next((item for item in naming if str(item).strip()), "")
-    outputs["format"] = _input_format(formats)
+    outputs["format"] = _output_format(outputs.get("format"))
     outputs["naming"] = str(naming or "").strip()
     job["outputs"] = outputs
     for field in ("corrections", "review_rules", "sample_files"):
@@ -883,6 +1038,7 @@ class JobStore:
             return {"ok": False, "refused": True, "speech": refused, "sent": False}
         current: list[dict] = []
         images = []
+        logs: list[str] = []
         previous_deck = None
         for path in files:
             suffix = Path(path).suffix.lower()
@@ -898,6 +1054,7 @@ class JobStore:
                 current.extend(parse_xer(path)["tasks"])
             else:
                 current.extend(parse_tracker(path))
+                logs.extend(parse_logs(path))
         history = self.runs(job["id"])
         previous = history[-1]["snapshot"] if history else []
         if previous_deck is None:
@@ -916,6 +1073,8 @@ class JobStore:
                 "previous_deck": previous_deck,
                 "previous_rows": previous,
                 "images": images,
+                "logs": logs,
+                "data_date": week_data_date(job.get("schedule") or "", notes=notes),
             },
             diff,
             version=version,

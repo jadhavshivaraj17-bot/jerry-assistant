@@ -189,6 +189,26 @@ def save_gmail_draft(thread_id: str, body: str, *, subject: str, poster) -> dict
     return {"saved": True, "folder": "Drafts", "id": str((created or {}).get("id") or ""), "sent": False, "threadId": thread_id}
 
 
+def prepare_reply(book: StyleBook, message: dict, *, provider: str, poster, private: bool = True) -> dict:
+    """Save the local draft and create the matching mailbox draft. Nothing is sent."""
+
+    prepared = save_draft(book, message, book.profile(), private=private)
+    if prepared.get("action") != "draft":
+        return prepared
+    if provider == "outlook":
+        mailed = save_outlook_draft(str(message.get("id") or ""), prepared["body"], poster=poster)
+    elif provider == "gmail":
+        mailed = save_gmail_draft(
+            str(message.get("thread_id") or message.get("id") or ""),
+            prepared["body"],
+            subject=f"Re: {message.get('subject') or ''}",
+            poster=poster,
+        )
+    else:
+        return prepared
+    return {**prepared, "mailbox": mailed, "folder": "Drafts", "sent": False}
+
+
 def spoken_summary(count: int, *, folder: str = "Drafts") -> str:
     if count == 0:
         return "I did not add any drafts."

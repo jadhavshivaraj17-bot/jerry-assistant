@@ -40,6 +40,37 @@ def test_drafts_match_style_skip_financial_and_never_send(tmp_path):
     book.close()
 
 
+def test_prepare_reply_creates_the_mailbox_draft(tmp_path):
+    from app.services.reply_drafts import prepare_reply
+
+    book = StyleBook(tmp_path / "style.sqlite")
+    book.learn([{"body": "Hello,\n\nPlease find the note.\n\nRegards,"}])
+    calls = []
+
+    def poster(method, url, body):
+        calls.append((method, url))
+        return {"id": "draft-9"}
+
+    message = {
+        "id": "m9",
+        "thread_id": "thread-9",
+        "owner": "owner@example.com",
+        "to": ["owner@example.com"],
+        "sender": "site@example.com",
+        "subject": "Weekly progress",
+        "body": "Please confirm the dates.",
+    }
+    outlook = prepare_reply(book, message, provider="outlook", poster=poster)
+    gmail = prepare_reply(book, {**message, "id": "m10"}, provider="gmail", poster=poster)
+    book.close()
+    assert outlook["sent"] is False and outlook["folder"] == "Drafts"
+    assert calls[0] == ("POST", "https://graph.microsoft.com/v1.0/me/messages/m9/createReply")
+    assert calls[1][0] == "PATCH"
+    assert gmail["mailbox"]["threadId"] == "thread-9"
+    assert calls[-1][0] == "POST" and calls[-1][1].endswith("/drafts")
+    assert all("/send" not in url.lower() for _, url in calls)
+
+
 def test_provider_drafts_use_create_reply_and_never_send():
     from app.services.reply_drafts import save_gmail_draft, save_outlook_draft
 

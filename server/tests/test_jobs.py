@@ -254,6 +254,190 @@ def test_real_pack_shapes_deck_update_and_tracker_headers(tmp_path, monkeypatch)
     store.close()
 
 
+def test_real_pack_phrases_documents_and_deck_forms(tmp_path):
+    from datetime import datetime
+
+    from docx import Document
+    from openpyxl import Workbook
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Inches
+
+    from app.services.decks import update_deck
+    from app.services.fraud import secret_kind
+    from app.services.jobs import learn_template, output_format_of, parse_logs, parse_tracker, read_sample, week_data_date
+
+    payload = {
+        "version": 1,
+        "jobs": [
+            {
+                "name": "sample-tower",
+                "instruction": "Prepare the PowerPoint each week.",
+                "template_sections": ["Summary"],
+                "inputs": ["pdf + rar/zip of editable pptx"],
+                "outputs": {"format": "pptx (editable deck, ~89 slides)", "naming": "{name}-v{version}"},
+                "schedule": {"cycle": "weekly", "due_day": "Monday"},
+                "update_procedure": "Copy last week's deck.",
+                "corrections": [],
+                "review_rules": [],
+                "sample_files": [],
+            }
+        ],
+    }
+    assert validate_pack(payload) == []
+    job = payload["jobs"][0]
+    assert job["inputs"] == ["pdf", "pptx"]
+    assert job["outputs"]["format"] == "pptx"
+    assert job["schedule"] == "weekly monday"
+    assert output_format_of("Update the PowerPoint from the pptx sample") == "pptx"
+    monday = week_data_date("weekly monday", datetime(2026, 12, 18))
+    tuesday = week_data_date("weekly tuesday", datetime(2026, 12, 18))
+    typed = week_data_date("weekly friday", datetime(2026, 12, 18), notes="data date 2nd Dec 2026")
+    assert (monday.day, monday.strftime("%b")) == (14, "Dec")
+    assert (tuesday.day, tuesday.strftime("%b")) == (15, "Dec")
+    assert (typed.day, typed.month) == (2, 12)
+
+    document = Document()
+    document.add_paragraph("Structure level")
+    docx_path = tmp_path / "note.docx"
+    document.save(docx_path)
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_textbox(Inches(0.5), Inches(0.4), Inches(6), Inches(0.5)).text_frame.text = "Structure level"
+    pptx_path = tmp_path / "note.pptx"
+    deck.save(pptx_path)
+    book = Workbook()
+    book.active.append(["Structure level"])
+    xlsx_path = tmp_path / "note.xlsx"
+    book.save(xlsx_path)
+    for path in (docx_path, pptx_path, xlsx_path):
+        text = read_sample(str(path))
+        assert text.strip() == "Structure level"
+        assert not text.startswith("PK")
+        assert secret_kind(text) is None
+        assert learn_template(text)["refused"] is False
+    secret = Document()
+    secret.add_paragraph("Please read the cvv on the card.")
+    secret_path = tmp_path / "secret.docx"
+    secret.save(secret_path)
+    assert learn_template(read_sample(str(secret_path)))["refused"]
+
+    tracker = Workbook()
+    progress = tracker.active
+    progress.title = "Progress status"
+    progress.append(["Weekly progress"])
+    progress.append(["Activity", "Overall planned %", "Overall actual %"])
+    progress.append(["Structure", 0.4, 0.85])
+    logs = tracker.create_sheet("NCR log")
+    logs.append(["NCR No", "Description"])
+    logs.append(["NCR-14", "Door closer"])
+    tracker.create_sheet("SOR log").append(["SOR-2", "Paint sample"])
+    tracker.create_sheet("Submittal log").append(["SUB-3", "Shop drawing"])
+    tracker_path = tmp_path / "progress.xlsx"
+    tracker.save(tracker_path)
+    parsed = parse_tracker(str(tracker_path))
+    assert parsed == [
+        {
+            "activity": "Structure",
+            "planned": 40,
+            "actual": 85,
+            "start": "",
+            "finish": "",
+            "floor": "",
+            "status": "",
+        }
+    ]
+    assert "Door closer" not in str(parsed)
+    log_lines = parse_logs(str(tracker_path))
+    assert any("Door closer" in line for line in log_lines)
+    assert any("Paint sample" in line for line in log_lines)
+    assert any("Shop drawing" in line for line in log_lines)
+
+    source = tmp_path / "forms.pptx"
+    forms = Presentation()
+    blank = forms.slide_layouts[6]
+    cover = forms.slides.add_slide(blank)
+    cover.shapes.add_textbox(Inches(0.4), Inches(0.3), Inches(8), Inches(0.4)).text_frame.text = "WEEKLY REPORT17"
+    number = cover.shapes.add_table(3, 2, Inches(0.4), Inches(1), Inches(6), Inches(1.2)).table
+    number.cell(0, 0).text = "Weekly Report No."
+    number.cell(0, 1).text = "17"
+    number.cell(1, 0).text = "Monthly Progress Report No."
+    number.cell(1, 1).text = "12"
+    number.cell(2, 0).text = "Report No. 60"
+    number.cell(2, 1).text = ""
+    cover.shapes.add_textbox(Inches(0.4), Inches(2.5), Inches(6), Inches(0.4)).text_frame.text = "Data Date : 7th Dec 2026"
+    cover.shapes.add_textbox(Inches(0.4), Inches(3), Inches(4), Inches(0.4)).text_frame.text = "30-Nov-2026"
+    cover.shapes.add_textbox(Inches(0.4), Inches(3.5), Inches(6), Inches(0.8)).text_frame.text = "Contents\n1. Progress\n2. Look-ahead\n3. Photos"
+    cover.shapes.add_textbox(Inches(0.4), Inches(4.4), Inches(4), Inches(0.3)).text_frame.text = "Look-ahead"
+    cover.shapes.add_textbox(Inches(0.4), Inches(4.8), Inches(6), Inches(0.4)).text_frame.text = "Look-ahead: pour the slab"
+    progress_slide = forms.slides.add_slide(blank)
+    grid = progress_slide.shapes.add_table(2, 3, Inches(0.4), Inches(0.4), Inches(7), Inches(1)).table
+    grid.cell(0, 0).text = "Activity"
+    grid.cell(0, 1).text = "Planned"
+    grid.cell(0, 2).text = "Actual"
+    grid.cell(1, 0).text = "Structure"
+    grid.cell(1, 1).text = "40"
+    grid.cell(1, 2).text = "35"
+    chart_data = CategoryChartData()
+    chart_data.categories = ["Structure"]
+    chart_data.add_series("Actual", (35,))
+    progress_slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.4), Inches(1.8), Inches(5), Inches(2.4), chart_data)
+    log_slide = forms.slides.add_slide(blank)
+    log_slide.shapes.add_textbox(Inches(0.4), Inches(0.3), Inches(4), Inches(0.3)).text_frame.text = "NCR log"
+    log_slide.shapes.add_textbox(Inches(0.4), Inches(0.7), Inches(6), Inches(0.4)).text_frame.text = "NCR log: old item"
+    forms.save(source)
+    dest = tmp_path / "out" / "forms-v2.pptx"
+    saved = update_deck(
+        str(source),
+        dest,
+        activities=[{"activity": "Structure", "planned": 40, "actual": 55, "previous": 35}],
+        previous=[{"activity": "Structure", "planned": 40, "actual": 35}],
+        lookahead="Finishes",
+        rules=[],
+        data_date=datetime(2026, 12, 14),
+        logs=["NCR-14 Door closer"],
+    )
+    assert saved["saved"] is True
+    opened = Presentation(str(dest))
+    texts = []
+    for slide in opened.slides:
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                texts.append(shape.text_frame.text)
+            if shape.has_table:
+                for row in shape.table.rows:
+                    texts.append(" | ".join(cell.text for cell in row.cells))
+    joined = "\n".join(texts)
+    assert "WEEKLY REPORT18" in joined
+    assert "Weekly Report No. | 18" in joined
+    assert "Monthly Progress Report No. | 12" in joined
+    assert "Report No. 61" in joined
+    assert "14th Dec 2026" in joined
+    assert "14-Dec-2026" in joined
+    assert "Contents\n1. Progress\n2. Look-ahead\n3. Photos" in joined
+    assert "Look-ahead" in texts
+    assert "Look-ahead: Finishes" in joined
+    assert "pour the slab" not in joined
+    assert "Structure | 40 | 55" in joined
+    assert "NCR log" in texts
+    assert "NCR log: NCR-14 Door closer" in joined
+    chart = next(shape.chart for slide in opened.slides for shape in slide.shapes if shape.has_chart)
+    assert float(chart.series[0].values[0]) == 55
+    held = update_deck(
+        str(source),
+        tmp_path / "out" / "held.pptx",
+        activities=[{"activity": "Structure", "planned": 40, "actual": 10, "previous": 35}],
+        previous=[{"activity": "Structure", "planned": 40, "actual": 35}],
+        lookahead="Finishes",
+        rules=[],
+        data_date=datetime(2026, 12, 14),
+    )
+    held_book = Presentation(str(tmp_path / "out" / "held.pptx"))
+    held_grid = next(shape.table for slide in held_book.slides for shape in slide.shapes if shape.has_table and shape.table.cell(0, 0).text == "Activity")
+    assert held_grid.cell(1, 2).text == "35"
+
+
 def test_reminder_names_the_job_on_its_weekday():
     from app.services.jobs import reminder
 

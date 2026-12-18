@@ -218,6 +218,21 @@ Future<MailResponse> saveOutlookDraft(MailHttp http, {required String accessToke
   );
 }
 
+Future<MailResponse> prepareMailboxDraft({
+  required MailHttp http,
+  required String provider,
+  required String accessToken,
+  required String messageId,
+  required String threadId,
+  required String subject,
+  required String body,
+}) {
+  if (provider == 'outlook') {
+    return saveOutlookDraft(http, accessToken: accessToken, messageId: messageId, body: body);
+  }
+  return saveGmailDraft(http, accessToken: accessToken, threadId: threadId, subject: subject, body: body);
+}
+
 Future<MailResponse> saveGmailDraft(
   MailHttp http, {
   required String accessToken,

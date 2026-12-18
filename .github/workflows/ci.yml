@@ -281,7 +281,8 @@ jobs:
             Invoke-WebRequest -UseBasicParsing -Uri "https://bootstrap.pypa.io/get-pip.py" -OutFile "$release\python\get-pip.py"
             & "$release\python\python.exe" "$release\python\get-pip.py"
             & "$release\python\python.exe" -m pip install --no-warn-script-location fastapi "uvicorn>=0.32" sqlalchemy alembic pydantic pydantic-settings "websockets>=13" numpy soundfile kokoro-onnx faster-whisper pyaudiowpatch openpyxl python-docx python-pptx pypdf matplotlib pandas
-            & "$release\python\python.exe" -c "import fastapi, uvicorn, sqlalchemy, alembic, pydantic, pydantic_settings, websockets, numpy, soundfile, kokoro_onnx, faster_whisper, pyaudiowpatch, openpyxl, docx, pptx, pypdf, matplotlib, pandas"
+            & "$release\python\python.exe" -m pip install --no-warn-script-location --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu "llama-cpp-python>=0.3.4"
+            & "$release\python\python.exe" -c "import fastapi, uvicorn, sqlalchemy, alembic, pydantic, pydantic_settings, websockets, numpy, soundfile, kokoro_onnx, faster_whisper, pyaudiowpatch, openpyxl, docx, pptx, pypdf, matplotlib, pandas, llama_cpp"
             New-Item -ItemType Directory -Force -Path "$release\server" | Out-Null
             Copy-Item -Recurse "$env:GITHUB_WORKSPACE\server\app" "$release\server\app"
             Copy-Item -Recurse "$env:GITHUB_WORKSPACE\server\alembic" "$release\server\alembic"

@@ -9,7 +9,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.services.jobs import JobStore, import_pack, learn_template, parse_job_command, read_sample, reminder
+from app.services.jobs import JobStore, import_pack, learn_template, output_format_of, parse_job_command, read_sample, reminder
 from datetime import datetime
 
 router = APIRouter(prefix="/api/assistant/jobs")
@@ -76,9 +76,9 @@ def teach(body: TeachIn) -> dict:
         instruction=body.instruction,
         template=template,
         schedule=command.get("schedule") or "weekly friday",
-        output_format=command.get("output_format") or "docx",
+        output_format=output_format_of(f"{body.instruction}\n{sample}"),
         output_folder=folder,
-        input_types=["xlsx", "xer", "csv", "pdf", "docx", "image"],
+        input_types=["xlsx", "xer", "csv", "pdf", "docx", "pptx", "image"],
     )
 
 
