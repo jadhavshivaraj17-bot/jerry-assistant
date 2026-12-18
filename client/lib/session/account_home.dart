@@ -162,6 +162,7 @@ class _AccountHomeState extends State<AccountHome>
   final _privacyConfirmation = TextEditingController();
   final _rename = TextEditingController();
   final _relayUrl = TextEditingController(text: selfHostedRelayUrl);
+  final _pairToken = TextEditingController();
   String? _renameId;
   List<AccountDevice> _devices = const [];
   String? _targetId;
@@ -197,6 +198,7 @@ class _AccountHomeState extends State<AccountHome>
   @override
   void initState() {
     super.initState();
+    _pairToken.text = widget.relay?.pairToken ?? '';
     _pulse = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -627,7 +629,8 @@ class _AccountHomeState extends State<AccountHome>
       if (relay != null && takingNotes) {
         final started = await relay.startNotes();
         _notesOn = started['ok'] == true || started['running'] == true;
-        _notesProject = 'presentation';
+        final named = [...desk.steps, ...desk.pending].where((step) => step.tool == 'notes' && (step.args['project'] ?? '').isNotEmpty);
+        _notesProject = named.isEmpty ? 'meeting' : named.first.args['project']!;
       }
     }
     if (mounted) {
@@ -937,6 +940,7 @@ class _AccountHomeState extends State<AccountHome>
     final privacyConfirmation = _privacyConfirmation;
     final rename = _rename;
     final relayUrl = _relayUrl;
+    final pairToken = _pairToken;
     const MethodChannel('jerry/device').setMethodCallHandler(null);
     const MethodChannel('jerry/screen').setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
@@ -952,6 +956,7 @@ class _AccountHomeState extends State<AccountHome>
       privacyConfirmation.dispose();
       rename.dispose();
       relayUrl.dispose();
+      pairToken.dispose();
     });
     super.dispose();
   }
@@ -1188,6 +1193,15 @@ class _AccountHomeState extends State<AccountHome>
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton(onPressed: _saveRelayUrl, child: const Text('Save relay')),
+                  ),
+                  TextField(
+                    key: const Key('pair-token-field'),
+                    controller: _pairToken,
+                    decoration: const InputDecoration(
+                      labelText: 'Pairing token',
+                      helperText: 'The shared secret from the laptop pair.token file. The relay rejects assistant calls without it.',
+                    ),
+                    onSubmitted: (_) => _saveRelayUrl(),
                   ),
                   const SizedBox(height: 12),
                   SwitchListTile(
@@ -1765,6 +1779,10 @@ class _AccountHomeState extends State<AccountHome>
   }
 
   void _saveRelayUrl() {
+    final token = _pairToken.text.trim();
+    if (token.isNotEmpty) {
+      widget.relay?.pairToken = token;
+    }
     var url = _relayUrl.text.trim();
     if (url.isEmpty) {
       return;

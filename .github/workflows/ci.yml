@@ -268,6 +268,7 @@ jobs:
           if (Test-Path build/windows/x64/runner/Release) {
             $release = "build/windows/x64/runner/Release"
             Copy-Item "$env:GITHUB_WORKSPACE\client\windows\start-relay.ps1" $release
+            Copy-Item "$env:GITHUB_WORKSPACE\client\windows\allow-lan.ps1" $release
             Copy-Item "$env:GITHUB_WORKSPACE\client\windows\README-WINDOWS.txt" "$release\README.txt"
             Copy-Item "$env:GITHUB_WORKSPACE\client\windows\check-vcruntime.ps1" $release
             Copy-Item "$env:GITHUB_WORKSPACE\client\windows\env.example" "$release\.env.example"
@@ -294,6 +295,9 @@ jobs:
             Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath jerry-windows.zip
             $hash = (Get-FileHash jerry-windows.zip -Algorithm SHA256).Hash.ToLower()
             "$hash  jerry-windows.zip" | Out-File -Encoding ascii jerry-windows.zip.sha256
+            python -c "import pathlib; p=pathlib.Path('jerry-windows.zip'); data=p.read_bytes(); size=90*1024*1024; parts=[];
+[parts.append(p.with_name('jerry-windows.zip.part-%02d'%i).write_bytes(data[s:s+size]) or p.with_name('jerry-windows.zip.part-%02d'%i).name) for i,s in enumerate(range(0,len(data),size))];
+pathlib.Path('JOIN.txt').write_text('Join with: copy /b ' + '+'.join(parts) + ' jerry-windows.zip\nSHA-256 ' + pathlib.Path('jerry-windows.zip.sha256').read_text().strip() + '\n', encoding='ascii')"
           }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -302,6 +306,8 @@ jobs:
           path: |
             client/jerry-windows.zip
             client/jerry-windows.zip.sha256
+            client/jerry-windows.zip.part-*
+            client/JOIN.txt
             windows-capture/
 
   macos:

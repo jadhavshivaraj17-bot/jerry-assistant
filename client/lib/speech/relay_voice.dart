@@ -38,6 +38,16 @@ class LiveLink {
 }
 
 /// Plays Kokoro and Gemini Live audio from the laptop relay. The device voice is only the fallback.
+String bundledPairToken() {
+  try {
+    final file = File('${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}pair.token');
+    if (file.existsSync()) {
+      return file.readAsStringSync().trim();
+    }
+  } catch (_) {}
+  return '';
+}
+
 class RelayVoice {
   RelayVoice({
     this.baseUrl = selfHostedRelayUrl,
@@ -45,6 +55,7 @@ class RelayVoice {
     AudioPlayer? player,
     VoiceSink? sink,
     this.link,
+    this.pairToken = '',
   }) : _http = http,
        _sink = sink ?? (player == null ? null : AudioPlayersSink(player));
 
@@ -52,6 +63,7 @@ class RelayVoice {
   final HttpClient? _http;
   final VoiceSink? _sink;
   final LiveLink? link;
+  String pairToken;
   HttpClient? _opened;
 
   HttpClient get _client => _http ?? (_opened ??= HttpClient());
@@ -185,6 +197,7 @@ class RelayVoice {
     final uri = Uri.parse(baseUrl);
     final socket = await WebSocket.connect(
       uri.replace(scheme: uri.scheme == 'https' ? 'wss' : 'ws', path: '/api/assistant/voice/live').toString(),
+      headers: pairToken.isEmpty ? null : {'X-Jerry-Pair': pairToken},
     );
     return _exchange(frames, socket, (text) => socket.add(text), socket.close);
   }
@@ -216,7 +229,7 @@ class RelayVoice {
           }
         } else if (spoke) {
           silentMs += pcmDurationMs(frame);
-          if (silentMs >= 700) {
+          if (silentMs >= 400) {
             send(jsonEncode({'end': true}));
             final ended = await _next(incoming);
             if (ended != null) {
@@ -281,7 +294,7 @@ class RelayVoice {
         }
       } else if (spoke) {
         silentMs += pcmDurationMs(frame);
-        if (silentMs >= 700) {
+        if (silentMs >= 400) {
           break;
         }
       }
@@ -297,6 +310,9 @@ class RelayVoice {
     try {
       final uri = Uri.parse(baseUrl).replace(path: path);
       final request = await _client.getUrl(uri).timeout(const Duration(seconds: 8));
+      if (pairToken.isNotEmpty) {
+        request.headers.set('X-Jerry-Pair', pairToken);
+      }
       final response = await request.close().timeout(const Duration(seconds: 8));
       final text = await response.transform(utf8.decoder).join();
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -329,6 +345,9 @@ class RelayVoice {
       final uri = Uri.parse(baseUrl).replace(path: path);
       final request = await _client.postUrl(uri).timeout(const Duration(seconds: 8));
       request.headers.contentType = ContentType.json;
+      if (pairToken.isNotEmpty) {
+        request.headers.set('X-Jerry-Pair', pairToken);
+      }
       request.add(utf8.encode(jsonEncode(json)));
       final response = await request.close().timeout(const Duration(seconds: 20));
       final text = await response.transform(utf8.decoder).join();

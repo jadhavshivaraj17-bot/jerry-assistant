@@ -224,8 +224,8 @@ def save_notes(body: NotesSave) -> dict:
 
     if financial_refusal(summary) or secret_kind(summary):
         return {"ok": False, "saved": False, "reason": "financial"}
-    store().remember(f"{project}: {summary}", "project")
-    return {"ok": True, "saved": True, "project": project}
+    saved = store().remember(f"{project}: {summary}", "project", force=True)
+    return {"ok": bool(saved.get("ok")), "saved": bool(saved.get("saved")), "project": project, "id": saved.get("id")}
 
 
 @router.post("/keys")
@@ -246,6 +246,12 @@ def set_keys(body: KeysIn) -> dict:
 
 @router.websocket("/voice/live")
 async def voice_live(socket: WebSocket) -> None:
+    from app.services.pair_guard import pair_matches
+
+    presented = socket.headers.get("x-jerry-pair") or socket.query_params.get("pair")
+    if not pair_matches(presented):
+        await socket.close(code=1008)
+        return
     await socket.accept()
     from app.services import speech_runtime as speech
 

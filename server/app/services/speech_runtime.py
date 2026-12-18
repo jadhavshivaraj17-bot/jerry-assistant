@@ -9,6 +9,7 @@ import base64
 import io
 import json
 import os
+import re
 import urllib.request
 import wave
 from pathlib import Path
@@ -213,6 +214,7 @@ class GeminiLiveSession:
             "setup": {
                 "model": self.model,
                 "generationConfig": {"responseModalities": ["AUDIO"]},
+                "outputAudioTranscription": {},
                 "realtimeInputConfig": {"automaticActivityDetection": {}},
             }
         }
@@ -385,7 +387,7 @@ def live_reply(message: dict, *, session: GeminiLiveSession | None = None) -> di
         session.end_turn()
     elif pcm:
         session.send_pcm(pcm)
-    wait = 2.0 if message.get("end") or message.get("silence") else 0.0
+    wait = 0.8 if message.get("end") or message.get("silence") else 0.0
     return session.take(wait)
 
 
@@ -510,14 +512,38 @@ def active_notes() -> NotesRecorder:
     return notes_recorder
 
 
+_VOICE_LIMIT = 280
+
+
+def spoken_reply(text: str, *, detail: bool = False) -> str:
+    """One or two spoken sentences. Markdown is not read aloud."""
+
+    cleaned = re.sub(r"```.*?```", " ", text or "", flags=re.S)
+    cleaned = re.sub(r"[#*_`>\[\]]", " ", cleaned)
+    cleaned = re.sub(r"\s+([.!?])", r"\1", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned:
+        return ""
+    if not detail:
+        parts = re.split(r"(?<=[.!?])\s+", cleaned)
+        cleaned = " ".join(parts[:2]).strip()
+    return cleaned[:_VOICE_LIMIT]
+
+
 def answer_with_free_models(prompt: str, *, private: bool = True, poster=None) -> str:
-    """Gemini, then an OpenRouter free model, then Groq. No paid voice and no key in the result."""
+    """Gemini, then an OpenRouter free model, then Groq. Private mode stays on this machine."""
 
     from app.services.fraud import FINANCIAL_REFUSAL, financial_refusal, secret_kind
 
     if financial_refusal(prompt) or secret_kind(prompt):
         return FINANCIAL_REFUSAL
+    if private:
+        return spoken_reply(f"I heard you. {prompt.strip()[:160]}")
     send = poster or _post_json
+    prompt = (
+        "Reply in one or two short spoken sentences. No markdown and no lists, unless the person asked for detail.\n"
+        + prompt
+    )
     gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     if gemini_key and not private:
         for model in ("gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash"):
@@ -598,7 +624,9 @@ def run_voice_turn(wav: bytes, *, private: bool = True, transcribe=None, reply_f
             reason = exc.__class__.__name__
     reply = ""
     if text:
-        reply = str((reply_fn or answer_with_free_models)(text, private=private) or "").strip()
+        raw_reply = str((reply_fn or answer_with_free_models)(text, private=private) or "")
+        detail = "detail" in text.lower() or "explain" in text.lower()
+        reply = spoken_reply(raw_reply, detail=detail)
     audio = None
     if reply:
         try:

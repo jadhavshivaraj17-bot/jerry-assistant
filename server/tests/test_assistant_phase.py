@@ -391,3 +391,73 @@ def test_a_real_wav_is_float32_before_whisper():
     assert turned["reply"] == "I heard hello there"
     assert turned["audio"]
     assert turned["tts"] == "kokoro"
+
+
+def test_openrouter_discovery_reads_a_mocked_catalog(monkeypatch):
+    from app.services.studio import refresh_openrouter_models, remember_free_models
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    remember_free_models([])
+
+    class _Body:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            import json
+
+            return json.dumps(
+                {
+                    "data": [
+                        {"id": "acme/chat:free", "architecture": {"modality": "text->text"}, "pricing": {"prompt": "0", "completion": "0"}},
+                        {"id": "google/lyria-3-pro", "architecture": {"modality": "text->audio"}, "pricing": {"prompt": "0", "completion": "0"}},
+                    ]
+                }
+            ).encode()
+
+    names = refresh_openrouter_models(lambda request, timeout=8: _Body())
+    assert names == ["acme/chat:free"]
+    remember_free_models([])
+
+
+def test_pairing_token_blocks_keys_until_it_matches(tmp_path, monkeypatch):
+    monkeypatch.setenv("JERRY_PAIR_TOKEN", "pair-secret")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'jerry.db'}"))
+    with TestClient(app) as client:
+        denied = client.post("/api/assistant/keys", json={"gemini": "secret-value"})
+        assert denied.status_code == 401
+        assert "secret-value" not in denied.text
+        allowed = client.post(
+            "/api/assistant/keys",
+            json={"gemini": "secret-value"},
+            headers={"X-Jerry-Pair": "pair-secret"},
+        )
+        assert allowed.status_code == 200
+        assert allowed.json()["gemini"] is True
+        assert "secret-value" not in allowed.text
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+
+def test_notes_save_even_when_learning_is_off():
+    book = RecallStore(":memory:")
+    book.learning = False
+    saved = book.remember("site visit: slab done", "project", force=True)
+    assert saved["saved"] is True
+    assert book.rows()[0]["text"] == "site visit: slab done"
+
+
+def test_spoken_replies_are_short_and_private_mode_stays_local():
+    from app.services.speech_runtime import GeminiLiveSession, answer_with_free_models, spoken_reply
+
+    assert GeminiLiveSession(api_key="k").setup_message()["setup"]["outputAudioTranscription"] == {}
+    spoken = spoken_reply("## Hello\n\nThis is **one**. This is two. This is three.")
+    assert spoken == "Hello This is one. This is two."
+    calls = []
+    text = answer_with_free_models("what is the weather", private=True, poster=lambda *args: calls.append(args) or "long")
+    assert calls == []
+    assert text.startswith("I heard you")
+    assert len(text) < 280

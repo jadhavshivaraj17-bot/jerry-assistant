@@ -49,6 +49,15 @@ const _weekdays = {
   'sunday': DateTime.sunday,
 };
 
+String notesProject(String text) {
+  final match = RegExp(r'\bfor\s+([a-z0-9][a-z0-9 \-]{1,40})', caseSensitive: false).firstMatch(text);
+  final name = match?.group(1)?.trim();
+  if (name == null || name.isEmpty) {
+    return 'meeting';
+  }
+  return name;
+}
+
 NotesRequest? parseNotesRequest(String text, {DateTime? now}) {
   final lower = text.toLowerCase();
   final aboutNotes = lower.contains('note') || lower.contains('attend') || lower.contains('presentation');

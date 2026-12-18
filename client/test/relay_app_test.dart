@@ -175,6 +175,7 @@ void main() {
     expect(hits, contains('/api/assistant/notes/start'));
     expect(hits, contains('/api/assistant/notes/stop'));
     expect(planAgent('attend the presentation').pending.single.tool, 'notes');
+    expect(planAgent('take notes for the site visit').steps.single.args['project'], 'the site visit');
   });
 
   testWidgets('the home screen streams the mic and plays the relay audio', (tester) async {

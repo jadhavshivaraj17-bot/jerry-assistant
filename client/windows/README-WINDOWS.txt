@@ -1,6 +1,6 @@
 JERRY for Windows
 
-Unzip this folder and run jerry.exe. It starts the relay on http://127.0.0.1:8787 and stops that process when you quit Jerry.
+Unzip this folder and run jerry.exe. It starts the relay on 0.0.0.0:8787 when pair.token exists, and stops that process when you quit Jerry. Copy pair.token into the phone's Pairing token field. Run allow-lan.ps1 and answer yes to open port 8787 on the private firewall profile only.
 
 The folder contains an embedded Python (python\python.exe) and the relay source (server\). jerry.exe runs start-relay.ps1, which uses relay.exe when that file is present, then the embedded Python, then python on PATH. Kokoro downloads its voice model into your user cache the first time a preview plays. Without the relay, Jerry uses the Windows system voice.
 

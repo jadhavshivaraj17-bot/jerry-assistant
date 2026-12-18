@@ -130,7 +130,7 @@ AgentStep? _one(String text, {DateTime? now, List<String> files = const []}) {
           ? '$notesConsentLine I will join in listen mode or capture audio only after you agree.'
           : '$notesConsentLine I saved the reminder.',
       needsConfirmation: notes.attend,
-      args: {'when': notes.when?.toIso8601String() ?? ''},
+      args: {'when': notes.when?.toIso8601String() ?? '', 'project': notesProject(text)},
     );
   }
   if (text.toLowerCase().contains('youtube')) {

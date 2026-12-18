@@ -43,7 +43,7 @@ Future<void> main() async {
   await desktop.prepare();
   final relayHost = RelayHost();
   await relayHost.start();
-  final relay = RelayVoice(sink: AudioPlayersSink());
+  final relay = RelayVoice(sink: AudioPlayersSink(), pairToken: bundledPairToken());
   runApp(
     JerryApp(
       relay: relay,

@@ -121,21 +121,21 @@ class RecallStore:
         )
         self._db.commit()
 
-    def remember(self, text: str, kind: str = "fact") -> dict:
+    def remember(self, text: str, kind: str = "fact", *, force: bool = False) -> dict:
         clean = (text or "").strip()
         if not clean:
-            return {"ok": False, "reason": "empty"}
+            return {"ok": False, "saved": False, "reason": "empty"}
         if financial_refusal(clean) or secret_kind(clean):
-            return {"ok": False, "reason": "financial", "speech": FINANCIAL_REFUSAL}
-        if not self.learning or self.paused:
-            return {"ok": False, "reason": "off"}
+            return {"ok": False, "saved": False, "reason": "financial", "speech": FINANCIAL_REFUSAL}
+        if not force and (not self.learning or self.paused):
+            return {"ok": False, "saved": False, "reason": "off"}
         row_id = uuid.uuid4().hex[:12]
         self._db.execute(
             "insert into memories (id, kind, text, created) values (?, ?, ?, ?)",
             (row_id, kind, clean, datetime.now().isoformat(timespec="seconds")),
         )
         self._db.commit()
-        return {"ok": True, "id": row_id}
+        return {"ok": True, "saved": True, "id": row_id}
 
     def rows(self) -> list[dict]:
         found = self._db.execute("select id, kind, text from memories order by created").fetchall()

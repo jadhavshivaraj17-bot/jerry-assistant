@@ -3,9 +3,11 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+
+from app.services.pair_guard import pair_matches
 
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
@@ -81,7 +83,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
             refresh_openrouter_models()
         except Exception:
-            pass
+            import logging
+
+            logging.getLogger("jerry.studio").exception("OpenRouter model discovery failed at startup")
         yield
         engine.dispose()
 
@@ -100,6 +104,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             {"error": exc.code, "message": str(exc)},
             status_code=_ERROR_STATUS.get(exc.code, 400),
         )
+
+    @app.middleware("http")
+    async def require_pair_token(request: Request, call_next):
+        if request.url.path.startswith("/api/assistant") and not pair_matches(request.headers.get("x-jerry-pair")):
+            return JSONResponse({"error": "pairing_required"}, status_code=401)
+        return await call_next(request)
 
     @app.get("/health")
     def health() -> dict:
