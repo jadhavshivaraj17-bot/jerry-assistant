@@ -31,7 +31,26 @@ void main() {
     expect(planOpen(deck.path).command, contains('powerpnt.exe /s'));
     expect(planOpen(sheet.path).keys, 'ctrl+shift+f1');
     expect(planOpen(brief.path).command, contains('/MAX'));
-    final echoed = await Process.run('cmd', ['/c', 'echo', planOpen(sheet.path).command]);
+    final sheetPlan = planOpen(sheet.path);
+    final deckPlan = planOpen(deck.path);
+    final pdfPlan = planOpen(brief.path);
+    expect(sheetPlan.keys, 'ctrl+shift+f1');
+    expect(deckPlan.command, contains('powerpnt.exe /s'));
+    expect(pdfPlan.keys, 'f11');
+    final launched = <String>[];
+    final opened = await dispatchConfirmed(
+      sheetPlan,
+      confirmed: true,
+      launch: (command) async {
+        launched.add(command);
+        final echo = await Process.run('cmd', ['/c', 'echo', command]);
+        return echo.exitCode;
+      },
+    );
+    expect(opened, isTrue);
+    expect(launched.single, contains('excel'));
+    expect(await dispatchConfirmed(sheetPlan, confirmed: false), isFalse);
+    final echoed = await Process.run('cmd', ['/c', 'echo', sheetPlan.command]);
     expect(echoed.exitCode, 0);
 
     final notepad = await LiveScreenLoop().run(

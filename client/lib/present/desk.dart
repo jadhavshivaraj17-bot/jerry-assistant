@@ -147,6 +147,25 @@ class IndexQuery {
   final String everything;
 }
 
+typedef DeskLaunch = Future<int> Function(String command);
+
+Future<int> runDeskCommand(String command) async {
+  if (!Platform.isWindows || command.trim().isEmpty) {
+    return 1;
+  }
+  final result = await Process.run('cmd', ['/c', command]);
+  return result.exitCode;
+}
+
+/// Runs the planned command only after the owner confirms.
+Future<bool> dispatchConfirmed(OpenPlan plan, {required bool confirmed, DeskLaunch? launch}) async {
+  if (!confirmed || plan.refused || plan.command.isEmpty) {
+    return false;
+  }
+  final code = await (launch ?? runDeskCommand)(plan.command);
+  return code == 0;
+}
+
 IndexQuery windowsIndexQuery(String query, String drive) {
   final safe = query.replaceAll("'", '');
   final root = drive.endsWith(':') ? drive : drive;
@@ -227,16 +246,18 @@ class PageCue {
   final String key;
 }
 
+const _financialParts = {'payroll', 'payslip', 'payslips', 'salary', 'wages', 'banking', 'bank', 'statement', 'statements'};
+
 bool _blockedPath(String path, List<String> excluded) {
   if (financialRefusal(path) != null) {
     return true;
   }
+  final names = {..._financialParts, ...excluded.map((name) => name.toLowerCase())};
   final parts = path.split(RegExp(r'[\\/]')).map((part) => part.toLowerCase());
   for (final part in parts) {
-    for (final name in excluded) {
-      if (part == name.toLowerCase()) {
-        return true;
-      }
+    final stem = part.replaceAll(RegExp(r'\.[a-z0-9]+$'), '');
+    if (names.contains(part) || names.contains(stem)) {
+      return true;
     }
   }
   return false;

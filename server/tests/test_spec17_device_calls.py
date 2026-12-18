@@ -16,6 +16,7 @@ from app.services.studio import (
     gemini_should_retry,
     image_request,
     model_default,
+    remember_free_models,
     openrouter_attempt_order,
     openrouter_should_retry,
     parse_gemini_model_list,
@@ -164,8 +165,10 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
         }
     )
     assert listed == ["gemini-3.8-flash"]
-    assert model_default("openrouter") == "nvidia/nemotron-3-super-120b-a12b:free"
-    assert openrouter_attempt_order("google/gemma-4-31b-it:free")[1] == "nvidia/nemotron-3-super-120b-a12b:free"
+    remember_free_models(["alpha/one:free", "beta/two:free"])
+    assert model_default("openrouter") == "alpha/one:free"
+    assert openrouter_attempt_order("google/gemma-4-31b-it:free")[1] == "alpha/one:free"
+    assert openrouter_should_retry(404, "no such model")
     assert openrouter_should_retry(429, "upstream rate limit")
     assert openrouter_should_retry(403, "agentic harness only")
     assert openrouter_should_retry(200, '{"choices":[{"message":{"content":""}}]}')
@@ -194,5 +197,6 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
         failed={"gemini"},
     )
     assert nxt["id"] == "openrouter"
-    assert nxt["model"] == "nvidia/nemotron-3-super-120b-a12b:free"
+    assert nxt["model"] == "alpha/one:free"
     assert nxt["base_url"] == "https://openrouter.ai/api/v1"
+    remember_free_models([])

@@ -23,6 +23,21 @@ class TripPlan {
   final bool refused;
 }
 
+String tripPlace(String text) {
+  final found = RegExp(r"\bto\s+([A-Za-z][A-Za-z .'-]{0,48})", caseSensitive: false).firstMatch(text);
+  if (found == null) {
+    return 'the destination';
+  }
+  final cut = found.group(1)!.split(
+    RegExp(
+      r'\b(?:and|book|books|flight|flights|hotel|hotels|on|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b',
+      caseSensitive: false,
+    ),
+  ).first;
+  final place = cut.trim().replaceAll(RegExp(r'[.\s]+$'), '');
+  return place.isEmpty ? 'the destination' : place;
+}
+
 TripPlan planTrip(String text, {DateTime? now}) {
   final refused = financialRefusal(text) ?? (secretKind(text) == null ? null : financialRefusalSpeech);
   if (refused != null) {
@@ -37,8 +52,7 @@ TripPlan planTrip(String text, {DateTime? now}) {
       refused: true,
     );
   }
-  final found = RegExp(r'\bto ([a-z][a-z .]{1,40})', caseSensitive: false).firstMatch(text);
-  final place = (found?.group(1) ?? 'the destination').trim();
+  final place = tripPlace(text);
   final booking = text.toLowerCase().contains('book');
   return TripPlan(
     speech: booking

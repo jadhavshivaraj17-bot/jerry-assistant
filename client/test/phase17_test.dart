@@ -235,7 +235,8 @@ void main() {
     expect(chooseProvider('chat', const [openai, openrouter, gemini])?.id, 'gemini');
     expect(chooseProvider('chat', const [openai, openrouter, gemini], failed: {'gemini'})?.id, 'openrouter');
     expect(openrouter.public['base_url'], 'https://openrouter.ai/api/v1');
-    expect(openrouter.public['model'], 'nvidia/nemotron-3-super-120b-a12b:free');
+    expect(openrouter.public['model'], isEmpty);
+    rememberOpenRouterModels(const ['google/gemma-4-31b-it:free', 'alpha/one:free', 'beta/two:free', 'gamma/three:free']);
     expect(openrouter.public.containsKey('api_key'), isFalse);
 
     final transport = ScriptedTransport([
@@ -264,9 +265,9 @@ void main() {
     expect(answer.text, 'pong');
     expect(transport.calls.length, 4);
     expect(jsonDecode(transport.calls[0].body!)['model'], 'google/gemma-4-31b-it:free');
-    expect(jsonDecode(transport.calls[1].body!)['model'], 'nvidia/nemotron-3-super-120b-a12b:free');
-    expect(jsonDecode(transport.calls[2].body!)['model'], 'thinkingmachines/inkling:free');
-    expect(jsonDecode(transport.calls[3].body!)['model'], 'apodex/apodex-1.1-mini:free');
+    expect(jsonDecode(transport.calls[1].body!)['model'], 'alpha/one:free');
+    expect(jsonDecode(transport.calls[2].body!)['model'], 'beta/two:free');
+    expect(jsonDecode(transport.calls[3].body!)['model'], 'gamma/three:free');
     expect(jsonDecode(transport.calls.last.body!)['max_tokens'], 1024);
     expect(transport.calls.first.headers['Authorization'], 'Bearer or-key');
     expect(transport.calls.first.headers['HTTP-Referer'], 'JERRY');

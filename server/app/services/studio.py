@@ -137,12 +137,41 @@ def choose_video_plugin(configured: list[dict], failed: set[str] | None = None, 
 
 
 def model_default(provider_id: str) -> str:
+    if provider_id == "openrouter":
+        live = openrouter_models()
+        if live:
+            return live[0]
     defaults = load_json("config/providers.json").get("model_defaults") or {}
     return str(defaults.get(provider_id) or "")
 
 
+_free_cache: dict = {"models": []}
+
+
+def remember_free_models(names: list[str]) -> list[str]:
+    cleaned = []
+    for name in names:
+        text = str(name or "").strip()
+        if text and text not in cleaned:
+            cleaned.append(text)
+    _free_cache["models"] = cleaned
+    return cleaned
+
+
+def fetch_free_models(payload: dict) -> list[str]:
+    return remember_free_models(parse_openrouter_model_list(payload))
+
+
 def openrouter_models() -> list[str]:
-    return [str(name) for name in load_json("config/providers.json").get("openrouter_models") or []]
+    cached = list(_free_cache.get("models") or [])
+    if cached:
+        return cached
+    found = []
+    for name in load_json("config/providers.json").get("openrouter_models") or []:
+        text = str(name).strip()
+        if text:
+            found.append(text)
+    return found
 
 
 def openrouter_content_empty(body: str) -> bool:
@@ -171,7 +200,7 @@ def openrouter_content_empty(body: str) -> bool:
 
 
 def openrouter_should_retry(status: int, body: str) -> bool:
-    if status in {429, 403}:
+    if status in {404, 429, 403}:
         return True
     if 200 <= status < 300 and openrouter_content_empty(body):
         return True
@@ -197,10 +226,23 @@ def parse_openrouter_model_list(payload: dict, *, free_only: bool = True) -> lis
         name = str(row.get("id") or "")
         if not name:
             continue
-        if free_only and not name.endswith(":free"):
+        pricing = row.get("pricing") or {}
+        prompt = _price(pricing.get("prompt"))
+        completion = _price(pricing.get("completion"))
+        priced_free = pricing != {} and prompt == 0 and completion == 0
+        if free_only and not (name.endswith(":free") or priced_free):
+            continue
+        if free_only and pricing != {} and (prompt != 0 or completion != 0):
             continue
         found.append(name)
     return found
+
+
+def _price(value) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return -1.0
 
 
 def gemini_models() -> list[str]:

@@ -167,7 +167,7 @@ A habit can be offered, for example opening an app around the time you usually d
 
 On the signed-in account screen, tap **Studio**.
 
-OpenAI, Google Gemini, OpenRouter, Anthropic Claude, Moonshot Kimi, an OpenAI-compatible endpoint, Runway, Google Veo, and OpenAI Sora are listed. Every switch starts off. The base URL, model, and API key start empty. A suggested order, once you turn providers on, is Gemini, then OpenRouter, then a paid provider. An empty model uses `gemini-3.8-flash`, `nvidia/nemotron-3-super-120b-a12b:free`, `gpt-4o-mini`, `claude-haiku-4-5`, or `kimi-k3`. On Gemini, **Load models** lists the models that key can call with `generateContent`. On OpenRouter, **Free models only** loads `GET /api/v1/models` and lists ids ending in `:free`. The call uses a Bearer key and sends `HTTP-Referer` and `X-Title` as `JERRY`. A Gemini model that is gone or at high demand, and an OpenRouter model that returns 429, 403, or an empty reply, tries the next name in `config/providers.json` before the next provider. Turn one on only after you type your own key. The key stays on the device. The relay does not store it.
+OpenAI, Google Gemini, OpenRouter, Anthropic Claude, Moonshot Kimi, an OpenAI-compatible endpoint, Runway, Google Veo, and OpenAI Sora are listed. Every switch starts off. The base URL, model, and API key start empty. A suggested order, once you turn providers on, is Gemini, then OpenRouter, then a paid provider. An empty model uses `gemini-3.8-flash`, the first zero-price OpenRouter model, `gpt-4o-mini`, `claude-haiku-4-5`, or `kimi-k3`. On Gemini, **Load models** lists the models that key can call with `generateContent`. On OpenRouter, **Free models only** loads `GET /api/v1/models` and keeps ids with a zero price. The call uses a Bearer key and sends `HTTP-Referer` and `X-Title` as `JERRY`. A Gemini model that is gone or at high demand, and an OpenRouter model that returns 404, 429, 403, or an empty reply, tries the next free model. Turn one on only after you type your own key. The key stays on the device. The relay does not store it.
 
 **Search** looks up a public page and cites it. **Deep research** and **Video** show a cost first. Nothing runs until you confirm. **Draft a letter** uses your voice profile and can be exported as DOCX or PDF. A document or photo edit is saved as a new copy.
 
@@ -210,7 +210,7 @@ On each laptop, open **Files**. Type a folder name and, if you want JERRY to ind
 
 From the phone you can ask the chosen laptop to search those folders, open a file, reveal it, send it (up to 50 MB), copy it to the other laptop, create a folder, move or rename a file, list what is running, report the battery, or return a screenshot. Sending, copying, creating a folder, and moving or renaming wait for confirmation on the laptop.
 
-Gmail and Outlook: in Messages, enter the public client id (the field starts empty) and sign in on the device. After you confirm the exact recipient and text, that device sends through the Gmail API or Microsoft Graph. The token stays in the keystore. If no account is connected, the mail app opens instead. IMAP marked connected on the relay is unchanged and does not call Gmail or Graph.
+Gmail and Outlook: in Messages, enter the public client id (the field starts empty) and sign in on the device. Jerry requests only gmail.readonly and Mail.Read. It never sends email. The token stays in the keystore. IMAP marked connected on the relay is unchanged and does not call Gmail or Graph.
 
 ## 12. Pilot
 

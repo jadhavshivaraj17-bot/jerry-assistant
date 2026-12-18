@@ -73,6 +73,11 @@ def main() -> int:
     pdf = plan_open(r"D:\work\brief.pdf")
     check("pdf full screen key", pdf["keys"] == "f11", pdf["keys"], rows)
     check("payroll refused", plan_open(r"D:\payroll\wages.xlsx", ["payroll"])["refused"] is True, "refused", rows)
+    from app.services.assistant_local import trip_place
+
+    check("trip place stops at the city", trip_place("plan a trip to Muscat next Friday and book flights") == "Muscat", trip_place("plan a trip to Muscat next Friday and book flights"), rows)
+    hidden = search_files("wages", [r"D:\work\wages.xlsx", r"D:\work\notes.txt"])
+    check("search hides payroll files", all("wages" not in hit["name"].lower() for hit in hidden), str(hidden), rows)
 
     mail = suggest_inbox([{"subject": "Deck review?", "body": "Can you reply?"}])
     check("mail never sends", mail["sends"] is False and "Mail.Send" not in str(mail), "draft only", rows)

@@ -168,6 +168,8 @@ void main() {
     expect(booking.needsConfirmation, isTrue);
     expect(booking.speech, contains('stop at payment'));
     expect(planTrip('book a flight with my credit card').refused, isTrue);
+    expect(tripPlace('plan a trip to Muscat next Friday and book flights'), 'Muscat');
+    expect(searchFiles('wages', [r'D:\work\wages.xlsx', r'D:\work\notes.txt']), isEmpty);
   });
 
   test('the agent chains tools and holds the confirm gate', () {

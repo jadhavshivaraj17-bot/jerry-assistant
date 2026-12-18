@@ -131,9 +131,12 @@ def test_voice_picker_preview_fallback_and_saved_choice(tmp_path):
         ids = [row["id"] for row in catalog.json()["voices"]]
         assert ids[:4] == ["am_michael", "am_adam", "bm_george", "bm_lewis"]
         assert "en-US-AndrewNeural" in ids
+        import app.services.speech_runtime as speech
+
+        speech.synthesize_kokoro = lambda text, voice="am_michael", **_kwargs: b"RIFF" + b"\x00" * 40
         heard = client.post("/api/assistant/voice/preview", json={"engine": "kokoro", "voice": "bm_george", "text": "Good evening."})
         assert heard.json()["voice"] == "bm_george"
-        assert heard.json()["audio"] is None
+        assert heard.json()["audio"].startswith("UklG")
         saved = client.post("/api/assistant/voice/choice", json={"engine": "kokoro", "voice": "bm_george"})
         assert saved.json()["engine"] == "kokoro"
         assert saved.json()["voice"] == "bm_george"
@@ -143,6 +146,90 @@ def test_voice_picker_preview_fallback_and_saved_choice(tmp_path):
         assert again.json()["choice"]["voice"] == "am_michael"
         assert "elevenlabs" not in again.text.lower()
     VoicePrefs.shared = None
+
+
+def test_speech_runtime_speaks_listens_and_chunks_on_frames(tmp_path):
+    import io
+    import wave
+
+    from app.services.speech_runtime import GeminiLiveSession, pcm_to_wav, transcribe_faster_whisper, transcribe_groq
+
+    wav = pcm_to_wav([0.0, 0.2, -0.2, 0.0], 16000)
+    assert wav[:4] == b"RIFF"
+    with wave.open(io.BytesIO(wav), "rb") as handle:
+        assert handle.getnframes() == 4
+    chunks = __import__("app.services.assistant_local", fromlist=["chunk_wav"]).chunk_wav(wav, 2)
+    assert len(chunks) == 2
+    with wave.open(io.BytesIO(chunks[0]), "rb") as handle:
+        assert handle.getnframes() >= 1
+
+    class _Segment:
+        def __init__(self, text):
+            self.text = text
+
+    class _Model:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def transcribe(self, pcm, language="en"):
+            assert language == "en"
+            return [_Segment("hello jerry")], None
+
+    assert transcribe_faster_whisper([0.0, 0.1], model_cls=_Model) == "hello jerry"
+    captured = {}
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"text":"hello from groq"}'
+
+    def poster(request):
+        captured["url"] = request.full_url
+        captured["auth"] = request.headers["Authorization"]
+        captured["body"] = request.data
+        return _Response()
+
+    assert transcribe_groq(wav, api_key="groq-test", poster=poster) == "hello from groq"
+    assert b"whisper-large-v3-turbo" in captured["body"]
+    assert captured["auth"] == "Bearer groq-test"
+    assert "groq-test" not in captured["url"]
+
+    live = GeminiLiveSession(api_key="gem-test")
+
+    class _Socket:
+        def __init__(self):
+            self.messages = []
+
+        def send(self, raw):
+            self.messages.append(raw)
+
+    socket = _Socket()
+    live.connect(socket)
+    live.mark_playing()
+    live.send_pcm(b"\x00\x00")
+    assert any("activityStart" in message for message in socket.messages)
+    assert "gem-test" not in str(live.sent)
+
+    class _Engine:
+        def __init__(self, model, voices):
+            self.model = model
+
+        def create(self, text, voice="am_michael", speed=1.0, lang="en-us"):
+            return [0.0, 0.5], 24000
+
+    model = tmp_path / "kokoro-v1.0.onnx"
+    voices = tmp_path / "voices-v1.0.bin"
+    model.write_bytes(b"onnx")
+    voices.write_bytes(b"voices")
+    from app.services.speech_runtime import synthesize_kokoro
+
+    spoken = synthesize_kokoro("Hello", folder=tmp_path, engine_cls=_Engine)
+    assert spoken[:4] == b"RIFF"
 
 
 def test_agent_holds_the_gate_and_the_api_hides_keys(tmp_path):

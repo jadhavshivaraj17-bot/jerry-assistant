@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import math
 import os
 import re
 import sqlite3
 import uuid
+import wave
 from datetime import datetime, timedelta
 
 from app.services.fraud import FINANCIAL_REFUSAL, financial_refusal, secret_kind
@@ -217,12 +219,19 @@ def plan_display(text: str) -> dict | None:
     }
 
 
+_FINANCIAL_PARTS = {"payroll", "payslip", "payslips", "salary", "wages", "banking", "bank", "statement", "statements"}
+
+
 def _blocked(path: str, excluded: list[str]) -> bool:
     if financial_refusal(path):
         return True
     parts = re.split(r"[\\/]", path.lower())
-    names = {name.lower() for name in excluded}
-    return any(part in names for part in parts)
+    names = {name.lower() for name in excluded} | _FINANCIAL_PARTS
+    for part in parts:
+        stem = re.sub(r"\.[a-z0-9]+$", "", part)
+        if part in names or stem in names:
+            return True
+    return False
 
 
 def _edit(left: str, right: str) -> int:
@@ -336,12 +345,29 @@ def compile_notes(lines: list[str], *, consent: bool, project: str = "presentati
 
 
 def chunk_wav(data: bytes, pieces: int = 2) -> list[bytes]:
-    if len(data) < 48 or data[:4] != b"RIFF":
+    try:
+        with wave.open(io.BytesIO(data), "rb") as source:
+            params = source.getparams()
+            frames = source.readframes(source.getnframes())
+            count = source.getnframes()
+    except wave.Error:
         return [data]
-    header, payload = data[:44], data[44:]
-    count = max(1, pieces)
-    size = max(1, math.ceil(len(payload) / count))
-    return [header + payload[start : start + size] for start in range(0, len(payload), size)]
+    width = params.sampwidth * params.nchannels
+    parts = max(1, pieces)
+    if width <= 0 or count < 1:
+        return [data]
+    per = max(1, count // parts)
+    chunks = []
+    for start in range(0, count, per):
+        piece = frames[start * width : (start + per) * width]
+        if not piece:
+            continue
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as target:
+            target.setparams(params)
+            target.writeframes(piece)
+        chunks.append(buf.getvalue())
+    return chunks or [data]
 
 
 def notes_from_audio(data: bytes, transcribe, *, consent: bool, project: str = "presentation") -> dict | None:
@@ -373,11 +399,24 @@ def suggest_inbox(messages: list[dict], method: str = "graph") -> dict:
     }
 
 
+def trip_place(text: str) -> str:
+    found = re.search(r"\bto\s+([A-Za-z][A-Za-z .'-]{0,48})", text or "")
+    if not found:
+        return "the destination"
+    place = re.split(
+        r"\b(?:and|book|books|flight|flights|hotel|hotels|on|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+        found.group(1),
+        maxsplit=1,
+        flags=re.I,
+    )[0]
+    place = place.strip(" .")
+    return place or "the destination"
+
+
 def plan_trip(text: str, now: datetime | None = None) -> dict:
     if financial_refusal(text) or secret_kind(text):
         return {"refused": True, "speech": FINANCIAL_REFUSAL, "stops_at_payment": True, "enters_card": False, "reminders": []}
-    found = re.search(r"\bto ([a-z][a-z .]{1,40})", text, re.I)
-    place = found.group(1).strip() if found else "the destination"
+    place = trip_place(text)
     clock = now or datetime.now()
     reminders = []
     for day in range(7):
@@ -449,13 +488,26 @@ def split_sentences(text: str) -> list[str]:
     return parts or ["Hi sir, how are you? What can I do for you?"]
 
 
-def preview_voice(engine: str, voice: str, text: str, ready: set[str] | None = None) -> dict:
+def preview_voice(engine: str, voice: str, text: str, ready: set[str] | None = None, speaker=None) -> dict:
     saved = resolve_tts(engine, voice, ready)
     row = _known(saved["engine"], saved["voice"])
     note = "Unofficial online voice." if row and row["online"] else "On-device voice."
     if saved["engine"] == "piper":
-        note = "Piper is offline. Its code is MIT. The Ryan voice card names CC BY-NC-SA 4.0."
-    return {**saved, "sentences": split_sentences(text), "note": note, "audio": None}
+        note = "Piper is GPL-3.0 and is not linked. It runs only as a separate program."
+    spoken = text.strip() or "Hi sir, how are you? What can I do for you?"
+    audio = None
+    if saved["engine"] == "kokoro":
+        try:
+            from app.services.speech_runtime import synthesize_kokoro
+
+            wav = (speaker or synthesize_kokoro)(spoken, voice=saved["voice"])
+            import base64
+
+            audio = base64.b64encode(wav).decode()
+            note = "Spoken with Kokoro."
+        except Exception as exc:
+            note = f"Kokoro did not speak yet: {exc.__class__.__name__}"
+    return {**saved, "sentences": split_sentences(spoken), "note": note, "audio": audio, "mime": "audio/wav"}
 
 
 def clone_voice(*, consent: bool, source: str) -> dict:

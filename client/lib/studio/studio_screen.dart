@@ -198,6 +198,7 @@ class _StudioScreenState extends State<StudioScreen> {
       setState(() {
         _openRouterFree = true;
         _openRouterModels = names;
+        rememberOpenRouterModels(names);
         _error = null;
         _status = names.isEmpty ? 'That key has no free models.' : 'Pick a free OpenRouter model.';
       });

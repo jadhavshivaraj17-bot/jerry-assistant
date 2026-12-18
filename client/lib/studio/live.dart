@@ -696,7 +696,15 @@ List<String> parseOpenRouterModels(String body, {bool freeOnly = true}) {
     if (id.isEmpty) {
       continue;
     }
-    if (freeOnly && !id.endsWith(':free')) {
+    final pricing = row['pricing'];
+    final prompt = pricing is Map ? num.tryParse('${pricing['prompt']}') : null;
+    final completion = pricing is Map ? num.tryParse('${pricing['completion']}') : null;
+    final pricedFree = prompt == 0 && completion == 0;
+    final pricedPaid = pricing is Map && (prompt != 0 || completion != 0);
+    if (freeOnly && pricedPaid) {
+      continue;
+    }
+    if (freeOnly && !id.endsWith(':free') && !pricedFree) {
       continue;
     }
     names.add(id);
