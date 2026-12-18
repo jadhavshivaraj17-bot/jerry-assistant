@@ -137,7 +137,11 @@ class LiveScreenLoop {
         );
       }
       for (final action in plan.steps) {
-        final ok = await driver.perform(action);
+        var ok = await driver.perform(action);
+        if (!ok && action.kind == 'type') {
+          await Future.delayed(const Duration(milliseconds: 500));
+          ok = await driver.perform(action);
+        }
         if (!ok && action.kind != 'highlight') {
           return ScreenLoopResult(
             status: 'blocked',
