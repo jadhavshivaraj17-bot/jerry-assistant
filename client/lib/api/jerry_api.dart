@@ -766,7 +766,7 @@ class HttpJerryApi implements JerryApi {
     required String recipient,
     required String body,
   }) {
-    return _json('POST', '/v1/messages/drafts/$id/send', token: session.token, body: {
+    return _json('POST', '/v1/messages/drafts/$id/mark-done', token: session.token, body: {
       'confirmed': confirmed,
       'recipient': recipient,
       'body': body,

@@ -40,6 +40,26 @@ def test_drafts_match_style_skip_financial_and_never_send(tmp_path):
     book.close()
 
 
+def test_provider_drafts_use_create_reply_and_never_send():
+    from app.services.reply_drafts import save_gmail_draft, save_outlook_draft
+
+    calls = []
+
+    def poster(method, url, body):
+        calls.append((method, url, body))
+        return {"id": "draft-1"}
+
+    outlook = save_outlook_draft("msg-1", "Hello,\n\nThanks.\n\nRegards,", poster=poster)
+    gmail = save_gmail_draft("thread-7", "Thanks.", subject="Re: Weekly", poster=poster)
+    assert outlook["sent"] is False and outlook["folder"] == "Drafts"
+    assert gmail["threadId"] == "thread-7" and gmail["sent"] is False
+    assert calls[0][0] == "POST" and calls[0][1].endswith("/messages/msg-1/createReply")
+    assert calls[1][0] == "PATCH" and calls[1][1].endswith("/messages/draft-1")
+    assert calls[2][0] == "POST" and calls[2][1].endswith("/drafts")
+    assert calls[2][2]["message"]["threadId"] == "thread-7"
+    assert all("/send" not in url.lower() for _, url, _ in calls)
+
+
 def test_mail_scopes_and_source_never_send():
     root = Path(__file__).resolve().parents[2]
     banned = []

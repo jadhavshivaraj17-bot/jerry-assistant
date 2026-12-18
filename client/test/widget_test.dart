@@ -26,6 +26,16 @@ Future<void> openAccountSettings(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+  final list = find.byKey(const Key('account-home-list'));
+  for (var step = 0; step < 24 && finder.evaluate().isEmpty; step++) {
+    await tester.drag(list, const Offset(0, -350));
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+}
+
 Future<void> chooseOwnMachine(WidgetTester tester) async {
   await openAdvanced(tester);
   await tester.ensureVisible(find.text('On my own machine'));
@@ -578,9 +588,8 @@ void main() {
     await tester.pumpAndSettle();
     await openAccountSettings(tester);
 
-    await tester.ensureVisible(find.text('Reset personality'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Reset personality'));
+    await scrollTo(tester, find.byKey(const Key('reset-personality')));
+    await tester.tap(find.byKey(const Key('reset-personality')));
     await tester.pumpAndSettle();
     expect(find.text('Type RESET to confirm.'), findsOneWidget);
 
@@ -588,8 +597,8 @@ void main() {
       find.byKey(const Key('privacy-confirmation')),
       'RESET',
     );
-    await tester.ensureVisible(find.text('Reset personality'));
-    await tester.tap(find.text('Reset personality'));
+    await scrollTo(tester, find.byKey(const Key('reset-personality')));
+    await tester.tap(find.byKey(const Key('reset-personality')));
     await tester.pumpAndSettle();
     expect(
       find.text('Personality reset. Memories are unchanged.'),
@@ -597,8 +606,8 @@ void main() {
     );
     expect(api.personalityReset, isTrue);
 
-    await tester.ensureVisible(find.text('Reset everything'));
-    await tester.tap(find.text('Reset everything'));
+    await scrollTo(tester, find.byKey(const Key('reset-everything')));
+    await tester.tap(find.byKey(const Key('reset-everything')));
     await tester.pumpAndSettle();
     expect(
       find.text('The assistant was reset. The assistant id is unchanged.'),
@@ -606,16 +615,16 @@ void main() {
     );
     expect(api.everythingReset, isTrue);
 
-    await tester.ensureVisible(find.byKey(const Key('parent-pin')));
+    await scrollTo(tester, find.byKey(const Key('parent-pin')));
     await tester.enterText(find.byKey(const Key('parent-pin')), '2468');
-    await tester.ensureVisible(find.text('Set parent PIN'));
+    await scrollTo(tester, find.text('Set parent PIN'));
     await tester.tap(find.text('Set parent PIN'));
     await tester.pumpAndSettle();
     expect(api.parentPin, '2468');
     expect(find.text('Parent PIN saved.'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Export'));
-    await tester.tap(find.text('Export'));
+    await scrollTo(tester, find.byKey(const Key('export-account')));
+    await tester.tap(find.byKey(const Key('export-account')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Keep the morning note'), findsNothing);
     expect(find.textContaining('Exported owner@example.com'), findsOneWidget);
@@ -624,8 +633,8 @@ void main() {
       find.byKey(const Key('privacy-confirmation')),
       'DELETE',
     );
-    await tester.ensureVisible(find.text('Delete account'));
-    await tester.tap(find.text('Delete account'));
+    await scrollTo(tester, find.byKey(const Key('delete-account')));
+    await tester.tap(find.byKey(const Key('delete-account')));
     await tester.pumpAndSettle();
     expect(api.erased, isTrue);
     expect(find.text('Sign in'), findsOneWidget);

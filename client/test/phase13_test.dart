@@ -124,6 +124,22 @@ void main() {
     expect(find.byKey(const Key('message-status')), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('message-status'))).data, contains('does not send email'));
   });
+
+  test('outlook and gmail drafts are created and never sent', () async {
+    final http = ScriptedMailHttp(routes: {
+      '/v1.0/me/messages/m1/createReply': '{"id":"draft-9"}',
+    });
+    await saveOutlookDraft(http, accessToken: 'token', messageId: 'm1', body: 'Hello');
+    expect(http.posts.single.uri.path, '/v1.0/me/messages/m1/createReply');
+    expect(http.patches.single.uri.path, '/v1.0/me/messages/draft-9');
+    expect(http.patches.single.body, contains('Hello'));
+    expect(http.posts.single.uri.toString(), isNot(contains('/send')));
+    await saveGmailDraft(http, accessToken: 'token', threadId: 'thread-1', subject: 'Re: Weekly', body: 'Thanks');
+    final gmail = http.posts.last;
+    expect(gmail.uri.path, '/gmail/v1/users/me/drafts');
+    expect(gmail.body, contains('thread-1'));
+    expect(gmail.uri.toString(), isNot(contains('/send')));
+  });
 }
 
 List<int> _storedZip(String name, List<int> payload) {

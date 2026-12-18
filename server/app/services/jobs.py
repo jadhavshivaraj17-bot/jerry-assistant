@@ -182,29 +182,118 @@ def read_sample(path: str) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def parse_tracker(path: str) -> list[dict]:
-    file = Path(path)
-    if file.suffix.lower() in {".xlsx", ".xlsm"}:
-        rows = _read_xlsx_rows(file.read_bytes())
-    else:
-        with file.open(newline="", encoding="utf-8") as handle:
-            rows = list(csv.DictReader(handle))
+_PROGRESS_FIELDS = {
+    "activity": ("activity", "description", "task name", "task", "item", "work"),
+    "planned": ("planned", "target", "plan"),
+    "actual": ("actual", "progress", "complete", "achieved"),
+    "floor": ("floor", "zone", "area", "level"),
+    "status": ("status",),
+    "start": ("start",),
+    "finish": ("finish", "end date", "end"),
+}
+
+
+def _comments_path(path: str) -> bool:
+    return "comment" in Path(path).name.lower()
+
+
+def _header_field(cell: str) -> str | None:
+    text = re.sub(r"[^a-z% ]+", " ", str(cell or "").lower())
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text or "comment" in text:
+        return None
+    for field, needles in _PROGRESS_FIELDS.items():
+        if any(needle in text for needle in needles):
+            return field
+    return None
+
+
+def _header_score(cells: list) -> int:
+    fields = {_header_field(cell) for cell in cells}
+    fields.discard(None)
+    score = 0
+    if "activity" in fields:
+        score += 2
+    if "planned" in fields or "actual" in fields:
+        score += 2
+    return score
+
+
+def _progress_from_dicts(rows: list[dict]) -> list[dict]:
     activities = []
     for row in rows:
-        lowered = {str(key).strip().lower(): value for key, value in row.items() if key}
-        name = str(lowered.get("activity") or lowered.get("task") or lowered.get("name") or "").strip()
-        if not name:
+        mapped: dict[str, object] = {}
+        for key, value in row.items():
+            field = _header_field(str(key))
+            if field and field not in mapped:
+                mapped[field] = value
+        name = str(mapped.get("activity") or "").strip()
+        if not name or name.lower() in {"activity", "description", "task"}:
             continue
         activities.append(
             {
                 "activity": name,
-                "planned": _num(lowered.get("planned") or lowered.get("planned_pct")),
-                "actual": _num(lowered.get("actual") or lowered.get("actual_pct") or lowered.get("percent")),
-                "start": str(lowered.get("start") or lowered.get("start_date") or ""),
-                "finish": str(lowered.get("finish") or lowered.get("finish_date") or ""),
+                "planned": _num(mapped.get("planned")),
+                "actual": _num(mapped.get("actual")),
+                "start": str(mapped.get("start") or ""),
+                "finish": str(mapped.get("finish") or ""),
+                "floor": str(mapped.get("floor") or ""),
+                "status": str(mapped.get("status") or ""),
             }
         )
     return activities
+
+
+def _dicts_from_matrix(matrix: list[tuple]) -> list[dict]:
+    header_at = None
+    best = 1
+    for index, row in enumerate(matrix[:25]):
+        score = _header_score(list(row))
+        if score > best:
+            header_at = index
+            best = score
+    if header_at is None:
+        return []
+    header = [str(cell or "").strip() for cell in matrix[header_at]]
+    found = []
+    for row in matrix[header_at + 1 :]:
+        item = {header[index]: row[index] if index < len(row) else "" for index in range(len(header)) if header[index]}
+        if any(str(value or "").strip() for value in item.values()):
+            found.append(item)
+    return found
+
+
+def _xlsx_matrix(data: bytes) -> list[tuple]:
+    try:
+        import openpyxl
+
+        book = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+        for sheet in book.worksheets:
+            if "comment" in sheet.title.lower():
+                continue
+            rows = [tuple(row) for row in sheet.iter_rows(values_only=True)]
+            if rows and any(_header_score(list(row)) > 1 for row in rows[:25]):
+                return rows
+        return []
+    except Exception:
+        return _inline_xlsx_rows(data)
+
+
+def parse_tracker(path: str) -> list[dict]:
+    """Read a progress sheet. The header row is detected, including a title row above it."""
+
+    if _comments_path(path):
+        return []
+    file = Path(path)
+    if file.suffix.lower() in {".xlsx", ".xlsm"}:
+        return _progress_from_dicts(_dicts_from_matrix(_xlsx_matrix(file.read_bytes())))
+    lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
+    matrix = [tuple(next(csv.reader([line]))) for line in lines if line.strip()]
+    dicts = _dicts_from_matrix(matrix)
+    if not dicts:
+        with file.open(newline="", encoding="utf-8") as handle:
+            dicts = list(csv.DictReader(handle))
+    return _progress_from_dicts(dicts)
 
 
 def _num(value) -> float:
@@ -305,7 +394,28 @@ def render_report(job: dict, diff: dict, *, version: int) -> dict:
     path = folder / f"{_slug(job['name'])}-v{version}.{ext}"
     if path.exists() and not job.get("confirmed"):
         return {"needs_confirmation": True, "path": str(path), "speech": f"{path.name} already exists. I will not overwrite it until you confirm.", "sent": False}
-    if ext == "pdf":
+    if ext == "pptx":
+        from app.services.decks import update_deck
+
+        outcome = update_deck(
+            job.get("previous_deck"),
+            path,
+            activities=diff["activities"],
+            previous=job.get("previous_rows") or [],
+            lookahead=", ".join(diff.get("lookahead") or []) or "none",
+            rules=list(job.get("corrections") or []) + list(job.get("review_rules") or []),
+            images=job.get("images") or [],
+            data_date=job.get("data_date"),
+        )
+        if outcome.get("violations"):
+            return {
+                "needs_confirmation": False,
+                "violations": outcome["violations"],
+                "speech": "I did not save the deck. " + "; ".join(outcome["violations"]),
+                "sent": False,
+                "summary": "",
+            }
+    elif ext == "pdf":
         path.write_bytes(_pdf(title, blocks))
     elif ext == "xlsx":
         _write_xlsx(path, diff["activities"])
@@ -442,8 +552,8 @@ def reminder(job: dict, now: datetime) -> str | None:
     return f"{job['name']} is due. Any updates?"
 
 
-_INPUTS = {"xlsx", "xer", "csv", "pdf", "docx", "image"}
-_FORMATS = {"docx", "xlsx", "pdf"}
+_INPUTS = {"xlsx", "xer", "csv", "pdf", "docx", "pptx", "image"}
+_FORMATS = {"docx", "xlsx", "pdf", "pptx"}
 _JOB_FIELDS = (
     "name",
     "instruction",
@@ -458,10 +568,80 @@ _JOB_FIELDS = (
 )
 
 
+def _as_text(value) -> str:
+    if isinstance(value, list):
+        parts = [_as_text(item) for item in value]
+        return "\n".join(part for part in parts if part.strip())
+    if isinstance(value, dict):
+        return str(value.get("text") or value.get("title") or value.get("name") or value.get("rule") or "").strip()
+    return str(value or "").strip()
+
+
+def _as_strings(value) -> list[str]:
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if not isinstance(value, list):
+        return []
+    found = []
+    for item in value:
+        text = _as_text(item)
+        if text:
+            found.append(text)
+    return found
+
+
+def _input_format(value) -> str:
+    if isinstance(value, dict):
+        value = value.get("format") or value.get("type") or value.get("name") or ""
+    text = str(value or "").strip().lower().lstrip(".")
+    aliases = {
+        "xls": "xlsx",
+        "xlsm": "xlsx",
+        "png": "image",
+        "jpg": "image",
+        "jpeg": "image",
+        "photo": "image",
+        "ppt": "pptx",
+        "powerpoint": "pptx",
+    }
+    return aliases.get(text, text)
+
+
+def normalize_job(job: dict) -> dict:
+    """Accept the object and list shapes real packs use."""
+
+    job["instruction"] = _as_text(job.get("instruction"))
+    job["update_procedure"] = _as_text(job.get("update_procedure"))
+    job["template_sections"] = _as_strings(job.get("template_sections"))
+    inputs = job.get("inputs")
+    if isinstance(inputs, list):
+        job["inputs"] = [_input_format(item) for item in inputs]
+    outputs = job.get("outputs") if isinstance(job.get("outputs"), dict) else {}
+    formats = outputs.get("format")
+    if isinstance(formats, list):
+        formats = next((item for item in formats if _input_format(item) in _FORMATS), formats[0] if formats else "")
+    naming = outputs.get("naming")
+    if isinstance(naming, list):
+        naming = next((item for item in naming if str(item).strip()), "")
+    outputs["format"] = _input_format(formats)
+    outputs["naming"] = str(naming or "").strip()
+    job["outputs"] = outputs
+    for field in ("corrections", "review_rules", "sample_files"):
+        job[field] = _as_strings(job.get(field))
+    return job
+
+
+def normalize_pack(payload: dict) -> dict:
+    if isinstance(payload, dict) and isinstance(payload.get("jobs"), list):
+        payload["jobs"] = [normalize_job(job) if isinstance(job, dict) else job for job in payload["jobs"]]
+    return payload
+
+
 def validate_pack(payload: dict) -> list[str]:
     errors = []
     if not isinstance(payload, dict):
         return ["pack must be an object"]
+    normalize_pack(payload)
     if payload.get("version") != 1:
         errors.append("version must be 1")
     jobs = payload.get("jobs")
@@ -533,6 +713,8 @@ def import_pack(store: JobStore, pack_path: str, *, data_dir: str) -> dict:
     for job in payload["jobs"]:
         sample_text = []
         for relative in job["sample_files"]:
+            if _comments_path(relative):
+                continue
             sample = (pack_file.parent / relative).resolve()
             if not str(sample).startswith(str(pack_file.parent.resolve())):
                 return {"ok": False, "errors": [f"{relative} escapes the pack"], "sent": False}
@@ -655,7 +837,8 @@ class JobStore:
         return {"ok": True, "id": row_id, "speech": speech, "sent": False}
 
     def list_jobs(self) -> list[dict]:
-        return [self._view(row) for row in self._db.execute("select * from jobs order by created")]
+        rows = list(self._db.execute("select * from jobs order by created"))
+        return [self._view(row) for row in rows]
 
     def find(self, name: str) -> dict | None:
         needle = (name or "").strip().lower()
@@ -699,17 +882,46 @@ class JobStore:
         if refused:
             return {"ok": False, "refused": True, "speech": refused, "sent": False}
         current: list[dict] = []
+        images = []
+        previous_deck = None
         for path in files:
             suffix = Path(path).suffix.lower()
+            if _comments_path(path):
+                continue
+            if suffix in {".png", ".jpg", ".jpeg"}:
+                images.append(path)
+                continue
+            if suffix == ".pptx":
+                previous_deck = path
+                continue
             if suffix == ".xer":
                 current.extend(parse_xer(path)["tasks"])
             else:
                 current.extend(parse_tracker(path))
         history = self.runs(job["id"])
         previous = history[-1]["snapshot"] if history else []
+        if previous_deck is None:
+            for run in reversed(history):
+                if str(run["output_path"]).lower().endswith(".pptx"):
+                    previous_deck = run["output_path"]
+                    break
         diff = diff_progress(previous, current, notes)
         version = len(history) + 1
-        written = render_report({**job, "confirmed": confirmed, "private": private, "narrator": narrator}, diff, version=version)
+        written = render_report(
+            {
+                **job,
+                "confirmed": confirmed,
+                "private": private,
+                "narrator": narrator,
+                "previous_deck": previous_deck,
+                "previous_rows": previous,
+                "images": images,
+            },
+            diff,
+            version=version,
+        )
+        if written.get("violations"):
+            return {"ok": False, "saved": False, "violations": written["violations"], "speech": written["speech"], "sent": False}
         if written.get("needs_confirmation"):
             return {"ok": True, "needs_confirmation": True, "speech": written["speech"], "path": written["path"], "sent": False}
         self._db.execute(
@@ -720,6 +932,7 @@ class JobStore:
         return {"ok": True, "needs_confirmation": False, "speech": written["speech"], "path": written["path"], "summary": written["summary"], "sent": False, "version": version}
 
     def _view(self, row: sqlite3.Row) -> dict:
+        runs = self.runs(row["id"])
         return {
             "id": row["id"],
             "name": row["name"],
@@ -735,4 +948,6 @@ class JobStore:
             "review_rules": json.loads(row["review_rules"] or "[]"),
             "naming": row["naming"] or "{name}-v{version}",
             "next_due": next_due({"schedule": row["schedule"]}, datetime.utcnow()).date().isoformat(),
+            "history": [item["output_path"] for item in runs],
+            "last_summary": runs[-1]["summary"] if runs else "",
         }

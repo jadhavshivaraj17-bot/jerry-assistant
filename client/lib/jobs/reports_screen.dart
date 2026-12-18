@@ -5,6 +5,34 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
+class ReportJobs {
+  const ReportJobs({
+    required this.list,
+    required this.importPack,
+    required this.build,
+    required this.open,
+    this.pickPack,
+    this.pickFiles,
+  });
+
+  final Future<List<ReportJob>> Function() list;
+  final Future<String> Function(String path) importPack;
+  final Future<String> Function(String name, List<String> files) build;
+  final Future<void> Function(String path) open;
+  final Future<String?> Function()? pickPack;
+  final Future<List<String>> Function()? pickFiles;
+}
+
+ReportJob reportJobFrom(Map<String, dynamic> json) {
+  final history = json['history'];
+  return ReportJob(
+    name: '${json['name'] ?? ''}',
+    nextDue: '${json['next_due'] ?? ''}',
+    lastSummary: '${json['last_summary'] ?? ''}',
+    history: history is List ? [for (final item in history) '$item'] : const [],
+  );
+}
+
 class ReportJob {
   const ReportJob({
     required this.name,
@@ -33,9 +61,9 @@ class WeeklyReportsScreen extends StatefulWidget {
 
   final List<ReportJob> jobs;
   final VoidCallback onHome;
-  final Future<void> Function(ReportJob job)? onBuild;
+  final Future<void> Function(ReportJob job, List<String> files)? onBuild;
   final void Function(String path)? onOpen;
-  final Future<void> Function()? onImport;
+  final Future<String?> Function()? onImport;
   final Future<List<String>> Function(ReportJob job)? onUpload;
 
   @override
@@ -72,7 +100,19 @@ class _WeeklyReportsScreenState extends State<WeeklyReportsScreen> {
                 const SizedBox(height: 8),
                 Text('Jerry saves each version on this machine. He does not email it.', style: text.bodyMedium),
                 const SizedBox(height: 12),
-                OutlinedButton(key: const Key('import-job-pack'), onPressed: widget.onImport, child: const Text('Import job pack')),
+                OutlinedButton(
+                  key: const Key('import-job-pack'),
+                  onPressed: widget.onImport == null
+                      ? null
+                      : () async {
+                          final message = await widget.onImport!.call();
+                          if (!mounted || message == null || message.isEmpty) {
+                            return;
+                          }
+                          setState(() => _status = message);
+                        },
+                  child: const Text('Import job pack'),
+                ),
                 if (_status != null) ...[const SizedBox(height: 8), Text(_status!, key: const Key('reports-status'))],
                 const SizedBox(height: 12),
                 if (widget.jobs.isEmpty)
@@ -125,7 +165,7 @@ class _WeeklyReportsScreenState extends State<WeeklyReportsScreen> {
           FilledButton(
             key: Key('job-build-${job.name}'),
             onPressed: () async {
-              await widget.onBuild?.call(job);
+              await widget.onBuild?.call(job, files);
               if (mounted) {
                 setState(() => _status = 'Built ${job.name}. The file stays here.');
               }

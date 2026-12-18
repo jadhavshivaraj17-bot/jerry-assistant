@@ -7,6 +7,8 @@ mkdir -p "$OUT"
 exec > >(tee -a "$OUT/drive.log") 2>&1
 
 cleanup() {
+  adb logcat -d -t 200 > "$OUT/logcat.txt" 2>/dev/null || true
+  adb emu kill >/dev/null 2>&1 || true
   adb shell pkill -INT screenrecord >/dev/null 2>&1 || true
   sleep 3
   adb shell ls /sdcard/jerry-emulator-*.mp4 2>/dev/null | tr -d '\r' | while read -r remote; do

@@ -118,6 +118,142 @@ def test_import_job_pack_validates_and_stays_local(tmp_path):
     assert any("financial" in item for item in validate_pack(payroll))
 
 
+def test_real_pack_shapes_deck_update_and_tracker_headers(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from openpyxl import Workbook
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from app.api import jobs_api
+    from app.main import create_app
+    from app.services.decks import update_deck
+    from app.settings import Settings
+
+    pack = tmp_path / "incoming"
+    samples = pack / "samples"
+    samples.mkdir(parents=True)
+    (samples / "deck-notes.md").write_text("# Summary\n# Progress\n", encoding="utf-8")
+    (samples / "comments.md").write_text("Please change the photo on slide 4.\nThe crane looks old.\n", encoding="utf-8")
+    payload = {
+        "version": 1,
+        "jobs": [
+            {
+                "name": "weekly deck",
+                "instruction": ["Update the weekly deck.", "Keep the narrative short."],
+                "template_sections": [{"title": "Summary"}, {"title": "Progress", "notes": "bars"}],
+                "inputs": [{"name": "tracker", "format": "xlsx"}, {"name": "photos", "format": "image"}],
+                "outputs": {"format": ["pptx", "pdf"], "naming": ["{name}-week-{version}", "spare"]},
+                "schedule": "weekly friday",
+                "update_procedure": ["Copy last week's deck.", "Replace the percentages."],
+                "corrections": ["progress never reduced from last week"],
+                "review_rules": ["planned % and S-curve plan line unchanged", "percentages must agree across slides"],
+                "sample_files": ["samples/deck-notes.md", "samples/comments.md"],
+            }
+        ],
+    }
+    assert validate_pack(payload) == []
+    job = payload["jobs"][0]
+    assert job["outputs"]["format"] == "pptx"
+    assert job["template_sections"] == ["Summary", "Progress"]
+    assert job["inputs"] == ["xlsx", "image"]
+    assert job["instruction"].startswith("Update the weekly deck.")
+    (pack / "jobs-pack.json").write_text(json.dumps(payload), encoding="utf-8")
+    store = JobStore(tmp_path / "data" / "jobs.sqlite")
+    imported = import_pack(store, str(pack / "jobs-pack.json"), data_dir=str(tmp_path / "data"))
+    taught = store.list_jobs()[0]
+    assert imported["ok"] is True
+    assert taught["output_format"] == "pptx"
+    assert "Please change" not in taught["template"]["sections"]
+    assert "crane" not in " ".join(taught["template"]["sections"]).lower()
+
+    book = Workbook()
+    comments = book.active
+    comments.title = "Comments"
+    comments.append(["Comment", "Author"])
+    comments.append(["Please change the photo", "site"])
+    sheet = book.create_sheet("Progress")
+    sheet.append(["Weekly progress"])
+    sheet.append(["Description", "Target %", "Progress %", "Zone", "Status"])
+    sheet.append(["Structure", 40, 35, "Level 2", "Open"])
+    tracker = tmp_path / "tracker.xlsx"
+    book.save(tracker)
+    parsed = parse_tracker(str(tracker))
+    assert parsed[0]["activity"] == "Structure"
+    assert parsed[0]["planned"] == 40 and parsed[0]["actual"] == 35
+    assert parsed[0]["floor"] == "Level 2" and parsed[0]["status"] == "Open"
+    assert parse_tracker(str(samples / "comments.md")) == []
+
+    source = tmp_path / "week12.pptx"
+    deck = Presentation()
+    blank = deck.slide_layouts[6]
+    first = deck.slides.add_slide(blank)
+    first.shapes.add_textbox(Inches(0.5), Inches(0.4), Inches(8), Inches(1.5)).text_frame.text = "Report No. 12\nData date: 11 Dec 2026\nStructure actual 35%"
+    first.shapes.add_textbox(Inches(0.5), Inches(2), Inches(4), Inches(0.5)).text_frame.text = "Planned 40%"
+    second = deck.slides.add_slide(blank)
+    table = second.shapes.add_table(2, 3, Inches(0.5), Inches(0.5), Inches(8), Inches(1)).table
+    table.cell(0, 0).text = "Activity"
+    table.cell(0, 1).text = "Planned"
+    table.cell(0, 2).text = "Actual"
+    table.cell(1, 0).text = "Structure"
+    table.cell(1, 1).text = "40"
+    table.cell(1, 2).text = "35"
+    second.shapes.add_textbox(Inches(0.5), Inches(2), Inches(8), Inches(0.6)).text_frame.text = "Look-ahead: Services"
+    second.shapes.add_textbox(Inches(0.5), Inches(3), Inches(2), Inches(0.4)).text_frame.text = "[photo]"
+    third = deck.slides.add_slide(blank)
+    third.shapes.add_textbox(Inches(0.5), Inches(0.5), Inches(6), Inches(0.5)).text_frame.text = "Safety moment stays"
+    deck.save(source)
+    photo = tmp_path / "site.png"
+    photo.write_bytes(
+        bytes.fromhex(
+            "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c4944415408d763f8ffff3f0005fe02fe0dc9a2a40000000049454e44ae426082"
+        )
+    )
+    rules = ["progress never reduced from last week", "planned % and S-curve plan line unchanged", "percentages must agree across slides"]
+    previous = [{"activity": "Structure", "planned": 40, "actual": 35}]
+    current = [{"activity": "Structure", "planned": 40, "actual": 55, "previous": 35, "delta": 20}]
+    dest = tmp_path / "out" / "weekly-deck-v13.pptx"
+    saved = update_deck(str(source), dest, activities=current, previous=previous, lookahead="Finishes", rules=rules, images=[str(photo)], data_date="18 Dec 2026")
+    assert saved["saved"] is True and saved["violations"] == []
+    opened = Presentation(str(dest))
+    texts = []
+    for slide in opened.slides:
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                texts.append(shape.text_frame.text)
+    joined = "\n".join(texts)
+    assert "Report No. 13" in joined
+    assert "18 Dec 2026" in joined
+    assert "55%" in joined and "35%" not in joined
+    assert "Planned 40%" in joined
+    assert "Look-ahead: Finishes" in joined
+    assert "Safety moment stays" in joined
+    assert "[photo]" not in joined
+    assert any(shape.shape_type is not None and shape.shape_type == 13 for slide in opened.slides for shape in slide.shapes)
+    dropped = update_deck(
+        str(source),
+        tmp_path / "out" / "dropped.pptx",
+        activities=[{"activity": "Structure", "planned": 40, "actual": 10}],
+        previous=previous,
+        lookahead="none",
+        rules=rules,
+    )
+    assert dropped["saved"] is False
+    assert any("reduced" in item for item in dropped["violations"])
+    assert not (tmp_path / "out" / "dropped.pptx").exists()
+
+    monkeypatch.setenv("JERRY_JOBS_PATH", str(tmp_path / "api" / "jobs.sqlite"))
+    monkeypatch.setenv("JERRY_DATA_DIR", str(tmp_path / "api"))
+    jobs_api._store = None
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'api.db'}"))
+    with TestClient(app) as client:
+        missing = client.post("/api/assistant/jobs/import", json={"path": str(tmp_path / "missing.json")})
+    assert missing.status_code == 400
+    assert missing.json()["ok"] is False
+    assert missing.json()["sent"] is False
+    jobs_api._store = None
+    store.close()
+
+
 def test_reminder_names_the_job_on_its_weekday():
     from app.services.jobs import reminder
 

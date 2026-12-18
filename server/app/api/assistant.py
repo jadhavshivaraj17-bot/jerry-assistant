@@ -101,6 +101,7 @@ class AudioIn(BaseModel):
 
     wav_base64: str = ""
     private: bool = True
+    platform: str = ""
 
 
 class CloneIn(BaseModel):
@@ -186,6 +187,8 @@ def cascade(body: AudioIn) -> dict:
     from app.services.speech_runtime import run_voice_turn
 
     raw = base64.b64decode(body.wav_base64) if body.wav_base64 else b""
+    if body.platform:
+        os.environ["JERRY_CLIENT_PLATFORM"] = body.platform
     if not raw:
         return {"stt": "device", "text": "", "reply": "", "audio": None, "tts": "system", "paid": False, "wired": True, "live_ready": bool((os.environ.get("GEMINI_API_KEY") or "").strip())}
     return run_voice_turn(raw, private=body.private)

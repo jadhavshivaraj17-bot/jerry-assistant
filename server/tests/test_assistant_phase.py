@@ -459,5 +459,21 @@ def test_spoken_replies_are_short_and_private_mode_stays_local():
     calls = []
     text = answer_with_free_models("what is the weather", private=True, poster=lambda *args: calls.append(args) or "long")
     assert calls == []
-    assert text.startswith("I heard you")
+    assert "I heard you" not in text
+    assert "local model" in text.lower()
     assert len(text) < 280
+    from app.services.local_llm import NEED_LAPTOP, answer_private
+
+    class _Body:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"message":{"content":"It is clear. Bring a coat."}}'
+
+    heard = answer_private("what is the weather", opener=lambda request, timeout=4: _Body())
+    assert "coat" in heard
+    assert answer_private("what is the weather", platform="android") == NEED_LAPTOP

@@ -72,6 +72,10 @@ abstract class MailHttp {
   Future<MailResponse> get(Uri uri, {required Map<String, String> headers});
 
   Future<MailResponse> post(Uri uri, {required Map<String, String> headers, required String body});
+
+  Future<MailResponse> patch(Uri uri, {required Map<String, String> headers, required String body}) async {
+    return post(uri, headers: headers, body: body);
+  }
 }
 
 class MailResponse {
@@ -87,6 +91,7 @@ class ScriptedMailHttp implements MailHttp {
   final Map<String, String> routes;
   final List<({Uri uri, Map<String, String> headers})> gets = [];
   final List<({Uri uri, String body, Map<String, String> headers})> posts = [];
+  final List<({Uri uri, String body, Map<String, String> headers})> patches = [];
 
   @override
   Future<MailResponse> get(Uri uri, {required Map<String, String> headers}) async {
@@ -100,6 +105,13 @@ class ScriptedMailHttp implements MailHttp {
     posts.add((uri: uri, body: body, headers: headers));
     final stored = routes[uri.toString()] ?? routes[uri.path];
     return MailResponse(status: 200, body: stored ?? '{"access_token":"device-token","expires_in":3600}');
+  }
+
+  @override
+  Future<MailResponse> patch(Uri uri, {required Map<String, String> headers, required String body}) async {
+    patches.add((uri: uri, body: body, headers: headers));
+    final stored = routes[uri.toString()] ?? routes[uri.path];
+    return MailResponse(status: 200, body: stored ?? '{}');
   }
 }
 
@@ -186,6 +198,41 @@ class GmailMailbox implements Mailbox {
     }
     return notes;
   }
+}
+
+Future<MailResponse> saveOutlookDraft(MailHttp http, {required String accessToken, required String messageId, required String body}) async {
+  final headers = {'Authorization': 'Bearer $accessToken', 'Content-Type': 'application/json'};
+  final created = await http.post(
+    Uri.parse('https://graph.microsoft.com/v1.0/me/messages/$messageId/createReply'),
+    headers: headers,
+    body: '{}',
+  );
+  final decoded = jsonDecode(created.body);
+  final draftId = decoded is Map ? decoded['id']?.toString() ?? '' : '';
+  return http.patch(
+    Uri.parse('https://graph.microsoft.com/v1.0/me/messages/$draftId'),
+    headers: headers,
+    body: jsonEncode({
+      'body': {'contentType': 'Text', 'content': body},
+    }),
+  );
+}
+
+Future<MailResponse> saveGmailDraft(
+  MailHttp http, {
+  required String accessToken,
+  required String threadId,
+  required String subject,
+  required String body,
+}) {
+  final raw = base64Url.encode(utf8.encode('Subject: $subject\r\n\r\n$body'));
+  return http.post(
+    Uri.parse('https://gmail.googleapis.com/gmail/v1/users/me/drafts'),
+    headers: {'Authorization': 'Bearer $accessToken', 'Content-Type': 'application/json'},
+    body: jsonEncode({
+      'message': {'threadId': threadId, 'raw': raw},
+    }),
+  );
 }
 
 class OutlookMailbox implements Mailbox {

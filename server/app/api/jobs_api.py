@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.jobs import JobStore, import_pack, learn_template, parse_job_command, read_sample, reminder
@@ -92,9 +93,15 @@ def correct(body: CorrectIn) -> dict:
 
 
 @router.post("/import")
-def import_jobs(body: PackIn) -> dict:
+def import_jobs(body: PackIn):
     data = os.environ.get("JERRY_DATA_DIR") or str(Path(store().path).parent)
-    return import_pack(store(), body.path, data_dir=data)
+    try:
+        result = import_pack(store(), body.path, data_dir=data)
+    except Exception as exc:
+        result = {"ok": False, "errors": [exc.__class__.__name__], "sent": False}
+    if not result.get("ok"):
+        return JSONResponse(result, status_code=400)
+    return result
 
 
 @router.get("/due")

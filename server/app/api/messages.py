@@ -188,8 +188,8 @@ def draft_reply(
     )
 
 
-@router.post("/drafts/{draft_id}/send")
-def confirm_send(
+@router.post("/drafts/{draft_id}/mark-done")
+def mark_done(
     draft_id: str,
     body: SendIn,
     access: Access = Depends(get_access),

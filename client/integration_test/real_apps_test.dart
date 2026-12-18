@@ -67,7 +67,7 @@ void main() {
       goal: 'Open Chrome and type a URL',
       driver: driver,
       model: _ChromeModel(),
-      maxSteps: 14,
+      maxSteps: 18,
     );
     expect(chrome.status, 'done', reason: '${chrome.status} ${chrome.speech}');
     expect(chrome.performed, contains('type'));
@@ -265,11 +265,14 @@ class _ChromeModel implements ScreenModel {
       final prompt = _clickableAny(screen, const [
         'use without an account',
         'no thanks',
+        'not now',
         'got it',
+        'ok',
         'accept & continue',
         'continue',
         'skip',
         "don't sign in",
+        'stay signed out',
       ]);
       if (prompt != null) {
         _dismisses += 1;

@@ -64,6 +64,7 @@ class RelayVoice {
   final VoiceSink? _sink;
   final LiveLink? link;
   String pairToken;
+  var privateMode = false;
   HttpClient? _opened;
 
   HttpClient get _client => _http ?? (_opened ??= HttpClient());
@@ -101,6 +102,7 @@ class RelayVoice {
     final body = await _post('/api/assistant/voice/cascade', {
       'wav_base64': base64Encode(wav),
       'private': privateMode,
+      'platform': Platform.isAndroid ? 'android' : '',
     });
     return body ?? {'stt': 'device', 'tts': 'system'};
   }
@@ -162,14 +164,18 @@ class RelayVoice {
         return VoiceTurn(transcript: transcript, reply: transcript, played: playing);
       }
       final wav = await _wavFrom(frames);
-      final body = await cascade(wav, privateMode: false);
+      final body = await cascade(wav, privateMode: privateMode);
       final audio = body['audio'];
       var played = false;
       if (audio is String && audio.isNotEmpty) {
         await play(base64Decode(audio));
         played = true;
       }
-      return VoiceTurn(transcript: '${body['text'] ?? ''}'.trim(), reply: '${body['reply'] ?? body['text'] ?? ''}'.trim(), played: played);
+      var reply = '${body['reply'] ?? body['text'] ?? ''}'.trim();
+      if (privateMode && reply.isEmpty && Platform.isAndroid) {
+        reply = 'Private mode needs the laptop.';
+      }
+      return VoiceTurn(transcript: '${body['text'] ?? ''}'.trim(), reply: reply, played: played);
     } catch (error) {
       lastError = '$error';
       return const VoiceTurn();
@@ -186,6 +192,33 @@ class RelayVoice {
   Future<bool> saveNotes({required String project, required String summary}) async {
     final body = await _post('/api/assistant/notes', {'project': project, 'summary': summary});
     return body?['saved'] == true;
+  }
+
+  Future<List<Map<String, dynamic>>> listJobs() async {
+    final body = await _get('/api/assistant/jobs');
+    final rows = body?['jobs'];
+    if (rows is! List) {
+      return const [];
+    }
+    return [for (final row in rows) if (row is Map) Map<String, dynamic>.from(row)];
+  }
+
+  Future<Map<String, dynamic>?> importJobPack(String path) {
+    return _post('/api/assistant/jobs/import', {'path': path}, acceptClientError: true);
+  }
+
+  Future<Map<String, dynamic>?> updateJob(String name, List<String> files) {
+    return _post('/api/assistant/jobs/update', {'name': name, 'files': files, 'confirmed': true, 'private': privateMode});
+  }
+
+  Future<void> openReport(String path) async {
+    if (Platform.isWindows) {
+      await Process.start('cmd', ['/c', 'start', '', path], mode: ProcessStartMode.detached);
+    } else if (Platform.isMacOS) {
+      await Process.start('open', [path], mode: ProcessStartMode.detached);
+    } else if (Platform.isLinux) {
+      await Process.start('xdg-open', [path], mode: ProcessStartMode.detached);
+    }
   }
 
   /// Stream microphone frames to the relay live socket and play whatever audio comes back.
@@ -340,7 +373,7 @@ class RelayVoice {
     return decoded is Map<String, dynamic> ? decoded : null;
   }
 
-  Future<Map<String, dynamic>?> _post(String path, Map<String, dynamic> json) async {
+  Future<Map<String, dynamic>?> _post(String path, Map<String, dynamic> json, {bool acceptClientError = false}) async {
     try {
       final uri = Uri.parse(baseUrl).replace(path: path);
       final request = await _client.postUrl(uri).timeout(const Duration(seconds: 8));
@@ -353,6 +386,10 @@ class RelayVoice {
       final text = await response.transform(utf8.decoder).join();
       if (response.statusCode < 200 || response.statusCode >= 300) {
         lastError = 'HTTP ${response.statusCode}';
+        if (acceptClientError && response.statusCode == 400 && text.isNotEmpty) {
+          final decoded = jsonDecode(text);
+          return decoded is Map<String, dynamic> ? decoded : null;
+        }
         return null;
       }
       final decoded = jsonDecode(text);

@@ -538,7 +538,9 @@ def answer_with_free_models(prompt: str, *, private: bool = True, poster=None) -
     if financial_refusal(prompt) or secret_kind(prompt):
         return FINANCIAL_REFUSAL
     if private:
-        return spoken_reply(f"I heard you. {prompt.strip()[:160]}")
+        from app.services.local_llm import answer_private
+
+        return spoken_reply(answer_private(prompt, platform=str(os.environ.get("JERRY_CLIENT_PLATFORM") or "")))
     send = poster or _post_json
     prompt = (
         "Reply in one or two short spoken sentences. No markdown and no lists, unless the person asked for detail.\n"

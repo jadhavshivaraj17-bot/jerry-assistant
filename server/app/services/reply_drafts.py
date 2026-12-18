@@ -160,6 +160,35 @@ def save_draft(book: StyleBook, message: dict, profile: dict, *, private: bool =
     return {**prepared, "saved": True}
 
 
+def save_outlook_draft(message_id: str, body: str, *, poster) -> dict:
+    """Create an Outlook reply draft, then patch its body. Never send."""
+
+    create_url = f"https://graph.microsoft.com/v1.0/me/messages/{message_id}/createReply"
+    guard_mail_url(create_url)
+    created = poster("POST", create_url, {})
+    draft_id = str((created or {}).get("id") or "")
+    patch_url = f"https://graph.microsoft.com/v1.0/me/messages/{draft_id}"
+    guard_mail_url(patch_url)
+    poster(
+        "PATCH",
+        patch_url,
+        {"body": {"contentType": "Text", "content": body}},
+    )
+    return {"saved": True, "folder": "Drafts", "id": draft_id, "sent": False}
+
+
+def save_gmail_draft(thread_id: str, body: str, *, subject: str, poster) -> dict:
+    """Create a Gmail draft on the same thread. The compose scope can send; this call does not."""
+
+    import base64
+
+    raw = base64.urlsafe_b64encode(f"Subject: {subject}\r\n\r\n{body}".encode()).decode()
+    url = "https://gmail.googleapis.com/gmail/v1/users/me/drafts"
+    guard_mail_url(url)
+    created = poster("POST", url, {"message": {"threadId": thread_id, "raw": raw}})
+    return {"saved": True, "folder": "Drafts", "id": str((created or {}).get("id") or ""), "sent": False, "threadId": thread_id}
+
+
 def spoken_summary(count: int, *, folder: str = "Drafts") -> str:
     if count == 0:
         return "I did not add any drafts."

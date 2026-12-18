@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -68,6 +69,7 @@ class AccountHome extends StatefulWidget {
     this.speech,
     this.speechToText,
     this.relay,
+    this.reportJobs,
     this.mic,
     this.onRelayUrl,
     this.wakeWord,
@@ -102,6 +104,7 @@ class AccountHome extends StatefulWidget {
   final SpeechPreview? speech;
   final SpeechToTextEngine? speechToText;
   final RelayVoice? relay;
+  final ReportJobs? reportJobs;
 
   /// Command microphone after the wake phrase. The wake phrase itself stays on the device recognizer.
   final MicRecorder? mic;
@@ -180,6 +183,7 @@ class _AccountHomeState extends State<AccountHome>
   var _screenWatching = false;
   var _notesOn = false;
   var _showReports = false;
+  var _reportItems = const <ReportJob>[];
   var _notesProject = 'presentation';
   var _screenLabel = 'Jerry is watching';
   String? _guideCaption;
@@ -975,10 +979,96 @@ class _AccountHomeState extends State<AccountHome>
     );
   }
 
+  ReportJobs? get _reports {
+    final injected = widget.reportJobs;
+    if (injected != null) {
+      return injected;
+    }
+    final relay = widget.relay;
+    if (relay == null) {
+      return null;
+    }
+    return ReportJobs(
+      list: () async => [for (final row in await relay.listJobs()) reportJobFrom(row)],
+      importPack: (path) async {
+        final body = await relay.importJobPack(path);
+        if (body == null) {
+          return 'The relay did not import that pack.';
+        }
+        if (body['ok'] == true) {
+          return '${body['speech'] ?? 'Imported.'}';
+        }
+        final errors = body['errors'];
+        return errors is List ? errors.join(' ') : 'The pack was not imported.';
+      },
+      build: (name, files) async {
+        final body = await relay.updateJob(name, files);
+        return '${body?['speech'] ?? 'I could not build that report.'}';
+      },
+      open: relay.openReport,
+      pickPack: () async {
+        final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['json', 'zip']);
+        if (picked.isEmpty) {
+          return null;
+        }
+        return picked.first.path;
+      },
+      pickFiles: () async {
+        final picked = await FilePicker.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: const ['xlsx', 'xls', 'xer', 'csv', 'pdf', 'docx', 'pptx', 'png', 'jpg', 'jpeg'],
+        );
+        return [for (final file in picked) if (file.path != null) file.path!];
+      },
+    );
+  }
+
+  Future<void> _refreshReports() async {
+    final link = _reports;
+    if (link == null) {
+      return;
+    }
+    final jobs = await link.list();
+    if (mounted) {
+      setState(() => _reportItems = jobs);
+    }
+  }
+
   Widget _reportsTab() {
+    final link = _reports;
     return WeeklyReportsScreen(
       onHome: () => setState(() => _showReports = false),
-      jobs: const [],
+      jobs: _reportItems,
+      onImport: link == null
+          ? null
+          : () async {
+              final path = await (link.pickPack ?? () async => null).call();
+              if (path == null || path.isEmpty) {
+                return null;
+              }
+              final message = await link.importPack(path);
+              await _refreshReports();
+              return message;
+            },
+      onUpload: link == null
+          ? null
+          : (job) async {
+              final picked = link.pickFiles;
+              if (picked == null) {
+                return const <String>[];
+              }
+              return picked();
+            },
+      onBuild: link == null
+          ? null
+          : (job, files) async {
+              final message = await link.build(job.name, files);
+              if (mounted) {
+                setState(() => _status = message);
+              }
+              await _refreshReports();
+            },
+      onOpen: link == null ? null : (path) => link.open(path),
     );
   }
 
@@ -1021,7 +1111,10 @@ class _AccountHomeState extends State<AccountHome>
                               const Spacer(),
                               TextButton(
                                 key: const Key('open-weekly-reports'),
-                                onPressed: () => setState(() => _showReports = true),
+                                onPressed: () {
+                                  setState(() => _showReports = true);
+                                  _refreshReports();
+                                },
                                 child: const Text('Weekly Reports'),
                               ),
                               IconButton(
@@ -1674,18 +1767,22 @@ class _AccountHomeState extends State<AccountHome>
                     runSpacing: 8,
                     children: [
                       OutlinedButton(
+                        key: const Key('export-account'),
                         onPressed: _export,
                         child: const Text('Export'),
                       ),
                       OutlinedButton(
+                        key: const Key('reset-personality'),
                         onPressed: _resetPersonality,
                         child: const Text('Reset personality'),
                       ),
                       OutlinedButton(
+                        key: const Key('reset-everything'),
                         onPressed: _resetEverything,
                         child: const Text('Reset everything'),
                       ),
                       FilledButton(
+                        key: const Key('delete-account'),
                         onPressed: _erase,
                         child: const Text('Delete account'),
                       ),

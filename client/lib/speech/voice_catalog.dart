@@ -269,7 +269,10 @@ class _VoicePickerScreenState extends State<VoicePickerScreen> {
               title: const Text('Private mode for email and notes'),
               subtitle: Text(PrivateMode().notice(_private ? 'email' : 'chat')),
               value: _private,
-              onChanged: (value) => setState(() => _private = value),
+              onChanged: (value) {
+                setState(() => _private = value);
+                widget.relay?.privateMode = value;
+              },
             ),
             SwitchListTile(
               key: const Key('edge-optional'),

@@ -12,7 +12,7 @@ void main() {
         home: WeeklyReportsScreen(
           onHome: () {},
           onUpload: (_) async => ['tracker.xlsx'],
-          onBuild: (_) async {},
+          onBuild: (job, files) async {},
           onOpen: (_) {},
           jobs: const [
             ReportJob(
@@ -55,5 +55,56 @@ void main() {
     await tester.pump();
     expect(find.text('WEEKLY REPORTS'), findsOneWidget);
     expect(find.textContaining('jobs-pack.json'), findsOneWidget);
+  });
+
+  testWidgets('the weekly reports tab loads jobs and calls import, build, and open', (tester) async {
+    final built = <String>[];
+    final opened = <String>[];
+    String? imported;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountHome(
+          api: MemoryJerryApi(),
+          session: const AccountSession(token: 'token', userId: 'user', email: 'demo@example.com', assistantId: 'JRY-1234-ABCD'),
+          onSignedOut: () {},
+          speech: MemorySpeech(),
+          reportJobs: ReportJobs(
+            list: () async => const [
+              ReportJob(name: 'weekly deck', nextDue: '2026-12-18', lastSummary: 'Report 12.', history: ['weekly-deck-v12.pptx']),
+            ],
+            importPack: (path) async {
+              imported = path;
+              return 'Imported $path';
+            },
+            build: (name, files) async {
+              built.addAll(files);
+              return 'Built $name';
+            },
+            open: (path) async => opened.add(path),
+            pickPack: () async => 'jobs-pack.json',
+            pickFiles: () async => const ['tracker.xlsx'],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('open-weekly-reports')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('weekly deck'), findsOneWidget);
+    expect(find.text('weekly-deck-v12.pptx'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('job-upload-weekly deck')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('job-build-weekly deck')));
+    await tester.pump();
+    expect(built, ['tracker.xlsx']);
+    await tester.tap(find.byKey(const Key('job-open-weekly-deck-v12.pptx')));
+    await tester.pump();
+    expect(opened, ['weekly-deck-v12.pptx']);
+    await tester.tap(find.byKey(const Key('import-job-pack')));
+    await tester.pump();
+    await tester.pump();
+    expect(imported, 'jobs-pack.json');
+    expect(find.textContaining('Imported jobs-pack.json'), findsOneWidget);
   });
 }
