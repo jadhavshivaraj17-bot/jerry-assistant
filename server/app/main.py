@@ -75,6 +75,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             rate_limit_per_day=settings.rename_rate_limit_per_day,
             undo_window=timedelta(minutes=settings.undo_window_minutes),
         )
+        try:
+            from app.services.studio import refresh_openrouter_models
+
+            refresh_openrouter_models()
+        except Exception:
+            pass
         yield
         engine.dispose()
 

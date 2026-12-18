@@ -24,13 +24,11 @@ class TripPlan {
 }
 
 String tripPlace(String text) {
-  final found = RegExp(r"\bto\s+([A-Za-z][A-Za-z .'-]{0,48})", caseSensitive: false).firstMatch(text);
-  if (found == null) {
-    return 'the destination';
-  }
-  final cut = found.group(1)!.split(
+  final found = RegExp(r"\b(?:to|in)\s+([A-Za-z][A-Za-z .'-]{0,48})", caseSensitive: false).firstMatch(text);
+  final source = found?.group(1) ?? text;
+  final cut = source.split(
     RegExp(
-      r'\b(?:and|book|books|flight|flights|hotel|hotels|on|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b',
+      r'\b(?:and|book|books|flight|flights|hotel|hotels|on|next|this|tomorrow|today|tonight|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b',
       caseSensitive: false,
     ),
   ).first;

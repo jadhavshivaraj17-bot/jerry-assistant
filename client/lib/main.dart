@@ -26,6 +26,7 @@ import 'session/token_store.dart';
 import 'session/device_llm.dart';
 import 'speech/platform_speech_to_text.dart';
 import 'speech/speech_engine.dart';
+import 'speech/relay_voice.dart';
 import 'speech/speech_preview.dart';
 import 'speech/wake_answer.dart';
 import 'speech/voice_match.dart';
@@ -40,6 +41,9 @@ Future<void> main() async {
   final notifications = PlatformLocalNotifier();
   final desktop = createDesktopSession();
   await desktop.prepare();
+  final relayHost = RelayHost();
+  await relayHost.start();
+  final relay = RelayVoice();
   runApp(
     JerryApp(
       tokenStore: SecureTokenStore(),
@@ -47,7 +51,7 @@ Future<void> main() async {
       modelStore: SecureModelStore(),
       vault: SecureProviderVault(),
       speechSettings: SecureSpeechSettings(),
-      speech: PlatformSpeech(),
+      speech: RelayFirstSpeech(relay: relay, device: PlatformSpeech()),
       speechToText: speechToText,
       wakeWord: OnDeviceWakeWord(speechToText, isInFront: presence.call),
       wakePresence: presence,

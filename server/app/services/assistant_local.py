@@ -219,19 +219,15 @@ def plan_display(text: str) -> dict | None:
     }
 
 
-_FINANCIAL_PARTS = {"payroll", "payslip", "payslips", "salary", "wages", "banking", "bank", "statement", "statements"}
+_FINANCIAL_PARTS = {"payroll", "payslip", "payslips", "salary", "wages", "banking", "bank", "statement", "statements", "payment"}
 
 
 def _blocked(path: str, excluded: list[str]) -> bool:
     if financial_refusal(path):
         return True
-    parts = re.split(r"[\\/]", path.lower())
+    blob = path.lower().replace("_", " ").replace("-", " ")
     names = {name.lower() for name in excluded} | _FINANCIAL_PARTS
-    for part in parts:
-        stem = re.sub(r"\.[a-z0-9]+$", "", part)
-        if part in names or stem in names:
-            return True
-    return False
+    return any(name in blob for name in names)
 
 
 def _edit(left: str, right: str) -> int:
@@ -400,12 +396,12 @@ def suggest_inbox(messages: list[dict], method: str = "graph") -> dict:
 
 
 def trip_place(text: str) -> str:
-    found = re.search(r"\bto\s+([A-Za-z][A-Za-z .'-]{0,48})", text or "")
-    if not found:
-        return "the destination"
+    raw = text or ""
+    found = re.search(r"\b(?:to|in)\s+([A-Za-z][A-Za-z .'-]{0,60})", raw)
+    source = found.group(1) if found else raw
     place = re.split(
-        r"\b(?:and|book|books|flight|flights|hotel|hotels|on|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
-        found.group(1),
+        r"\b(?:and|book|books|flight|flights|hotel|hotels|on|next|this|tomorrow|today|tonight|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+        source,
         maxsplit=1,
         flags=re.I,
     )[0]
@@ -545,8 +541,8 @@ class VoiceQuota:
         )
 
 
-def route_speech(*, private: bool, quota: VoiceQuota, local_whisper: bool = True, groq: bool = False, duplex: bool = False) -> dict:
-    if not private and quota.take_gemini(duplex):
+def route_speech(*, private: bool, quota: VoiceQuota, local_whisper: bool = True, groq: bool = False, duplex: bool = False, live_ready: bool = False) -> dict:
+    if live_ready and not private and quota.take_gemini(duplex):
         stt = "gemini_live_duplex" if duplex else "gemini_live"
     elif local_whisper:
         stt = "faster_whisper"
@@ -566,8 +562,11 @@ def private_notice(kind: str, enabled: bool = True) -> str:
     return f"Private mode is off for this {kind}. Gemini free tier may be reviewed by people."
 
 
+_PAYMENT = re.compile(r"\b(transfer|pay|payment|send money|wire)\b|\b\d+\s*aed\b", re.I)
+
+
 def plan_agent(text: str, files: list[str] | None = None) -> dict:
-    if financial_refusal(text) or secret_kind(text):
+    if financial_refusal(text) or secret_kind(text) or _PAYMENT.search(text or ""):
         return {"refused": True, "stopped": False, "speech": FINANCIAL_REFUSAL, "steps": [], "pending": []}
     if text.strip().lower() in {"stop", "jerry stop", "stop jerry"}:
         return {"refused": False, "stopped": True, "speech": "Stopped.", "steps": [], "pending": []}

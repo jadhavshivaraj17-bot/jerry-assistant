@@ -34,9 +34,11 @@ class AgentPlan {
   final bool stopped;
 }
 
+final _payment = RegExp(r'\b(transfer|pay|payment|send money|wire)\b|\b\d+\s*aed\b', caseSensitive: false);
+
 AgentPlan planAgent(String request, {DateTime? now, List<String> files = const []}) {
-  if (financialRefusal(request) != null || secretKind(request) != null) {
-    return AgentPlan(speech: financialRefusal(request) ?? financialRefusalSpeech, refused: true);
+  if (financialRefusal(request) != null || secretKind(request) != null || _payment.hasMatch(request)) {
+    return AgentPlan(speech: financialRefusalSpeech, refused: true);
   }
   if (isScreenStop(request)) {
     return const AgentPlan(speech: 'Stopped.', stopped: true);

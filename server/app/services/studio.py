@@ -162,6 +162,22 @@ def fetch_free_models(payload: dict) -> list[str]:
     return remember_free_models(parse_openrouter_model_list(payload))
 
 
+def refresh_openrouter_models(opener=None) -> list[str]:
+    """Load the live free text models. A network failure leaves the cache as it is."""
+
+    import json
+    import urllib.request
+
+    fetch = opener or urllib.request.urlopen
+    request = urllib.request.Request(
+        "https://openrouter.ai/api/v1/models",
+        headers={"User-Agent": "Jerry/0.1", "Accept": "application/json"},
+    )
+    with fetch(request, timeout=8) as response:
+        payload = json.loads(response.read().decode())
+    return fetch_free_models(payload)
+
+
 def openrouter_models() -> list[str]:
     cached = list(_free_cache.get("models") or [])
     if cached:
@@ -224,7 +240,10 @@ def parse_openrouter_model_list(payload: dict, *, free_only: bool = True) -> lis
     found = []
     for row in payload.get("data") or []:
         name = str(row.get("id") or "")
-        if not name:
+        if not name or name.startswith("~") or "lyria" in name.lower():
+            continue
+        modality = str((row.get("architecture") or {}).get("modality") or "")
+        if modality and "text->text" not in modality and modality != "text":
             continue
         pricing = row.get("pricing") or {}
         prompt = _price(pricing.get("prompt"))
@@ -253,7 +272,7 @@ def gemini_should_retry(status: int, body: str) -> bool:
     text = (body or "").lower()
     if status == 404 and "no longer available" in text:
         return True
-    if status == 503 and "high demand" in text:
+    if status in {408, 503, 504} or "timeout" in text or "timed out" in text:
         return True
     return False
 

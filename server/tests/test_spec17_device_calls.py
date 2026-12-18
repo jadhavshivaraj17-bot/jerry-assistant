@@ -147,7 +147,9 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
     assert model_default("openai") == "gpt-4o-mini"
     assert model_default("anthropic") == "claude-haiku-4-5"
     assert model_default("kimi") == "kimi-k3"
-    assert gemini_attempt_order("") == ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"]
+    assert gemini_attempt_order("") == ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-flash-latest"]
+    assert gemini_should_retry(503, "unavailable")
+    assert gemini_should_retry(504, "timeout")
     assert gemini_attempt_order("gemini-2.0-flash")[0] == "gemini-2.0-flash"
     assert gemini_attempt_order("gemini-2.0-flash")[1] == "gemini-3.8-flash"
     assert gemini_should_retry(404, "gemini-2.5-flash is no longer available to new users")

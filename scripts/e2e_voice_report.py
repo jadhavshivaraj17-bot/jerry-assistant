@@ -48,7 +48,9 @@ def main() -> int:
     check("own voice clone", clone_voice(consent=True, source="own")["allowed"] is True, "allowed", rows)
 
     quota = VoiceQuota()
-    live = route_speech(private=False, quota=quota)
+    unwired = route_speech(private=False, quota=VoiceQuota())
+    check("unwired cascade does not claim live", unwired["stt"] == "faster_whisper", unwired["stt"], rows)
+    live = route_speech(private=False, quota=quota, live_ready=True)
     check("gemini live while quota remains", live["stt"] == "gemini_live" and quota.gemini_live == 19, live["stt"], rows)
     check("quota is shown", "left" in live["notice"], live["notice"], rows)
     private = route_speech(private=True, quota=VoiceQuota())
@@ -76,6 +78,10 @@ def main() -> int:
     from app.services.assistant_local import trip_place
 
     check("trip place stops at the city", trip_place("plan a trip to Muscat next Friday and book flights") == "Muscat", trip_place("plan a trip to Muscat next Friday and book flights"), rows)
+    check("tomorrow is not part of the city", trip_place("Abu Dhabi tomorrow") == "Abu Dhabi", trip_place("Abu Dhabi tomorrow"), rows)
+    check("hotel in a city", trip_place("hotel in Dubai") == "Dubai", trip_place("hotel in Dubai"), rows)
+    check("payroll filename is hidden", search_files("payroll", [r"D:\work\Payroll_2026.xlsx"]) == [], "hidden", rows)
+    check("payment command refused", plan_agent("transfer 500 AED")["refused"] and plan_agent("pay the invoice")["refused"], "refused", rows)
     hidden = search_files("wages", [r"D:\work\wages.xlsx", r"D:\work\notes.txt"])
     check("search hides payroll files", all("wages" not in hit["name"].lower() for hit in hidden), str(hidden), rows)
 

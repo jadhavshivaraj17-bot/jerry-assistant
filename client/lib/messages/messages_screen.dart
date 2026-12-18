@@ -105,6 +105,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
         await _sendOnDevice(sent, recipient: recipient, body: body);
         return;
       }
+      if (_kind != 'sms') {
+        setState(() {
+          _status = 'Jerry does not send email to $recipient. The draft stays here.';
+          _draft = sent;
+        });
+        return;
+      }
       if (_kind == 'sms') {
         final dispatch = await widget.sms.send(recipient: recipient, body: body);
         setState(() {
@@ -125,33 +132,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Future<void> _sendOnDevice(Map<String, dynamic> sent, {required String recipient, required String body}) async {
-    final http = widget.mailHttp;
-    final secrets = widget.secrets;
-    final provider = sent['provider']?.toString() ?? '';
-    final tokens = secrets == null ? null : await secrets.readTokens(provider);
-    if (http == null || tokens == null || provider.isEmpty) {
-      setState(() => _error = 'Sign in to $provider on this device before this can send. Nothing was sent.');
-      return;
-    }
-    try {
-      await sendMailbox(
-        http: http,
-        provider: provider,
-        accessToken: tokens.accessToken,
-        from: widget.fromAddress ?? widget.session.email,
-        to: recipient,
-        subject: sent['subject']?.toString() ?? '',
-        body: body,
-      );
-      await widget.api.markDeviceSent(widget.session, sent['id'].toString(), recipient: recipient, body: body);
-      setState(() {
-        _error = null;
-        _status = 'Sent to $recipient from this device.';
-        _draft = {...sent, 'status': 'sent'};
-      });
-    } catch (_) {
-      setState(() => _error = 'The mail provider did not accept it. Nothing was marked sent.');
-    }
+    setState(() {
+      _error = null;
+      _status = 'Jerry does not send email to $recipient. The draft stays here.';
+      _draft = sent;
+    });
   }
 
   Future<void> _refresh() async {

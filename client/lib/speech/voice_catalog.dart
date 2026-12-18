@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'cascade.dart';
+import 'relay_voice.dart';
 
 /// One free voice. [id] is the engine's own name, checked against its voice list.
 class FreeVoice {
@@ -233,10 +234,11 @@ class SpeechQueue {
 }
 
 class VoicePickerScreen extends StatefulWidget {
-  const VoicePickerScreen({super.key, this.initial = SavedVoice.jerry, this.onSave});
+  const VoicePickerScreen({super.key, this.initial = SavedVoice.jerry, this.onSave, this.relay});
 
   final SavedVoice initial;
   final ValueChanged<SavedVoice>? onSave;
+  final RelayVoice? relay;
 
   @override
   State<VoicePickerScreen> createState() => _VoicePickerScreenState();
@@ -291,13 +293,26 @@ class _VoicePickerScreenState extends State<VoicePickerScreen> {
                 selected: _saved.engine == voice.engine && _saved.id == voice.id,
                 trailing: TextButton(
                   key: Key('preview-${voice.engine}-${voice.id}'),
-                  onPressed: () {
+                  onPressed: () async {
                     if (voice.engine == 'edge' && !_edge) {
                       setState(() => _preview = 'Edge is off. It is online and unofficial.');
                       return;
                     }
                     if (voice.engine == 'chatterbox' && !_chatter) {
                       setState(() => _preview = 'Chatterbox is optional, laptop-only, and off.');
+                      return;
+                    }
+                    final relay = widget.relay;
+                    if (relay != null && voice.engine == 'kokoro') {
+                      final played = await relay.speak('Hi sir, how are you?', voice: voice.id);
+                      if (!mounted) {
+                        return;
+                      }
+                      setState(() {
+                        _saved = SavedVoice(engine: voice.engine, id: voice.id, label: voice.label);
+                        _preview = played ? 'Playing Kokoro from the relay.' : 'The relay did not answer. The device voice is the fallback.';
+                        widget.onSave?.call(_saved);
+                      });
                       return;
                     }
                     final ready = {'kokoro', 'system', if (_edge) 'edge', if (_chatter) 'chatterbox'};

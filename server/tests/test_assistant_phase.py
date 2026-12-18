@@ -191,12 +191,14 @@ def test_speech_runtime_speaks_listens_and_chunks_on_frames(tmp_path):
     def poster(request):
         captured["url"] = request.full_url
         captured["auth"] = request.headers["Authorization"]
+        captured["agent"] = request.headers["User-agent"]
         captured["body"] = request.data
         return _Response()
 
     assert transcribe_groq(wav, api_key="groq-test", poster=poster) == "hello from groq"
     assert b"whisper-large-v3-turbo" in captured["body"]
     assert captured["auth"] == "Bearer groq-test"
+    assert captured["agent"].startswith("Jerry/")
     assert "groq-test" not in captured["url"]
 
     live = GeminiLiveSession(api_key="gem-test")

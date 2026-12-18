@@ -15,7 +15,8 @@ from pathlib import Path
 
 KOKORO_MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
 KOKORO_VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
-GEMINI_LIVE_MODEL = os.environ.get("GEMINI_LIVE_MODEL") or "models/gemini-2.0-flash-live-001"
+GEMINI_LIVE_MODEL = os.environ.get("GEMINI_LIVE_MODEL") or "models/gemini-2.5-flash-native-audio-latest"
+GEMINI_LIVE_OPTIONS = ("models/gemini-2.5-flash-native-audio-latest", "models/gemini-3.8-live")
 GEMINI_LIVE_URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 GROQ_STT_MODEL = "whisper-large-v3-turbo"
@@ -117,7 +118,11 @@ def transcribe_groq(wav: bytes, api_key: str = "", poster=None) -> str:
     request = urllib.request.Request(
         GROQ_STT_URL,
         data=body,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": f"multipart/form-data; boundary={boundary}"},
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "Jerry/0.1 (voice; +https://github.com/jerry-assistant/jerry-assistant)",
+        },
         method="POST",
     )
     send = poster or urllib.request.urlopen
@@ -172,10 +177,51 @@ class GeminiLiveSession:
             self.socket.send(json.dumps(message))
 
 
+def capture_wasapi(seconds: float = 2.0, mic: bool = True, audio_module=None) -> dict:
+    """Windows loopback plus the microphone. Other systems report that capture is unavailable."""
+
+    module = audio_module
+    if module is None:
+        try:
+            import pyaudiowpatch as module  # type: ignore
+        except ImportError:
+            return {"ok": False, "method": "wasapi_loopback", "mic": mic, "frames": 0, "reason": "pyaudiowpatch is not installed"}
+    pa = module.PyAudio()
+    try:
+        host = pa.get_host_api_info_by_type(module.paWASAPI)
+        speakers = pa.get_device_info_by_index(host["defaultOutputDevice"])
+        loop = speakers if speakers.get("isLoopbackDevice") else None
+        if loop is None:
+            for index in range(pa.get_device_count()):
+                info = pa.get_device_info_by_index(index)
+                if info.get("isLoopbackDevice") and speakers["name"] in info["name"]:
+                    loop = info
+                    break
+        if loop is None:
+            return {"ok": False, "method": "wasapi_loopback", "mic": mic, "frames": 0, "reason": "No loopback device"}
+        rate = int(loop["defaultSampleRate"])
+        stream = pa.open(
+            format=module.paInt16,
+            channels=max(1, int(loop["maxInputChannels"] or 1)),
+            rate=rate,
+            input=True,
+            frames_per_buffer=1024,
+            input_device_index=loop["index"],
+        )
+        frames = []
+        for _ in range(max(1, int(seconds * rate / 1024))):
+            frames.append(stream.read(1024, exception_on_overflow=False))
+        stream.stop_stream()
+        stream.close()
+        return {"ok": True, "method": "wasapi_loopback", "mic": mic, "frames": len(frames), "sample_rate": rate, "pcm": b"".join(frames)}
+    finally:
+        pa.terminate()
+
+
 def run_cascade(pcm, *, private: bool, quota, reply: str, groq_wav: bytes = b"", synthesize=None, local=None, groq=None, live=None) -> dict:
     from app.services.assistant_local import route_speech
 
-    chosen = route_speech(private=private, quota=quota, groq=groq is not None)
+    chosen = route_speech(private=private, quota=quota, groq=groq is not None, live_ready=live is not None)
     transcript = ""
     if chosen["stt"].startswith("gemini") and live is not None:
         transcript = live(pcm)

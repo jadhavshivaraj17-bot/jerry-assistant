@@ -246,17 +246,15 @@ class PageCue {
   final String key;
 }
 
-const _financialParts = {'payroll', 'payslip', 'payslips', 'salary', 'wages', 'banking', 'bank', 'statement', 'statements'};
+const _financialParts = {'payroll', 'payslip', 'payslips', 'salary', 'wages', 'banking', 'bank', 'statement', 'statements', 'payment'};
 
 bool _blockedPath(String path, List<String> excluded) {
   if (financialRefusal(path) != null) {
     return true;
   }
-  final names = {..._financialParts, ...excluded.map((name) => name.toLowerCase())};
-  final parts = path.split(RegExp(r'[\\/]')).map((part) => part.toLowerCase());
-  for (final part in parts) {
-    final stem = part.replaceAll(RegExp(r'\.[a-z0-9]+$'), '');
-    if (names.contains(part) || names.contains(stem)) {
+  final blob = path.toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ');
+  for (final name in {..._financialParts, ...excluded.map((item) => item.toLowerCase())}) {
+    if (blob.contains(name)) {
       return true;
     }
   }

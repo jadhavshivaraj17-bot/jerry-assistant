@@ -266,6 +266,15 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path build/windows/x64/runner/Release) {
+            Copy-Item "$env:GITHUB_WORKSPACE\client\windows\start-relay.ps1" build/windows/x64/runner/Release/
+            Copy-Item "$env:GITHUB_WORKSPACE\client\windows\README-WINDOWS.txt" build/windows/x64/runner/Release/README.txt
+            Copy-Item "$env:GITHUB_WORKSPACE\client\windows\check-vcruntime.ps1" build/windows/x64/runner/Release/
+            foreach ($dll in @("MSVCP140.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll")) {
+              $system = Join-Path $env:WINDIR "System32\$dll"
+              if (Test-Path $system) {
+                Copy-Item $system build/windows/x64/runner/Release/
+              }
+            }
             Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath jerry-windows.zip
             $hash = (Get-FileHash jerry-windows.zip -Algorithm SHA256).Hash.ToLower()
             "$hash  jerry-windows.zip" | Out-File -Encoding ascii jerry-windows.zip.sha256

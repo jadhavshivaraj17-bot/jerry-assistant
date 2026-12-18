@@ -80,6 +80,13 @@ class ChoiceIn(BaseModel):
     voice: str
 
 
+class AudioIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    wav_base64: str = ""
+    private: bool = True
+
+
 class CloneIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -131,6 +138,38 @@ def voices() -> dict:
 @router.post("/voice/preview")
 def preview(body: PreviewIn) -> dict:
     return preview_voice(body.engine, body.voice, body.text)
+
+
+@router.post("/voice/listen")
+def listen(body: AudioIn) -> dict:
+    import base64
+
+    from app.services.speech_runtime import transcribe_faster_whisper
+
+    raw = base64.b64decode(body.wav_base64) if body.wav_base64 else b""
+    try:
+        text = transcribe_faster_whisper(raw)
+        return {"provider": "faster_whisper", "text": text}
+    except Exception as exc:
+        return {"provider": "device", "text": "", "reason": exc.__class__.__name__}
+
+
+@router.post("/voice/cascade")
+def cascade(body: AudioIn) -> dict:
+    from app.services.assistant_local import VoiceQuota, route_speech
+
+    route = route_speech(private=body.private, quota=VoiceQuota(), live_ready=False)
+    route["wired"] = True
+    return route
+
+
+@router.post("/notes/capture")
+def notes_capture() -> dict:
+    from app.services.speech_runtime import capture_wasapi
+
+    heard = capture_wasapi(seconds=1.0, mic=True)
+    heard.pop("pcm", None)
+    return heard
 
 
 @router.post("/voice/choice")

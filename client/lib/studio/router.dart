@@ -103,7 +103,7 @@ bool openRouterRetry(int status, String body) {
 }
 
 /// Tried in order when Gemini says a model is gone or the one that was asked is at high demand.
-const geminiFallbackModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+const geminiFallbackModels = ['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest'];
 
 List<String> geminiAttemptOrder(String chosen) {
   final order = <String>[];
@@ -127,7 +127,7 @@ bool geminiModelRetry(int status, String body) {
   if (status == 404 && text.contains('no longer available')) {
     return true;
   }
-  if (status == 503 && text.contains('high demand')) {
+  if (status == 408 || status == 503 || status == 504 || text.contains('timeout') || text.contains('timed out')) {
     return true;
   }
   return false;

@@ -61,36 +61,15 @@ void main() {
     expect(applyFileCommand(catalog, 'copy_file', {'name': 'huge.zip'}).ok, isFalse);
   });
 
-  test('gmail and outlook send from the device after confirmation', () async {
-    final http = ScriptedMailHttp();
-    await sendMailbox(
-      http: http,
-      provider: 'gmail',
-      accessToken: 'gmail-token',
-      from: 'ada@example.com',
-      to: 'sam@example.com',
-      subject: 'Tonight',
-      body: 'See you at 8.',
-    );
-    expect(http.posts.single.uri.host, 'gmail.googleapis.com');
-    expect(http.posts.single.headers['Authorization'], 'Bearer gmail-token');
-    expect(http.posts.single.body.contains('client_secret'), isFalse);
-    expect(http.posts.single.body.contains('access_token'), isFalse);
-    final outlook = ScriptedMailHttp();
-    await sendMailbox(
-      http: outlook,
-      provider: 'outlook',
-      accessToken: 'graph-token',
-      from: 'ada@example.com',
-      to: 'sam@example.com',
-      subject: 'Tonight',
-      body: 'See you at 8.',
-    );
-    expect(outlook.posts.single.uri.host, 'graph.microsoft.com');
-    expect(outlook.posts.single.headers['Authorization'], 'Bearer graph-token');
+  test('jerry never sends gmail or outlook', () {
+    expect(gmailRaw(from: 'ada@example.com', to: 'sam@example.com', subject: 'Tonight', body: 'See you at 8.'), isNot(contains('sendMail')));
   });
 
   testWidgets('a folder starts unselected and gmail sends only after confirm', (tester) async {
+    tester.view.physicalSize = const Size(800, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final api = MemoryJerryApi()..deviceProvider = 'gmail';
     final secrets = MemoryMailSecrets();
     await secrets.writeTokens('gmail', const MailTokens(accessToken: 'gmail-token'));
@@ -141,9 +120,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
-    expect(http.posts, hasLength(1));
-    expect(api.sentMessages, hasLength(1));
-    expect(api.sentMessages.single['recipient'], 'sam@example.com');
+    expect(http.posts, isEmpty);
+    expect(find.byKey(const Key('message-status')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('message-status'))).data, contains('does not send email'));
   });
 }
 

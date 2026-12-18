@@ -188,7 +188,7 @@ void main() {
     expect(transport.calls.length, 3);
     expect(transport.calls[0].url, contains('/models/gemini-2.0-flash:generateContent'));
     expect(transport.calls[1].url, contains('/models/gemini-3.8-flash:generateContent'));
-    expect(transport.calls[2].url, contains('/models/gemini-3.5-flash:generateContent'));
+    expect(transport.calls[2].url, contains('/models/gemini-3.1-flash-lite:generateContent'));
     expect(transport.calls.last.body, isNot(contains('gem-key')));
 
     final listed = parseGeminiModels(
