@@ -12,7 +12,18 @@ void main() {
         home: WeeklyReportsScreen(
           onHome: () {},
           onUpload: (_) async => ['tracker.xlsx'],
-          onBuild: (job, files) async {},
+          onBuild: (job, files, {bool preview = false, bool confirmed = false}) async {
+            if (preview) {
+              return {
+                'needs_confirmation': true,
+                'diff': [
+                  {'slide': 1, 'old': '35%', 'new': '55%', 'from_tracker': true},
+                  {'slide': 2, 'old': 'Safety 10%', 'new': 'Safety 90%', 'from_tracker': false},
+                ],
+              };
+            }
+            return {'ok': confirmed};
+          },
           onOpen: (_) {},
           jobs: const [
             ReportJob(
@@ -33,7 +44,11 @@ void main() {
     await tester.pump();
     expect(find.textContaining('tracker.xlsx'), findsOneWidget);
     await tester.tap(find.byKey(const Key('job-build-weekly progress')));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('35%'), findsOneWidget);
+    expect(find.textContaining('not from the tracker'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('deck-confirm')));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Built weekly progress'), findsOneWidget);
     expect(find.text('weekly-progress-v1.docx'), findsOneWidget);
     expect(find.byKey(const Key('import-job-pack')), findsOneWidget);
@@ -76,9 +91,9 @@ void main() {
               imported = path;
               return 'Imported $path';
             },
-            build: (name, files) async {
+            build: (name, files, {bool preview = false, bool confirmed = false}) async {
               built.addAll(files);
-              return 'Built $name';
+              return {'speech': 'Built $name', 'diff': <Map<String, dynamic>>[]};
             },
             open: (path) async => opened.add(path),
             pickPack: () async => 'jobs-pack.json',

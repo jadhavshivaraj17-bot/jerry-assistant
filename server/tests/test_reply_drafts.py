@@ -95,9 +95,37 @@ def test_weekday_morning_prepare_calls_the_mailbox(tmp_path):
     weekend = prepare_due(book, [message], provider="outlook", poster=poster, now=datetime(2026, 12, 19, 8))
     assert weekend["ran"] is False and calls == []
     morning = prepare_due(book, [{**message, "id": "m5"}], provider="outlook", poster=poster, now=datetime(2026, 12, 15, 8))
-    book.close()
     assert morning["ran"] is True and morning["count"] == 1 and morning["sent"] is False
     assert calls[0] == "POST"
+    calls.clear()
+    mixed = prepare_due(
+        book,
+        [
+            {**message, "id": "m5"},
+            {**message, "id": "news", "sender": "noreply@example.com", "subject": "Newsletter"},
+            {**message, "id": "cc", "to": [], "cc": ["owner@example.com"]},
+            {**message, "id": "pay", "subject": "Payroll", "body": "Please see the payroll."},
+        ],
+        provider="outlook",
+        poster=poster,
+        now=datetime(2026, 12, 15, 8),
+        force=True,
+    )
+    actions = {item["id"]: item["action"] for item in mixed["results"]}
+    assert actions["m5"] == "duplicate"
+    assert actions["news"] == "skip"
+    assert actions["cc"] == "skip"
+    assert actions["pay"] == "flag"
+    assert calls == []
+    assert "please find" in prepare_due(
+        book,
+        [{**message, "id": "fresh"}],
+        provider="outlook",
+        poster=poster,
+        now=datetime(2026, 12, 15, 8),
+        force=True,
+    )["results"][0]["body"].lower()
+    book.close()
 
 
 def test_provider_drafts_use_create_reply_and_never_send():

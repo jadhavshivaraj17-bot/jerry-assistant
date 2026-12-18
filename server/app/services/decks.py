@@ -41,6 +41,8 @@ def update_deck(
     data_date: str | datetime | None = None,
     logs: list[str] | None = None,
     confirmed: bool = False,
+    preview: bool = False,
+    programme: bool = False,
     max_unexpected: int = 3,
 ) -> dict:
     violations = review_progress(previous, activities, rules)
@@ -74,15 +76,27 @@ def update_deck(
     for slide_index, slide in enumerate(deck.slides):
         for shape in list(slide.shapes):
             try:
-                _edit_shape(shape, activities, prior, lookahead, when, image, slide, logs or [], on_cover=slide_index == 0)
+                _edit_shape(
+                    shape,
+                    activities,
+                    prior,
+                    lookahead,
+                    when,
+                    image,
+                    slide,
+                    logs or [],
+                    on_cover=slide_index == 0,
+                    programme=programme,
+                )
             except Exception as exc:
                 warnings.append(f"slide {slide_index + 1}: {exc.__class__.__name__}")
             if getattr(shape, "has_chart", False):
                 warnings.extend(_edit_chart(shape.chart, activities, slide_index + 1))
+        _bump_nearby_numbers(slide)
     after = _snapshot(deck)
-    diff = _diff(before, after)
-    unexpected = [item for item in diff if not item["expected"]]
-    if len(unexpected) > max_unexpected and not confirmed:
+    diff = _diff(before, after, activities)
+    unexpected = [item for item in diff if not item["expected"] or item.get("from_tracker") is False]
+    if preview or (len(unexpected) > max_unexpected and not confirmed):
         dest.unlink(missing_ok=True)
         preview = "; ".join(f"slide {item['slide']}: {item['old']} -> {item['new']}" for item in unexpected[:8])
         return {
@@ -103,14 +117,14 @@ def update_deck(
     return {"saved": True, "violations": [], "warnings": warnings, "diff": diff, "path": str(dest), "sent": False}
 
 
-def _edit_shape(shape, activities, prior, lookahead, when, image, slide, logs, *, on_cover: bool) -> None:
+def _edit_shape(shape, activities, prior, lookahead, when, image, slide, logs, *, on_cover: bool, programme: bool = False) -> None:
     if getattr(shape, "has_text_frame", False):
-        _edit_frame(shape.text_frame, activities, prior, lookahead, when, logs, on_cover=on_cover)
+        _edit_frame(shape.text_frame, activities, prior, lookahead, when, logs, on_cover=on_cover, programme=programme)
         if image and re.search(r"\[photo\]|photo placeholder", shape.text_frame.text, re.I):
             _set_runs(shape.text_frame, "")
             slide.shapes.add_picture(image, shape.left, shape.top, shape.width, shape.height)
     if getattr(shape, "has_table", False):
-        _edit_table(shape.table, activities, prior, when, on_cover=on_cover)
+        _edit_table(shape.table, activities, prior, when, on_cover=on_cover, programme=programme)
 
 
 def _set_runs(frame, text: str) -> None:
@@ -175,37 +189,107 @@ def _letter_spaced(text: str) -> bool:
 
 
 def _bump_report_text(text: str) -> str:
+    """Bump a report number in the same text. A number followed by % is not a report number."""
+
+    if re.search(r"(?i)last\s+week\s+report\s+\d+\s*%|(?:^|\s)report\s+\d+\s*%", text or ""):
+        return text
     compact = re.sub(r"(?<=\w)\s+(?=\w)", "", text) if _letter_spaced(text) else text
     match = re.search(r"(?i)(weekly\s+report\s*|report\s*(?:no\.?|number|#|-)?\s*|week\s+no\.?\s*)(\d+)", compact)
     if not match or _monthly_report(compact, match.start()):
+        return text
+    if match.end() < len(compact) and compact[match.end() : match.end() + 1] == "%":
         return text
     number = str(int(match.group(2)) + 1)
     if _letter_spaced(text):
         return re.sub(r"\d(?:\s+\d)+", " ".join(number), text, count=1)
     found = re.search(r"(?i)((?:weekly\s+report|report|week\s+no\.?)\s*(?:no\.?|number|#|-)?\s*)(\d+)", text)
-    if not found:
+    if not found or (found.end() < len(text) and text[found.end() : found.end() + 1] == "%"):
         return text
     return text[: found.start(2)] + number + text[found.end(2) :]
+
+
+_REPORT_LABEL = re.compile(r"(?i)^\s*(?:weekly\s+report\s+no\.?|week\s+no\.?|report\s*(?:no\.?|-)?)\s*$")
+
+
+def _number_token(text: str) -> tuple[int, bool] | None:
+    raw = (text or "").strip()
+    if not raw or "%" in raw:
+        return None
+    if re.fullmatch(r"\d(?:\s+\d)+", raw):
+        return int(re.sub(r"\s+", "", raw)), True
+    if re.fullmatch(r"\d+", raw):
+        return int(raw), False
+    return None
+
+
+def _write_number(value: int, spaced: bool) -> str:
+    text = str(value)
+    return " ".join(text) if spaced else text
+
+
+def _set_shape_text(shape, new: str) -> None:
+    frame = shape.text_frame
+    paragraph = frame.paragraphs[0]
+    runs = list(paragraph.runs)
+    if runs:
+        runs[0].text = new
+        for run in runs[1:]:
+            run.text = ""
+    else:
+        paragraph.text = new
+
+
+def _bump_nearby_numbers(slide) -> None:
+    """The number often sits in the next box to the right or just below the label."""
+
+    shapes = [shape for shape in slide.shapes if getattr(shape, "has_text_frame", False)]
+    limit = 914400
+    for label in shapes:
+        text = label.text_frame.text.strip()
+        if not _REPORT_LABEL.match(text) or re.search(r"(?i)monthly\s+progress|last\s+week", text):
+            continue
+        best = None
+        best_distance = None
+        label_right = label.left + label.width
+        label_bottom = label.top + label.height
+        for other in shapes:
+            if other is label or _number_token(other.text_frame.text) is None:
+                continue
+            to_the_right = other.left >= label_right - 80000 and abs(other.top - label.top) <= limit
+            below = other.top >= label_bottom - 80000 and abs(other.left - label.left) <= limit
+            if not to_the_right and not below:
+                continue
+            distance = abs(other.left - label_right) + abs(other.top - label.top)
+            if best is None or distance < best_distance:
+                best = other
+                best_distance = distance
+        if best is None or best_distance > limit * 2:
+            continue
+        value, spaced = _number_token(best.text_frame.text)
+        _set_shape_text(best, _write_number(value + 1, spaced))
 
 
 _DATE_LABEL = re.compile(r"(?i)(?:data\s+date|cut-?off\s+date|reporting\s+period|week\s+ending)\s*[:\-]?\s*$")
 
 
-def _label_before(text: str, start: int) -> bool:
-    return bool(_DATE_LABEL.search(text[max(0, start - 40) : start]))
+def _label_before(text: str, start: int, *, programme: bool = False) -> bool:
+    window = text[max(0, start - 48) : start]
+    if re.search(r"(?i)program(?:me)?\s+data\s+date\s*[:\-]?\s*$", window) and not programme:
+        return False
+    return bool(_DATE_LABEL.search(window))
 
 
-def _replace_dates(text: str, when: datetime | None, *, on_cover: bool = False) -> str:
+def _replace_dates(text: str, when: datetime | None, *, on_cover: bool = False, programme: bool = False) -> str:
     if when is None:
         return text
 
     def dated(match: re.Match) -> str:
-        if not _label_before(text, match.start()):
+        if not _label_before(text, match.start(), programme=programme):
             return match.group(0)
         return _like(match.group(0), when)
 
     def ranged(match: re.Match) -> str:
-        if not (on_cover or _label_before(text, match.start())):
+        if not (on_cover or _label_before(text, match.start(), programme=programme)):
             return match.group(0)
         return _week_range(when)
 
@@ -255,11 +339,11 @@ def _replace_logs(text: str, logs: list[str]) -> str:
     return text[:body_at] + "; ".join(logs)
 
 
-def _edit_frame(frame, activities, prior, lookahead, when, logs, *, on_cover: bool) -> None:
+def _edit_frame(frame, activities, prior, lookahead, when, logs, *, on_cover: bool, programme: bool = False) -> None:
     for paragraph in list(frame.paragraphs):
         runs = list(paragraph.runs)
         original = "".join(run.text for run in runs) if runs else paragraph.text
-        updated = _bump_text(original, activities, prior, lookahead, when, logs, on_cover=on_cover)
+        updated = _bump_text(original, activities, prior, lookahead, when, logs, on_cover=on_cover, programme=programme)
         if updated == original:
             continue
         if runs:
@@ -270,8 +354,8 @@ def _edit_frame(frame, activities, prior, lookahead, when, logs, *, on_cover: bo
             paragraph.text = updated
 
 
-def _bump_text(text: str, activities, prior, lookahead: str, when: datetime | None, logs: list[str], *, on_cover: bool = False) -> str:
-    updated = _replace_dates(_bump_report_text(text), when, on_cover=on_cover)
+def _bump_text(text: str, activities, prior, lookahead: str, when: datetime | None, logs: list[str], *, on_cover: bool = False, programme: bool = False) -> str:
+    updated = _replace_dates(_bump_report_text(text), when, on_cover=on_cover, programme=programme)
     updated = _replace_lookahead(updated, lookahead)
     updated = _replace_logs(updated, logs)
     for row in activities:
@@ -287,27 +371,29 @@ def _bump_text(text: str, activities, prior, lookahead: str, when: datetime | No
     return updated
 
 
-def _edit_table(table, activities, prior, when: datetime | None, *, on_cover: bool = False) -> None:
+def _edit_table(table, activities, prior, when: datetime | None, *, on_cover: bool = False, programme: bool = False) -> None:
     rows = list(table.rows)
     for row_index, row in enumerate(rows):
         cells = list(row.cells)
         for index, cell in enumerate(cells):
-            updated = _replace_dates(_bump_report_text(cell.text), when, on_cover=on_cover)
+            updated = _replace_dates(_bump_report_text(cell.text), when, on_cover=on_cover, programme=programme)
             if updated != cell.text:
                 cell.text = updated
             label = cell.text.strip()
             if re.search(r"(?i)monthly\s+progress\s+report", label):
                 continue
-            if re.fullmatch(r"(?i)(?:weekly\s+)?(?:report|week)\s+no\.?", label):
+            if _REPORT_LABEL.match(label) and not re.search(r"(?i)monthly\s+progress|last\s+week", label):
                 target = cells[index + 1] if index + 1 < len(cells) else None
-                if target is not None and re.fullmatch(r"\d+", target.text.strip()):
-                    target.text = str(int(target.text.strip()) + 1)
+                token = _number_token(target.text) if target is not None else None
+                if token is not None:
+                    value, spaced = token
+                    target.text = _write_number(value + 1, spaced)
             if when is not None and _DATE_LABEL.search(label):
                 target = cells[index + 1] if index + 1 < len(cells) else None
                 if target is not None and target.text.strip():
                     target.text = _like(target.text, when)
                 elif cell.text.strip():
-                    cell.text = _replace_dates(cell.text, when)
+                    cell.text = _replace_dates(cell.text, when, programme=programme)
     headers = [cell.text.strip().lower() for cell in rows[0].cells]
     actual_at = next((index for index, header in enumerate(headers) if any(word in header for word in ("actual", "progress", "complete"))), None)
     name_at = next((index for index, header in enumerate(headers) if any(word in header for word in ("activity", "description", "task"))), 0)
@@ -379,6 +465,22 @@ def _snapshot(deck) -> list[list[str]]:
     return pages
 
 
+def _tracker_numbers(activities) -> set[str]:
+    numbers = set()
+    for row in activities or []:
+        number = float(row.get("actual") or 0)
+        numbers.add(str(int(number)) if number.is_integer() else str(number))
+    return numbers
+
+
+def _from_tracker(old: str, new: str, activities) -> bool:
+    percents = re.findall(r"(\d+(?:\.\d+)?)\s*%", f"{new}")
+    if not percents:
+        return True
+    allowed = _tracker_numbers(activities)
+    return all(item in allowed for item in percents)
+
+
 def _expected_change(old: str, new: str) -> bool:
     blob = f"{old}\n{new}".lower()
     if re.search(r"report|week\s+no", blob):
@@ -394,7 +496,7 @@ def _expected_change(old: str, new: str) -> bool:
     return False
 
 
-def _diff(before: list[list[str]], after: list[list[str]]) -> list[dict]:
+def _diff(before: list[list[str]], after: list[list[str]], activities=None) -> list[dict]:
     changes = []
     for index, (old_lines, new_lines) in enumerate(zip(before, after), start=1):
         width = max(len(old_lines), len(new_lines))
@@ -403,7 +505,16 @@ def _diff(before: list[list[str]], after: list[list[str]]) -> list[dict]:
             new = new_lines[line] if line < len(new_lines) else ""
             if old == new:
                 continue
-            changes.append({"slide": index, "old": old, "new": new, "expected": _expected_change(old, new)})
+            from_tracker = _from_tracker(old, new, activities)
+            changes.append(
+                {
+                    "slide": index,
+                    "old": old,
+                    "new": new,
+                    "expected": _expected_change(old, new) and from_tracker,
+                    "from_tracker": from_tracker,
+                }
+            )
     return changes
 
 

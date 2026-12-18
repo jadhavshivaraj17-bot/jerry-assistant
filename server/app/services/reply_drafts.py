@@ -110,7 +110,28 @@ def eligible(message: dict, *, owner: str) -> str | None:
     return None
 
 
-def draft_reply(message: dict, profile: dict, *, thread: list[str] | None = None, private: bool = True) -> dict:
+def draft_llm(message: dict, profile: dict) -> str:
+    """Use a configured local or free model when one is already available. Otherwise the style profile is enough."""
+
+    import os
+
+    if not any(os.environ.get(name) for name in ("JERRY_OLLAMA_URL", "JERRY_LOCAL_GGUF", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY")):
+        return ""
+    from app.services.speech_runtime import answer_with_free_models
+
+    prompt = (
+        f"Write a short email reply. Greeting: {profile.get('greeting') or 'Hello,'}. "
+        f"Sign-off: {profile.get('signoff') or 'Regards,'}. Subject: {message.get('subject') or 'this'}. "
+        f"Their note: {message.get('body') or ''}. Two or three sentences. Do not send it."
+    )
+    text = answer_with_free_models(prompt, private=not bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENROUTER_API_KEY")))
+    lowered = text.lower()
+    if "local model" in lowered or "needs the laptop" in lowered:
+        return ""
+    return text
+
+
+def draft_reply(message: dict, profile: dict, *, thread: list[str] | None = None, private: bool = True, reply_fn=None) -> dict:
     reason = eligible(message, owner=message.get("owner") or "")
     if reason == "financial":
         return {"action": "flag", "label": "needs your attention", "speech": FINANCIAL_REFUSAL, "sent": False}
@@ -123,7 +144,11 @@ def draft_reply(message: dict, profile: dict, *, thread: list[str] | None = None
     greeting = profile.get("greeting") or "Hello,"
     signoff = profile.get("signoff") or "Regards,"
     check = " [CHECK]" if unsure else ""
-    body = f"{greeting}\n\nThanks for the note on {message.get('subject') or 'this'}.{check}\nI will look at the points you raised.\n\n{signoff}"
+    subject = message.get("subject") or "this"
+    phrase = str(profile.get("phrases") or "").strip()
+    lead = f"{phrase} the points on {subject}." if phrase else f"I read your note on {subject} and will answer the points you raised."
+    written = str(reply_fn(message, profile) or "").strip() if callable(reply_fn) else ""
+    body = written or f"{greeting}\n\n{lead}{check}\n\n{signoff}"
     if private:
         body = f"{body}\n\n(Private mode: this draft used only the local style profile.)"
     if context and not private:
@@ -138,8 +163,8 @@ def draft_reply(message: dict, profile: dict, *, thread: list[str] | None = None
     }
 
 
-def save_draft(book: StyleBook, message: dict, profile: dict, *, private: bool = True) -> dict:
-    prepared = draft_reply(message, profile, private=private)
+def save_draft(book: StyleBook, message: dict, profile: dict, *, private: bool = True, reply_fn=None) -> dict:
+    prepared = draft_reply(message, profile, private=private, reply_fn=reply_fn)
     if prepared["action"] != "draft":
         return prepared
     try:
@@ -189,10 +214,10 @@ def save_gmail_draft(thread_id: str, body: str, *, subject: str, poster) -> dict
     return {"saved": True, "folder": "Drafts", "id": str((created or {}).get("id") or ""), "sent": False, "threadId": thread_id}
 
 
-def prepare_reply(book: StyleBook, message: dict, *, provider: str, poster, private: bool = True) -> dict:
+def prepare_reply(book: StyleBook, message: dict, *, provider: str, poster, private: bool = True, reply_fn=None) -> dict:
     """Save the local draft and create the matching mailbox draft. Nothing is sent."""
 
-    prepared = save_draft(book, message, book.profile(), private=private)
+    prepared = save_draft(book, message, book.profile(), private=private, reply_fn=reply_fn or draft_llm)
     if prepared.get("action") != "draft":
         return prepared
     if provider == "outlook":
@@ -213,17 +238,26 @@ def weekday_morning(now: datetime) -> bool:
     return now.weekday() < 5 and 7 <= now.hour < 10
 
 
-def prepare_due(book: StyleBook, messages: list[dict], *, provider: str, poster, now: datetime, private: bool = True) -> dict:
-    """Weekday morning is the scheduled prepare. Other times leave the mailbox alone."""
+def prepare_due(book: StyleBook, messages: list[dict], *, provider: str, poster, now: datetime, private: bool = True, force: bool = False) -> dict:
+    """Weekday morning is the scheduled prepare. The Drafts button passes force=True."""
 
-    if not weekday_morning(now):
-        return {"ran": False, "count": 0, "sent": False, "speech": "Drafts wait for a weekday morning."}
+    if not force and not weekday_morning(now):
+        return {"ran": False, "count": 0, "flagged": 0, "results": [], "sent": False, "speech": "Drafts wait for a weekday morning."}
+    results = []
     count = 0
+    flagged = 0
     for message in messages:
         result = prepare_reply(book, message, provider=provider, poster=poster, private=private)
-        if result.get("action") == "draft" and result.get("mailbox"):
+        action = result.get("action") or "skip"
+        if action == "draft" and result.get("mailbox"):
             count += 1
-    return {"ran": True, "count": count, "sent": False, "speech": spoken_summary(count)}
+        if action == "flag":
+            flagged += 1
+        results.append({"id": str(message.get("id") or ""), "action": action, "body": result.get("body") or "", "label": result.get("label") or ""})
+    speech = spoken_summary(count)
+    if flagged:
+        speech += f" {flagged} need your attention and were not drafted."
+    return {"ran": True, "count": count, "flagged": flagged, "results": results, "sent": False, "speech": speech}
 
 
 def spoken_summary(count: int, *, folder: str = "Drafts") -> str:

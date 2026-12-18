@@ -207,8 +207,23 @@ class RelayVoice {
     return _post('/api/assistant/jobs/import', {'path': path}, acceptClientError: true);
   }
 
-  Future<Map<String, dynamic>?> updateJob(String name, List<String> files) {
-    return _post('/api/assistant/jobs/update', {'name': name, 'files': files, 'confirmed': true, 'private': privateMode});
+  Future<Map<String, dynamic>?> updateJob(String name, List<String> files, {bool preview = false, bool confirmed = false}) {
+    return _post('/api/assistant/jobs/update', {
+      'name': name,
+      'files': files,
+      'confirmed': confirmed,
+      'preview': preview,
+      'private': privateMode,
+    });
+  }
+
+  Future<Map<String, dynamic>?> prepareDrafts(List<Map<String, dynamic>> messages, {required String owner, required String provider, required bool scheduled}) {
+    return _post('/api/assistant/drafts/prepare', {
+      'owner': owner,
+      'provider': provider,
+      'scheduled': scheduled,
+      'messages': messages,
+    });
   }
 
   Future<void> openReport(String path) async {

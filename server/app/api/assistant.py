@@ -351,3 +351,52 @@ def travel(body: TextIn) -> dict:
 @router.post("/agent/plan")
 def agent(body: TextIn) -> dict:
     return plan_agent(body.text, body.files)
+
+
+class DraftsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    messages: list[dict] = Field(default_factory=list)
+    provider: str = "outlook"
+    owner: str = ""
+    scheduled: bool = False
+
+
+@router.post("/drafts/prepare")
+def prepare_drafts(body: DraftsIn) -> dict:
+    """Apply the weekday draft rules. The phone writes the mailbox draft. Nothing is sent."""
+
+    from datetime import datetime
+    from pathlib import Path
+
+    from app.services.reply_drafts import StyleBook, prepare_due
+
+    root = Path(os.environ.get("JERRY_DATA_DIR") or ".jerry")
+    root.mkdir(parents=True, exist_ok=True)
+    book = StyleBook(root / "style.sqlite")
+    try:
+        messages = []
+        for item in body.messages:
+            message = dict(item)
+            if body.owner and not message.get("owner"):
+                message["owner"] = body.owner
+            messages.append(message)
+        calls = []
+
+        def poster(method, url, payload):
+            calls.append({"method": method, "url": url})
+            return {"id": "planned"}
+
+        result = prepare_due(
+            book,
+            messages,
+            provider=body.provider,
+            poster=poster,
+            now=datetime.now(),
+            force=not body.scheduled,
+        )
+        result["calls"] = calls
+        result["sent"] = False
+        return result
+    finally:
+        book.close()

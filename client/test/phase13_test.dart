@@ -175,6 +175,7 @@ void main() {
     });
     final secrets = MemoryMailSecrets();
     await secrets.writeTokens('outlook', const MailTokens(accessToken: 'token'));
+    var scheduledCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: MessagesScreen(
@@ -183,9 +184,24 @@ void main() {
           sms: ScriptedSms(),
           mailbox: ScriptedMailbox([
             const MailNote(sender: 'site@example.com', subject: 'Weekly', body: 'Please confirm the dates.', id: 'm1', provider: 'outlook'),
+            const MailNote(sender: 'noreply@example.com', subject: 'Newsletter', body: 'Unsubscribe', id: 'news', provider: 'outlook'),
           ]),
           mailHttp: http,
           secrets: secrets,
+          clock: () => DateTime(2026, 12, 15, 8),
+          onPrepare: (notes, {required bool scheduled}) async {
+            if (scheduled) {
+              scheduledCalls += 1;
+            }
+            return {
+              'speech': 'I prepared 1 drafts in your Drafts folder. I will not send them.',
+              'sent': false,
+              'results': [
+                {'id': 'm1', 'action': 'draft', 'body': 'Hello,\n\nPlease find the points on Weekly.\n\nRegards,'},
+                {'id': 'news', 'action': 'skip'},
+              ],
+            };
+          },
         ),
       ),
     );
@@ -194,7 +210,10 @@ void main() {
     await tester.tap(find.byKey(const Key('prepare-drafts')));
     await tester.pump();
     await tester.pump();
-    expect(http.posts.any((call) => call.uri.path.endsWith('/createReply')), isTrue);
+    expect(scheduledCalls, greaterThan(0));
+    expect(http.posts.where((call) => call.uri.path.endsWith('/createReply')).length, 2);
+    expect(http.posts.every((call) => call.uri.path.contains('/m1/')), isTrue);
+    expect(http.patches.first.body, contains('Please find'));
     expect(http.posts.any((call) => call.uri.path.toLowerCase().contains('sendmail')), isFalse);
     expect(find.textContaining('will not send'), findsWidgets);
   });

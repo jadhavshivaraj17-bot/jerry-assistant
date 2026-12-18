@@ -41,6 +41,7 @@ class UpdateIn(BaseModel):
     files: list[str] = Field(default_factory=list)
     notes: str = ""
     confirmed: bool = False
+    preview: bool = False
     private: bool = True
 
 
@@ -84,7 +85,14 @@ def teach(body: TeachIn) -> dict:
 
 @router.post("/update")
 def update(body: UpdateIn) -> dict:
-    return store().update(body.name, files=body.files, notes=body.notes, confirmed=body.confirmed, private=body.private)
+    return store().update(
+        body.name,
+        files=body.files,
+        notes=body.notes,
+        confirmed=body.confirmed,
+        preview=body.preview,
+        private=body.private,
+    )
 
 
 @router.post("/correct")

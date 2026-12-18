@@ -312,7 +312,55 @@ def _level_percent(value) -> tuple[str, int, float] | None:
     return label, level, percent
 
 
-def _progress_from_dicts(rows: list[dict]) -> list[dict]:
+def level_policy(rules: list[str]) -> tuple[int | None, float]:
+    total = None
+    done_at = 100.0
+    for rule in rules or []:
+        count = re.search(r"(\d+)\s+levels", rule, re.I)
+        if count:
+            total = int(count.group(1))
+        threshold = re.search(r">=\s*(\d+(?:\.\d+)?)\s*%", rule)
+        if threshold and re.search(r"floor|level", rule, re.I):
+            done_at = float(threshold.group(1))
+    return total, done_at
+
+
+def rollup_levels(text: str, *, total: int | None = None, done_at: float = 100, completed: bool = False) -> dict | None:
+    """(completed levels + partial %) / total levels. A bare 'Level N' is 100% only in a completed column."""
+
+    parsed = []
+    for line in str(text or "").splitlines():
+        match = re.match(r"(?i)^\s*level\s+(\d+)\s*(?:-\s*(\d+(?:\.\d+)?)\s*%)?\s*$", line.strip())
+        if not match:
+            continue
+        if match.group(2) is None and not completed:
+            continue
+        parsed.append((int(match.group(1)), 100.0 if match.group(2) is None else float(match.group(2))))
+    if not parsed:
+        return None
+    complete = [level for level, percent in parsed if percent + 0.01 >= done_at]
+    partials = [(level, percent) for level, percent in parsed if percent + 0.01 < done_at]
+    completed_count = max(complete) if complete else 0
+    partial = 0.0
+    if partials:
+        level, percent = max(partials, key=lambda item: item[0])
+        if level > completed_count:
+            completed_count = max(level - 1, 0)
+            partial = percent / 100
+    total_levels = total or max(level for level, _percent in parsed)
+    if total_levels <= 0:
+        return None
+    actual = round((completed_count + partial) / total_levels * 100, 2)
+    explanation = f"{completed_count} levels complete"
+    if partial:
+        explanation += f" plus {round(partial * 100):g}% of the next level"
+    explanation += f", out of {total_levels}."
+    if done_at < 100:
+        explanation += f" A floor counts done at {done_at:g}% or more."
+    return {"actual": actual, "floor": f"Level {max(level for level, _percent in parsed)}", "explanation": explanation}
+
+
+def _progress_from_dicts(rows: list[dict], *, total: int | None = None, done_at: float = 100, completed: bool = False) -> list[dict]:
     grouped: dict[str, dict] = {}
     order: list[str] = []
     for row in rows:
@@ -342,8 +390,13 @@ def _progress_from_dicts(rows: list[dict]) -> list[dict]:
                 "floor": str(mapped.get("floor") or ""),
                 "status": str(mapped.get("status") or ""),
                 "_level": -1,
+                "_lines": [],
             }
         item = grouped[name]
+        for value in row.values():
+            text = str(value or "")
+            if re.search(r"(?i)level\s+\d+", text) and ("\n" in text or (completed and re.match(r"(?i)^\s*level\s+\d+\s*$", text.strip()))):
+                item["_lines"].append(text)
         if levels:
             label, level, percent = max(levels, key=lambda row: row[1])
             if level >= int(item["_level"]):
@@ -357,7 +410,14 @@ def _progress_from_dicts(rows: list[dict]) -> list[dict]:
     activities = []
     for name in order:
         item = grouped[name]
+        lines = item.pop("_lines", [])
         item.pop("_level", None)
+        if lines and (total or any("\n" in line for line in lines)):
+            rolled = rollup_levels("\n".join(lines), total=total, done_at=done_at, completed=completed)
+            if rolled:
+                item["actual"] = rolled["actual"]
+                item["floor"] = rolled["floor"]
+                item["explanation"] = rolled["explanation"]
         activities.append(item)
     return activities
 
@@ -444,7 +504,20 @@ def _matrix_is_progress(matrix: list[tuple]) -> bool:
     return False
 
 
-def parse_tracker(path: str) -> list[dict]:
+def _header_levels(matrix: list[tuple]) -> tuple[int | None, bool]:
+    total = None
+    completed = False
+    for row in matrix[:8]:
+        text = " ".join(str(cell or "") for cell in row)
+        count = re.search(r"(?i)(\d+)\s+levels|levels?\s+\d+\s*[-–]\s*(\d+)", text)
+        if count:
+            total = int(count.group(1) or count.group(2))
+        if re.search(r"(?i)completed", text):
+            completed = True
+    return total, completed
+
+
+def parse_tracker(path: str, *, total_levels: int | None = None, done_at: float = 100) -> list[dict]:
     """Read a progress sheet. Counts without a percent source are not progress."""
 
     if _comments_path(path) or _log_sheet(Path(path).name):
@@ -452,18 +525,14 @@ def parse_tracker(path: str) -> list[dict]:
     file = Path(path)
     if file.suffix.lower() in {".xlsx", ".xlsm"}:
         matrix = _xlsx_matrix(file.read_bytes())
-        if not _matrix_is_progress(matrix):
-            return []
-        return _progress_from_dicts(_dicts_from_matrix(matrix))
-    lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
-    matrix = [tuple(next(csv.reader([line]))) for line in lines if line.strip()]
+    else:
+        lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
+        matrix = [tuple(next(csv.reader([line]))) for line in lines if line.strip()]
     if not _matrix_is_progress(matrix):
         return []
-    dicts = _dicts_from_matrix(matrix)
-    if not dicts:
-        with file.open(newline="", encoding="utf-8") as handle:
-            dicts = list(csv.DictReader(handle))
-    return _progress_from_dicts(dicts)
+    header_total, completed = _header_levels(matrix)
+    total = total_levels or header_total
+    return _progress_from_dicts(_dicts_from_matrix(matrix), total=total, done_at=done_at, completed=completed)
 
 
 def _num(value) -> float:
@@ -573,6 +642,7 @@ def render_report(job: dict, diff: dict, *, version: int) -> dict:
     folder = Path(job["output_folder"])
     folder.mkdir(parents=True, exist_ok=True)
     ext = job.get("output_format") or "docx"
+    deck_diff: list = []
     path = folder / f"{_slug(job['name'])}-v{version}.{ext}"
     if path.exists() and not job.get("confirmed"):
         return {"needs_confirmation": True, "path": str(path), "speech": f"{path.name} already exists. I will not overwrite it until you confirm.", "sent": False}
@@ -590,6 +660,8 @@ def render_report(job: dict, diff: dict, *, version: int) -> dict:
             data_date=job.get("data_date"),
             logs=job.get("logs") or [],
             confirmed=bool(job.get("confirmed")),
+            preview=bool(job.get("preview")),
+            programme=bool(job.get("programme")),
         )
         if outcome.get("needs_confirmation"):
             return {
@@ -611,6 +683,7 @@ def render_report(job: dict, diff: dict, *, version: int) -> dict:
                 "sent": False,
                 "summary": "",
             }
+        deck_diff = outcome.get("diff") or []
     elif ext == "pdf":
         path.write_bytes(_pdf(title, blocks))
     elif ext == "xlsx":
@@ -618,7 +691,15 @@ def render_report(job: dict, diff: dict, *, version: int) -> dict:
     else:
         path.write_bytes(_docx(title, blocks, diff["activities"]))
     summary = narrative["Summary"][:240]
-    return {"needs_confirmation": False, "path": str(path), "summary": summary, "speech": summary, "sent": False, "sections": blocks}
+    return {
+        "needs_confirmation": False,
+        "path": str(path),
+        "summary": summary,
+        "speech": summary,
+        "diff": deck_diff,
+        "sent": False,
+        "sections": blocks,
+    }
 
 
 def _slug(name: str) -> str:
@@ -953,6 +1034,7 @@ def import_pack(store: JobStore, pack_path: str, *, data_dir: str) -> dict:
     if errors:
         return {"ok": False, "errors": errors, "sent": False}
     saved = []
+    updated = []
     for job in payload["jobs"]:
         sample_text = []
         for relative in job["sample_files"]:
@@ -982,8 +1064,18 @@ def import_pack(store: JobStore, pack_path: str, *, data_dir: str) -> dict:
         )
         if not result.get("ok"):
             return {**result, "errors": [result.get("speech") or "refused"]}
-        saved.append(result["id"])
-    return {"ok": True, "ids": saved, "count": len(saved), "speech": f"I learned {len(saved)} jobs. Nothing was sent.", "sent": False}
+        if result.get("updated"):
+            updated.append(result["id"])
+        else:
+            saved.append(result["id"])
+    return {
+        "ok": True,
+        "ids": saved + updated,
+        "updated": updated,
+        "count": len(saved) + len(updated),
+        "speech": f"I learned {len(saved)} jobs and updated {len(updated)}. Nothing was sent.",
+        "sent": False,
+    }
 
 
 class JobStore:
@@ -1054,6 +1146,28 @@ class JobStore:
         refused = _refused(instruction) or _refused(json.dumps(template), cards=False) or _refused(update_procedure)
         if refused:
             return {"ok": False, "refused": True, "speech": refused, "sent": False}
+        existing = self._db.execute("select id from jobs where lower(name) = lower(?)", (name.strip(),)).fetchone()
+        payload = (
+            instruction,
+            json.dumps(template),
+            json.dumps(input_types),
+            schedule,
+            output_format,
+            output_folder,
+            json.dumps(corrections or []),
+            update_procedure,
+            json.dumps(review_rules or []),
+            naming,
+        )
+        if existing:
+            self._db.execute(
+                """update jobs set instruction=?, template=?, input_types=?, schedule=?, output_format=?, output_folder=?,
+                   corrections=?, update_procedure=?, review_rules=?, naming=? where id=?""",
+                (*payload, existing[0]),
+            )
+            self._db.commit()
+            speech = template.get("speech") or "I updated that job. I will not send it."
+            return {"ok": True, "id": existing[0], "updated": True, "speech": speech, "sent": False}
         row_id = uuid.uuid4().hex[:12]
         self._db.execute(
             """insert into jobs
@@ -1062,22 +1176,14 @@ class JobStore:
             (
                 row_id,
                 name,
-                instruction,
-                json.dumps(template),
-                json.dumps(input_types),
-                schedule,
-                output_format,
-                output_folder,
-                json.dumps(corrections or []),
+                *payload[:7],
                 datetime.utcnow().isoformat(),
-                update_procedure,
-                json.dumps(review_rules or []),
-                naming,
+                *payload[7:],
             ),
         )
         self._db.commit()
         speech = template.get("speech") or "I learned that report. I will not send it."
-        return {"ok": True, "id": row_id, "speech": speech, "sent": False}
+        return {"ok": True, "id": row_id, "updated": False, "speech": speech, "sent": False}
 
     def list_jobs(self) -> list[dict]:
         rows = list(self._db.execute("select * from jobs order by created"))
@@ -1117,7 +1223,7 @@ class JobStore:
             )
         return found
 
-    def update(self, name: str, *, files: list[str], notes: str = "", confirmed: bool = False, private: bool = True, narrator=None) -> dict:
+    def update(self, name: str, *, files: list[str], notes: str = "", confirmed: bool = False, preview: bool = False, private: bool = True, narrator=None) -> dict:
         job = self.find(name)
         if job is None:
             return {"ok": False, "speech": "I do not have that job yet.", "sent": False}
@@ -1128,6 +1234,7 @@ class JobStore:
         images = []
         logs: list[str] = []
         bare_tracker = False
+        programme = False
         previous_deck = None
         for path in files:
             suffix = Path(path).suffix.lower()
@@ -1139,10 +1246,13 @@ class JobStore:
             if suffix == ".pptx":
                 previous_deck = path
                 continue
+            if suffix == ".xer" or "program" in Path(path).name.lower():
+                programme = True
             if suffix == ".xer":
                 current.extend(parse_xer(path)["tasks"])
             elif suffix in {".xlsx", ".xlsm", ".csv"}:
-                found = parse_tracker(path)
+                total_levels, done_at = level_policy(list(job.get("review_rules") or []) + list(job.get("corrections") or []))
+                found = parse_tracker(path, total_levels=total_levels, done_at=done_at)
                 if found:
                     current.extend(found)
                 elif not _comments_path(path) and not _log_sheet(Path(path).name):
@@ -1179,6 +1289,8 @@ class JobStore:
                 "logs": logs,
                 "data_date": week_data_date(job.get("schedule") or "", notes=notes),
                 "confirmed": confirmed,
+                "preview": preview,
+                "programme": programme,
             },
             diff,
             version=version,
@@ -1199,7 +1311,16 @@ class JobStore:
             (uuid.uuid4().hex[:12], job["id"], datetime.utcnow().isoformat(), json.dumps(files), written["path"], written["summary"], json.dumps(current)),
         )
         self._db.commit()
-        return {"ok": True, "needs_confirmation": False, "speech": written["speech"], "path": written["path"], "summary": written["summary"], "sent": False, "version": version}
+        return {
+            "ok": True,
+            "needs_confirmation": False,
+            "speech": written["speech"],
+            "path": written["path"],
+            "summary": written["summary"],
+            "diff": written.get("diff") or [],
+            "sent": False,
+            "version": version,
+        }
 
     def _view(self, row: sqlite3.Row) -> dict:
         runs = self.runs(row["id"])

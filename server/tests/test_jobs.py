@@ -566,6 +566,111 @@ def test_cards_charts_dates_runs_floors_and_diff(tmp_path, monkeypatch):
     assert not noisy_dest.exists()
 
 
+def test_neighbor_numbers_programme_dates_levels_and_reimport(tmp_path):
+    from datetime import datetime
+
+    from openpyxl import Workbook
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from app.services.decks import update_deck
+    from app.services.jobs import JobStore, import_pack, parse_tracker
+
+    forms = Presentation()
+    blank = forms.slide_layouts[6]
+    slide = forms.slides.add_slide(blank)
+    label = slide.shapes.add_textbox(Inches(0.4), Inches(0.3), Inches(1.5), Inches(0.35))
+    label.text_frame.text = "REPORT -"
+    number = slide.shapes.add_textbox(Inches(2.0), Inches(0.3), Inches(1.2), Inches(0.35))
+    run = number.text_frame.paragraphs[0].add_run()
+    run.text = "6 0"
+    run.font.bold = True
+    slide.shapes.add_textbox(Inches(0.4), Inches(1.0), Inches(6), Inches(0.35)).text_frame.text = "last week report 40%"
+    slide.shapes.add_textbox(Inches(0.4), Inches(1.4), Inches(6), Inches(0.35)).text_frame.text = "report 12%"
+    week = slide.shapes.add_table(2, 2, Inches(0.4), Inches(1.9), Inches(4.2), Inches(0.8)).table
+    week.cell(0, 0).text = "Week No."
+    week.cell(0, 1).text = "60"
+    week.cell(1, 0).text = "Weekly Report No."
+    week.cell(1, 1).text = "6 0"
+    slide.shapes.add_textbox(Inches(0.4), Inches(3.0), Inches(6), Inches(0.35)).text_frame.text = "Week Ending 14 Dec 2026"
+    slide.shapes.add_textbox(Inches(0.4), Inches(3.4), Inches(6), Inches(0.35)).text_frame.text = "Programme data date: 7th Dec 2026"
+    source = tmp_path / "split.pptx"
+    forms.save(source)
+    dest = tmp_path / "out" / "split.pptx"
+    saved = update_deck(str(source), dest, activities=[], previous=[], lookahead="none", rules=[], data_date=datetime(2026, 12, 21))
+    assert saved["saved"] is True
+    opened = Presentation(str(dest))
+    texts = [shape.text_frame.text for shape in opened.slides[0].shapes if shape.has_text_frame]
+    assert "6 1" in texts
+    assert number.text_frame.paragraphs[0].runs[0].font.bold is True or opened.slides[0].shapes[1].text_frame.paragraphs[0].runs[0].font.bold is True
+    assert "last week report 40%" in texts
+    assert "report 12%" in texts
+    assert "21 Dec 2026" in "\n".join(texts)
+    assert "Programme data date: 7th Dec 2026" in texts
+    rows = [" | ".join(cell.text for cell in row.cells) for shape in opened.slides[0].shapes if shape.has_table for row in shape.table.rows]
+    assert "Week No. | 61" in rows
+    assert "Weekly Report No. | 6 1" in rows
+    moved = update_deck(
+        str(source),
+        tmp_path / "out" / "programme.pptx",
+        activities=[],
+        previous=[],
+        lookahead="none",
+        rules=[],
+        data_date=datetime(2026, 12, 21),
+        programme=True,
+    )
+    programme = Presentation(str(tmp_path / "out" / "programme.pptx"))
+    programme_text = "\n".join(shape.text_frame.text for slide in programme.slides for shape in slide.shapes if shape.has_text_frame)
+    assert "Programme data date: 21st Dec 2026" in programme_text
+    flagged = [item for item in saved["diff"] if item.get("from_tracker") is False and "%" in str(item.get("new"))]
+    assert flagged == []
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Progress status"
+    sheet.append(["Activity", "Completed levels (30 levels)"])
+    sheet.append(["Block A", "Level 12 - 100%\nLevel 13 - 80%\nLevel 14 - 10%"])
+    sheet.append(["Block B", "Level 28"])
+    path = tmp_path / "levels.xlsx"
+    book.save(path)
+    parsed = parse_tracker(str(path), total_levels=30, done_at=70)
+    by_name = {row["activity"]: row for row in parsed}
+    assert by_name["Block A"]["actual"] == round((13 + 0.10) / 30 * 100, 2)
+    assert "counts done at 70" in by_name["Block A"]["explanation"]
+    assert by_name["Block B"]["actual"] == round(28 / 30 * 100, 2)
+    assert "28 levels complete" in by_name["Block B"]["explanation"]
+
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    payload = {
+        "version": 1,
+        "jobs": [
+            {
+                "name": "weekly deck",
+                "instruction": "Prepare the weekly deck.",
+                "template_sections": ["Summary"],
+                "inputs": ["xlsx"],
+                "outputs": {"format": "pptx", "naming": "{name}-v{version}"},
+                "schedule": "weekly monday",
+                "update_procedure": "Copy last week.",
+                "corrections": [],
+                "review_rules": ["30 levels", "a floor counts done at >=70%"],
+                "sample_files": [],
+            }
+        ],
+    }
+    (pack / "jobs-pack.json").write_text(__import__("json").dumps(payload), encoding="utf-8")
+    store = JobStore(tmp_path / "jobs.sqlite")
+    first = import_pack(store, str(pack / "jobs-pack.json"), data_dir=str(tmp_path / "data"))
+    second = import_pack(store, str(pack / "jobs-pack.json"), data_dir=str(tmp_path / "data"))
+    jobs = store.list_jobs()
+    store.close()
+    assert first["ok"] is True and second["updated"] == [first["ids"][0]]
+    assert len(jobs) == 1
+    assert jobs[0]["id"] == first["ids"][0]
+
+
 def test_reminder_names_the_job_on_its_weekday():
     from app.services.jobs import reminder
 

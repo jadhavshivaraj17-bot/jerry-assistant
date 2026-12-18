@@ -1001,9 +1001,8 @@ class _AccountHomeState extends State<AccountHome>
         final errors = body['errors'];
         return errors is List ? errors.join(' ') : 'The pack was not imported.';
       },
-      build: (name, files) async {
-        final body = await relay.updateJob(name, files);
-        return '${body?['speech'] ?? 'I could not build that report.'}';
+      build: (name, files, {bool preview = false, bool confirmed = false}) async {
+        return relay.updateJob(name, files, preview: preview, confirmed: confirmed);
       },
       open: relay.openReport,
       pickPack: () async {
@@ -1061,12 +1060,15 @@ class _AccountHomeState extends State<AccountHome>
             },
       onBuild: link == null
           ? null
-          : (job, files) async {
-              final message = await link.build(job.name, files);
-              if (mounted) {
-                setState(() => _status = message);
+          : (job, files, {bool preview = false, bool confirmed = false}) async {
+              final body = await link.build(job.name, files, preview: preview, confirmed: confirmed);
+              if (mounted && preview == false) {
+                setState(() => _status = '${body?['speech'] ?? 'Built ${job.name}.'}');
               }
-              await _refreshReports();
+              if (preview == false) {
+                await _refreshReports();
+              }
+              return body;
             },
       onOpen: link == null ? null : (path) => link.open(path),
     );
@@ -1400,6 +1402,7 @@ class _AccountHomeState extends State<AccountHome>
                             api: widget.api,
                             session: widget.session,
                             sms: PlatformSmsBridge(),
+                            relay: widget.relay,
                           ),
                         ),
                       );

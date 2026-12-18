@@ -17,7 +17,7 @@ class ReportJobs {
 
   final Future<List<ReportJob>> Function() list;
   final Future<String> Function(String path) importPack;
-  final Future<String> Function(String name, List<String> files) build;
+  final Future<Map<String, dynamic>?> Function(String name, List<String> files, {bool preview, bool confirmed}) build;
   final Future<void> Function(String path) open;
   final Future<String?> Function()? pickPack;
   final Future<List<String>> Function()? pickFiles;
@@ -61,7 +61,7 @@ class WeeklyReportsScreen extends StatefulWidget {
 
   final List<ReportJob> jobs;
   final VoidCallback onHome;
-  final Future<void> Function(ReportJob job, List<String> files)? onBuild;
+  final Future<Map<String, dynamic>?> Function(ReportJob job, List<String> files, {bool preview, bool confirmed})? onBuild;
   final void Function(String path)? onOpen;
   final Future<String?> Function()? onImport;
   final Future<List<String>> Function(ReportJob job)? onUpload;
@@ -127,6 +127,52 @@ class _WeeklyReportsScreenState extends State<WeeklyReportsScreen> {
     );
   }
 
+  Future<void> _build(ReportJob job, List<String> files) async {
+    final preview = await widget.onBuild?.call(job, files, preview: true, confirmed: false);
+    if (!mounted) {
+      return;
+    }
+    final diff = preview?['diff'];
+    final changes = diff is List ? diff.whereType<Map>().toList() : const <Map>[];
+    if (changes.isNotEmpty) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Review the deck edits'),
+          content: SizedBox(
+            width: 420,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final change in changes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Slide ${change['slide']}: ${change['old']} → ${change['new']}'
+                      '${change['from_tracker'] == false ? ' (percent is not from the tracker)' : ''}',
+                      key: Key('deck-diff-${change['slide']}'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(key: const Key('deck-confirm'), onPressed: () => Navigator.pop(context, true), child: const Text('Confirm')),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) {
+        setState(() => _status = 'Not saved.');
+        return;
+      }
+      await widget.onBuild?.call(job, files, preview: false, confirmed: true);
+    }
+    if (mounted) {
+      setState(() => _status = 'Built ${job.name}. The file stays here.');
+    }
+  }
+
   Widget _card(TextTheme text, ReportJob job) {
     final files = _uploads[job.name] ?? const <String>[];
     return Container(
@@ -164,12 +210,7 @@ class _WeeklyReportsScreenState extends State<WeeklyReportsScreen> {
           const SizedBox(height: 8),
           FilledButton(
             key: Key('job-build-${job.name}'),
-            onPressed: () async {
-              await widget.onBuild?.call(job, files);
-              if (mounted) {
-                setState(() => _status = 'Built ${job.name}. The file stays here.');
-              }
-            },
+            onPressed: () => _build(job, files),
             child: const Text("Build this week's report"),
           ),
           if (job.history.isNotEmpty) ...[
