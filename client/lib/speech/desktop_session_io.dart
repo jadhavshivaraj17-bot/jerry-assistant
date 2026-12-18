@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../background/mode.dart';
 import 'desktop_session.dart';
+import 'relay_voice.dart';
 
 DesktopSession createDesktopSession() {
   if (Platform.isWindows || Platform.isMacOS) {
@@ -143,6 +145,7 @@ class PluginDesktopSession extends DesktopSession with WindowListener, TrayListe
       hideToBackground();
       return;
     }
+    unawaited(RelayHost.stopActive());
     windowManager.destroy();
   }
 
@@ -155,6 +158,7 @@ class PluginDesktopSession extends DesktopSession with WindowListener, TrayListe
   void onTrayMenuItemClick(MenuItem menuItem) {
     if (menuItem.key == 'quit') {
       _tray = false;
+      unawaited(RelayHost.stopActive());
       windowManager.setPreventClose(false);
       windowManager.destroy();
       return;

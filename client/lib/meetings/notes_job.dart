@@ -160,6 +160,35 @@ List<int> silentWav() {
   return [...header, ...data];
 }
 
+/// The voice-confirm path calls this after the owner agrees. Capture, summary, and save stay together.
+Future<SessionNotes?> finishVoiceNotes({
+  required Future<Map<String, dynamic>> Function() start,
+  required Future<Map<String, dynamic>> Function() stop,
+  required bool consent,
+  Future<void> Function(SessionNotes note)? save,
+}) async {
+  if (!consent) {
+    return null;
+  }
+  final started = await start();
+  if (started['ok'] != true && started['running'] != true) {
+    return null;
+  }
+  final done = await stop();
+  final summary = '${done['summary'] ?? ''}'.trim();
+  if (done['saved'] != true || summary.isEmpty) {
+    return null;
+  }
+  final note = SessionNotes(
+    summary: summary,
+    actions: [for (final item in (done['actions'] as List? ?? const [])) '$item'],
+    decisions: [for (final item in (done['decisions'] as List? ?? const [])) '$item'],
+    project: '${done['project'] ?? 'presentation'}',
+  );
+  await save?.call(note);
+  return note;
+}
+
 SessionNotes? notesFromAudio({
   required List<int> wav,
   required String Function(List<int> chunk) transcribe,

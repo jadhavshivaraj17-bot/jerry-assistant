@@ -6,6 +6,7 @@ Future<List<String>> performVoiceCommand(
   AgentPlan plan, {
   required bool confirmed,
   DeskLaunch? launch,
+  Future<bool> Function(String keys)? sendKeys,
 }) async {
   if (!confirmed || plan.refused || plan.stopped) {
     return const [];
@@ -16,13 +17,17 @@ Future<List<String>> performVoiceCommand(
     if (command.isEmpty || (step.tool != 'display' && step.tool != 'files')) {
       continue;
     }
+    final keys = step.args['keys'] ?? '';
     final opened = await dispatchConfirmed(
-      OpenPlan(path: step.args['path'] ?? command, kind: step.tool, command: command, speech: step.narration, keys: step.args['keys'] ?? ''),
+      OpenPlan(path: step.args['path'] ?? command, kind: step.tool, command: command, speech: step.narration, keys: keys),
       confirmed: true,
       launch: launch,
     );
     if (opened) {
       ran.add(command);
+      if (keys.isNotEmpty && sendKeys != null && await sendKeys(keys)) {
+        ran.add(keys);
+      }
     }
   }
   return ran;

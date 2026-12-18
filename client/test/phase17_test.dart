@@ -277,6 +277,15 @@ void main() {
 
     final names = parseOpenRouterModels('{"data":[{"id":"nvidia/nemotron-3-super-120b-a12b:free"},{"id":"openai/gpt-4o"}]}');
     expect(names, ['nvidia/nemotron-3-super-120b-a12b:free']);
+    final filtered = parseOpenRouterModels(
+      '{"data":['
+      '{"id":"~hidden:free","architecture":{"modality":"text->text"},"pricing":{"prompt":"0","completion":"0"}},'
+      '{"id":"google/lyria-3:free","architecture":{"modality":"text->audio"},"pricing":{"prompt":"0","completion":"0"}},'
+      '{"id":"acme/tools:free","description":"tool-required agent","architecture":{"modality":"text->text"},"pricing":{"prompt":"0","completion":"0"}},'
+      '{"id":"acme/chat:free","architecture":{"modality":"text->text","output_modalities":["text"]},"pricing":{"prompt":"0","completion":"0"}}'
+      ']}',
+    );
+    expect(filtered, ['acme/chat:free']);
   });
 
   testWidgets('free models only lists OpenRouter ids ending in :free', (tester) async {

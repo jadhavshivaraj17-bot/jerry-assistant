@@ -139,8 +139,14 @@ class LiveScreenLoop {
       for (final action in plan.steps) {
         var ok = await driver.perform(action);
         if (!ok && action.kind == 'type') {
-          await Future.delayed(const Duration(milliseconds: 500));
-          ok = await driver.perform(action);
+          for (var attempt = 0; attempt < 3 && !ok; attempt++) {
+            await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+            ok = await driver.perform(action);
+          }
+          if (!ok) {
+            await Future.delayed(settle);
+            continue;
+          }
         }
         if (!ok && action.kind != 'highlight') {
           return ScreenLoopResult(

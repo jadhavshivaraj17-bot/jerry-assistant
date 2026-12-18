@@ -94,6 +94,20 @@ def main() -> int:
     check("agent holds the file", agent["pending"] and agent["pending"][0]["tool"] == "files", agent["speech"], rows)
     check("stop", plan_agent("Jerry stop")["stopped"] is True, "stopped", rows)
     check("bank refused", plan_agent("what is my bank balance")["refused"] is True, "refused", rows)
+    check("invoice payment hidden", search_files("invoice", [r"D:\work\Invoice-Payment.pdf"]) == [], "hidden", rows)
+    from app.services.speech_runtime import NotesRecorder, live_reply
+
+    unwired_live = live_reply({"pcm": "AAA="}, session=None)
+    check("live socket without a session", unwired_live["stt"] == "faster_whisper" and unwired_live["provider"] != "gemini_live", unwired_live["provider"], rows)
+    saved_notes: list = []
+    recorder = NotesRecorder(
+        capture=lambda seconds=0.5, mic=True: {"ok": True, "pcm": b"pcm", "method": "wasapi_loopback"},
+        transcribe=lambda pcm: "We decided to keep the notes.",
+        save=saved_notes.append,
+    )
+    started = recorder.start()
+    finished = recorder.stop()
+    check("notes capture saves a summary", started["running"] and finished["saved"] and saved_notes and "decided" in finished["summary"], finished["summary"], rows)
 
     failed = [row for row in rows if row[1] == "FAIL"]
     print("Jerry voice-command report")

@@ -240,10 +240,17 @@ def parse_openrouter_model_list(payload: dict, *, free_only: bool = True) -> lis
     found = []
     for row in payload.get("data") or []:
         name = str(row.get("id") or "")
+        description = str(row.get("description") or "")
         if not name or name.startswith("~") or "lyria" in name.lower():
             continue
-        modality = str((row.get("architecture") or {}).get("modality") or "")
+        if "tool-required" in name.lower() or "tool-required" in description.lower():
+            continue
+        architecture = row.get("architecture") or {}
+        modality = str(architecture.get("modality") or "")
         if modality and "text->text" not in modality and modality != "text":
+            continue
+        outputs = architecture.get("output_modalities") or []
+        if outputs and "text" not in [str(item) for item in outputs]:
             continue
         pricing = row.get("pricing") or {}
         prompt = _price(pricing.get("prompt"))

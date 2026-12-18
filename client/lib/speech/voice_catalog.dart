@@ -310,7 +310,9 @@ class _VoicePickerScreenState extends State<VoicePickerScreen> {
                       }
                       setState(() {
                         _saved = SavedVoice(engine: voice.engine, id: voice.id, label: voice.label);
-                        _preview = played ? 'Playing Kokoro from the relay.' : 'The relay did not answer. The device voice is the fallback.';
+                        _preview = played
+                            ? 'Playing Kokoro from the relay.'
+                            : 'The relay is unreachable. This phone uses the system voice until the relay answers.';
                         widget.onSave?.call(_saved);
                       });
                       return;

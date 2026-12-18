@@ -241,7 +241,6 @@ class _ClockModel implements ScreenModel {
 class _ChromeModel implements ScreenModel {
   var _opened = false;
   var _focused = false;
-  var _typed = false;
   var _dismisses = 0;
 
   @override
@@ -259,43 +258,43 @@ class _ChromeModel implements ScreenModel {
       _opened = true;
       return 'open Chrome';
     }
-    if (_typed ||
-        screen.nodes.any((node) => node.text.toLowerCase().contains('example.com'))) {
+    if (screen.nodes.any((node) => node.text.toLowerCase().contains('example.com'))) {
       return 'done';
     }
-    if (_dismisses < 4) {
+    if (_dismisses < 6) {
       final prompt = _clickableAny(screen, const [
         'use without an account',
         'no thanks',
         'got it',
         'accept & continue',
         'continue',
+        'skip',
+        "don't sign in",
       ]);
       if (prompt != null) {
         _dismisses += 1;
         return 'tap ${prompt.text.split('\n').first.trim()}';
       }
     }
-    if (!_focused) {
-      final search = _clickableAny(screen, const [
-        'search or type',
-        'search',
-        'address',
-      ]);
-      if (search != null) {
-        _focused = true;
-        return 'tap ${search.text.split('\n').first.trim()}';
-      }
-    }
     final field = screen.nodes.cast<ScreenNode?>().firstWhere(
       (node) => node!.editable,
       orElse: () => null,
     );
-    if (field == null) {
-      return 'scroll down';
+    if (field != null && _focused) {
+      return 'type https://example.com';
     }
-    _typed = true;
-    return 'type https://example.com';
+    _focused = false;
+    final search = _clickableAny(screen, const [
+      'search or type',
+      'address and search',
+      'address',
+      'search',
+    ]);
+    if (search != null) {
+      _focused = true;
+      return 'tap ${search.text.split('\n').first.trim()}';
+    }
+    return 'scroll down';
   }
 }
 

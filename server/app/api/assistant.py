@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 
-from fastapi import APIRouter
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.assistant_local import (
@@ -170,6 +171,40 @@ def notes_capture() -> dict:
     heard = capture_wasapi(seconds=1.0, mic=True)
     heard.pop("pcm", None)
     return heard
+
+
+@router.post("/notes/start")
+def notes_start() -> dict:
+    from app.services.speech_runtime import active_notes
+
+    return active_notes().start()
+
+
+@router.post("/notes/stop")
+def notes_stop() -> dict:
+    from app.services.speech_runtime import active_notes
+
+    return active_notes().stop()
+
+
+@router.websocket("/voice/live")
+async def voice_live(socket: WebSocket) -> None:
+    await socket.accept()
+    from app.services import speech_runtime as speech
+
+    session = speech.live_session_factory() if speech.live_session_factory else speech.open_gemini_live()
+    try:
+        while True:
+            raw = await socket.receive_text()
+            try:
+                message = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            await socket.send_json(speech.live_reply(message, session=session))
+    except WebSocketDisconnect:
+        return
 
 
 @router.post("/voice/choice")

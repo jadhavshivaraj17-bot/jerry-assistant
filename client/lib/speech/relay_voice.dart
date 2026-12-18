@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -5,23 +6,58 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 
 import '../product.dart';
+import 'live_session.dart';
 import 'speech_preview.dart';
 
-/// Plays Kokoro audio from the laptop relay. The device voice is only the fallback.
+/// Plays bytes the relay returned. Tests pass their own sink.
+abstract class VoiceSink {
+  Future<void> play(Uint8List bytes);
+  Future<void> stop();
+}
+
+class AudioPlayersSink implements VoiceSink {
+  AudioPlayersSink([AudioPlayer? player]) : _player = player ?? AudioPlayer();
+
+  final AudioPlayer _player;
+
+  @override
+  Future<void> play(Uint8List bytes) => _player.play(BytesSource(bytes));
+
+  @override
+  Future<void> stop() => _player.stop();
+}
+
+/// A live socket. The app uses a WebSocket; tests can pass this instead.
+class LiveLink {
+  LiveLink({required this.incoming, required this.send, this.close});
+
+  final Stream<String> incoming;
+  final void Function(String text) send;
+  final Future<void> Function()? close;
+}
+
+/// Plays Kokoro and Gemini Live audio from the laptop relay. The device voice is only the fallback.
 class RelayVoice {
   RelayVoice({
     this.baseUrl = selfHostedRelayUrl,
     HttpClient? http,
     AudioPlayer? player,
-  }) : _http = http ?? HttpClient(),
-       _player = player;
+    VoiceSink? sink,
+    this.link,
+  }) : _http = http,
+       _sink = sink ?? (player == null ? null : AudioPlayersSink(player));
 
   final String baseUrl;
-  final HttpClient _http;
-  final AudioPlayer? _player;
+  final HttpClient? _http;
+  final VoiceSink? _sink;
+  final LiveLink? link;
+  HttpClient? _opened;
+
+  HttpClient get _client => _http ?? (_opened ??= HttpClient());
   var playing = false;
   var stopped = false;
   String? lastError;
+  final session = LiveVoiceSession();
 
   Future<Uint8List?> preview({required String engine, required String voice, required String text}) async {
     final body = await _post('/api/assistant/voice/preview', {'engine': engine, 'voice': voice, 'text': text});
@@ -36,6 +72,16 @@ class RelayVoice {
   Future<Map<String, dynamic>> captureNotes() async {
     final body = await _post('/api/assistant/notes/capture', {});
     return body ?? {'ok': false, 'method': 'wasapi_loopback', 'reason': 'relay unreachable'};
+  }
+
+  Future<Map<String, dynamic>> startNotes() async {
+    final body = await _post('/api/assistant/notes/start', {});
+    return body ?? {'ok': false, 'running': false, 'method': 'wasapi_loopback', 'reason': 'relay unreachable'};
+  }
+
+  Future<Map<String, dynamic>> stopNotes() async {
+    final body = await _post('/api/assistant/notes/stop', {});
+    return body ?? {'ok': false, 'saved': false, 'summary': '', 'reason': 'relay unreachable'};
   }
 
   Future<Map<String, dynamic>> cascade(Uint8List wav, {required bool privateMode}) async {
@@ -63,33 +109,117 @@ class RelayVoice {
   }
 
   Future<void> play(Uint8List bytes) async {
-    final player = _player;
-    if (player == null) {
-      playing = true;
+    stopped = false;
+    playing = true;
+    final sink = _sink;
+    if (sink == null) {
       return;
     }
-    playing = true;
-    await player.play(BytesSource(bytes));
+    await sink.play(bytes);
   }
 
   Future<void> stop() async {
     stopped = true;
     playing = false;
-    await _player?.stop();
+    session.bargeIn();
+    await _sink?.stop();
+  }
+
+  /// Stream microphone frames to the relay live socket and play whatever audio comes back.
+  Future<List<Map<String, dynamic>>> streamMic(Stream<Uint8List> frames) async {
+    final local = link;
+    if (local != null) {
+      return _exchange(frames, local.incoming, local.send, local.close ?? () async {});
+    }
+    final uri = Uri.parse(baseUrl);
+    final socket = await WebSocket.connect(
+      uri.replace(scheme: uri.scheme == 'https' ? 'wss' : 'ws', path: '/api/assistant/voice/live').toString(),
+    );
+    return _exchange(frames, socket, (text) => socket.add(text), socket.close);
+  }
+
+  Future<List<Map<String, dynamic>>> _exchange(
+    Stream<Uint8List> frames,
+    Stream<dynamic> incomingStream,
+    void Function(String text) send,
+    Future<void> Function() close,
+  ) async {
+    final incoming = StreamIterator<dynamic>(incomingStream);
+    final events = <Map<String, dynamic>>[];
+    session.startListening();
+    try {
+      await for (final frame in frames) {
+        if (playing) {
+          await stop();
+          send(jsonEncode({'barge': true}));
+          final barge = await _next(incoming);
+          if (barge != null) {
+            events.add(barge);
+          }
+        }
+        stopped = false;
+        send(jsonEncode({'pcm': base64Encode(frame)}));
+        final event = await _next(incoming);
+        if (event == null) {
+          break;
+        }
+        events.add(event);
+        if (event['stop_playback'] == true) {
+          await stop();
+          stopped = false;
+        }
+        final audio = event['audio'];
+        if (audio is String && audio.isNotEmpty) {
+          await play(base64Decode(audio));
+          session.beginSpeech('${event['text'] ?? ''}');
+        }
+        final heard = '${event['text'] ?? ''}'.trim();
+        if (heard.isNotEmpty) {
+          session.hearFinal(heard);
+        }
+      }
+    } catch (error) {
+      lastError = '$error';
+    } finally {
+      unawaited(incoming.cancel().catchError((Object _) {}));
+      try {
+        await close();
+      } catch (_) {}
+    }
+    return events;
+  }
+
+  Future<Map<String, dynamic>?> _next(StreamIterator<dynamic> incoming) async {
+    final arrived = await incoming.moveNext().timeout(const Duration(seconds: 8), onTimeout: () => false);
+    if (!arrived) {
+      return null;
+    }
+    final current = incoming.current;
+    if (current is! String) {
+      return null;
+    }
+    final decoded = jsonDecode(current);
+    return decoded is Map<String, dynamic> ? decoded : null;
   }
 
   Future<Map<String, dynamic>?> _post(String path, Map<String, dynamic> json) async {
-    final uri = Uri.parse(baseUrl).replace(path: path);
-    final request = await _http.postUrl(uri).timeout(const Duration(seconds: 8));
-    request.headers.contentType = ContentType.json;
-    request.add(utf8.encode(jsonEncode(json)));
-    final response = await request.close().timeout(const Duration(seconds: 20));
-    final text = await response.transform(utf8.decoder).join();
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+    try {
+      final uri = Uri.parse(baseUrl).replace(path: path);
+      final request = await _client.postUrl(uri).timeout(const Duration(seconds: 8));
+      request.headers.contentType = ContentType.json;
+      request.add(utf8.encode(jsonEncode(json)));
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final text = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        lastError = 'HTTP ${response.statusCode}';
+        return null;
+      }
+      final decoded = jsonDecode(text);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (error) {
+      lastError = '$error';
       return null;
     }
-    final decoded = jsonDecode(text);
-    return decoded is Map<String, dynamic> ? decoded : null;
   }
 
   Uint8List? _audio(Map<String, dynamic>? body) {
@@ -126,23 +256,45 @@ class RelayFirstSpeech implements SpeechPreview {
 }
 
 class RelayHost {
+  static RelayHost? active;
+
   Process? process;
+  String? folder;
 
   Future<bool> start({String? directory}) async {
     if (!Platform.isWindows) {
       return false;
     }
-    final folder = directory ?? File(Platform.resolvedExecutable).parent.path;
+    folder = directory ?? File(Platform.resolvedExecutable).parent.path;
     final script = File('$folder${Platform.pathSeparator}start-relay.ps1');
     if (!script.existsSync()) {
       return false;
     }
     process = await Process.start('powershell', ['-NoProfile', '-File', script.path], workingDirectory: folder);
+    active = this;
     return true;
   }
 
   Future<void> stop() async {
+    final root = folder;
+    if (root != null) {
+      final pidFile = File('$root${Platform.pathSeparator}relay.pid');
+      if (pidFile.existsSync()) {
+        final pid = int.tryParse(pidFile.readAsStringSync().trim());
+        if (pid != null) {
+          Process.killPid(pid);
+        }
+        pidFile.deleteSync();
+      }
+    }
     process?.kill();
     process = null;
+    if (identical(active, this)) {
+      active = null;
+    }
+  }
+
+  static Future<void> stopActive() async {
+    await active?.stop();
   }
 }

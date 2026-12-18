@@ -1,11 +1,11 @@
 JERRY for Windows
 
-jerry.exe starts start-relay.ps1, which listens on http://127.0.0.1:8787 and stops when you quit Jerry.
+Unzip this folder and run jerry.exe. It starts the relay on http://127.0.0.1:8787 and stops that process when you quit Jerry.
 
-Put GEMINI_API_KEY and GROQ_API_KEY in a file named .env in this folder if you want those free speech services. Jerry does not ship any keys.
+The folder contains an embedded Python (python\python.exe) and the relay source (server\). jerry.exe runs start-relay.ps1, which uses relay.exe when that file is present, then the embedded Python, then python on PATH. Kokoro downloads its voice model into your user cache the first time a preview plays. Without the relay, Jerry uses the Windows system voice.
 
-Kokoro downloads its voice model into your user cache the first time a preview plays. The device voice is used when the relay is not running.
+Copy .env.example to .env and put GEMINI_API_KEY and GROQ_API_KEY there if you want those free speech services. You can also type the keys in Settings. This zip does not contain any keys.
 
-If jerry.exe says a Visual C++ DLL is missing, install the Microsoft Visual C++ 2015-2022 redistributable (x64). This folder's check-vcruntime.ps1 looks for MSVCP140.dll, VCRUNTIME140.dll, and VCRUNTIME140_1.dll.
+If jerry.exe says a Visual C++ DLL is missing, install the Microsoft Visual C++ 2015-2022 redistributable (x64), or run check-vcruntime.ps1. This folder includes MSVCP140.dll, VCRUNTIME140.dll, and VCRUNTIME140_1.dll when the build machine had them.
 
-Jerry never sends email. Screen actions such as DisplaySwitch, PowerPoint, Excel, and PDF run only after you confirm.
+Jerry never sends email. Screen actions such as DisplaySwitch, PowerPoint, Excel, and PDF run only after you confirm. Meeting notes capture the Windows loopback only after you confirm.

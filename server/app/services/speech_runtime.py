@@ -218,6 +218,194 @@ def capture_wasapi(seconds: float = 2.0, mic: bool = True, audio_module=None) ->
         pa.terminate()
 
 
+live_session_factory = None
+notes_recorder = None
+
+
+def _live_parts(payload: dict) -> tuple[str | None, str]:
+    content = payload.get("serverContent") or {}
+    parts = ((content.get("modelTurn") or {}).get("parts") or [])
+    audio = None
+    text = ""
+    for part in parts:
+        if not isinstance(part, dict):
+            continue
+        inline = part.get("inlineData") or part.get("inline_data") or {}
+        if inline.get("data"):
+            audio = str(inline["data"])
+        if part.get("text"):
+            text = str(part["text"])
+    return audio, text
+
+
+def live_reply(message: dict, *, session: GeminiLiveSession | None = None) -> dict:
+    """One client frame. gemini_live is reported only when a live socket is connected."""
+
+    if message.get("barge"):
+        if session is not None:
+            session.barge_in()
+        connected = session is not None
+        return {
+            "event": "barge",
+            "stop_playback": True,
+            "provider": "gemini_live" if connected else "device",
+            "stt": "gemini_live" if connected else "device",
+            "audio": None,
+            "text": "",
+        }
+    raw = message.get("pcm") or ""
+    try:
+        pcm = base64.b64decode(raw) if raw else b""
+    except Exception:
+        pcm = b""
+    if session is None:
+        return {
+            "provider": "faster_whisper",
+            "stt": "faster_whisper",
+            "audio": None,
+            "text": "",
+            "reason": "gemini live is not connected",
+        }
+    session.send_pcm(pcm)
+    audio = None
+    text = ""
+    sock = session.socket
+    if sock is not None and hasattr(sock, "recv"):
+        try:
+            incoming = sock.recv()
+        except Exception:
+            incoming = ""
+        if incoming:
+            try:
+                payload = json.loads(incoming)
+            except json.JSONDecodeError:
+                payload = {}
+            if isinstance(payload, dict):
+                audio, text = _live_parts(payload)
+    return {"provider": "gemini_live", "stt": "gemini_live", "audio": audio, "text": text}
+
+
+class _SocketAdapter:
+    def __init__(self, socket) -> None:
+        self.socket = socket
+
+    def send(self, text: str) -> None:
+        self.socket.send(text)
+
+    def recv(self):
+        return self.socket.recv(timeout=8)
+
+
+def open_gemini_live(model: str = "") -> GeminiLiveSession | None:
+    """Open the Google live socket when a key and the websockets package are present."""
+
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        return None
+    try:
+        from websockets.sync.client import connect
+    except ImportError:
+        return None
+    session = GeminiLiveSession(api_key=key, model=model)
+    try:
+        sock = connect(
+            session.url(),
+            open_timeout=8,
+            additional_headers={"User-Agent": "Jerry/0.1 (voice; +https://github.com/jerry-assistant/jerry-assistant)"},
+        )
+    except Exception:
+        return None
+    session.connect(_SocketAdapter(sock))
+    return session
+
+
+class NotesRecorder:
+    """Start and stop loopback capture, then transcribe, summarise, and save."""
+
+    def __init__(self, capture=None, transcribe=None, save=None) -> None:
+        import threading
+
+        self._threading = threading
+        self.capture = capture or (lambda seconds=0.5, mic=True: capture_wasapi(seconds=seconds, mic=mic))
+        self.transcribe = transcribe or _transcribe_pcm
+        self.save = save or (lambda note: None)
+        self.running = False
+        self._pcm = bytearray()
+        self._thread = None
+
+    def start(self) -> dict:
+        if self.running:
+            return {"ok": True, "running": True, "method": "wasapi_loopback"}
+        first = self.capture(seconds=0.5, mic=True) or {}
+        self._pcm = bytearray(first.get("pcm") or b"")
+        self.running = bool(first.get("ok"))
+        if self.running:
+            self._thread = self._threading.Thread(target=self._pump, daemon=True)
+            self._thread.start()
+        return {
+            "ok": bool(first.get("ok")),
+            "running": self.running,
+            "method": first.get("method") or "wasapi_loopback",
+            "reason": first.get("reason", ""),
+        }
+
+    def _pump(self) -> None:
+        import time
+
+        while self.running:
+            chunk = self.capture(seconds=0.5, mic=True) or {}
+            data = chunk.get("pcm") or b""
+            if data:
+                self._pcm.extend(data)
+            if not chunk.get("ok"):
+                break
+            time.sleep(0.05)
+
+    def stop(self) -> dict:
+        self.running = False
+        thread = self._thread
+        if thread is not None and thread is not self._threading.current_thread():
+            thread.join(timeout=1.5)
+        self._thread = None
+        pcm = bytes(self._pcm)
+        self._pcm = bytearray()
+        text = ""
+        if pcm:
+            try:
+                text = str(self.transcribe(pcm) or "").strip()
+            except Exception as exc:
+                return {"ok": False, "saved": False, "summary": "", "provider": "faster_whisper", "reason": exc.__class__.__name__}
+        from app.services.assistant_local import compile_notes
+
+        note = compile_notes([text], consent=True) if text else None
+        if note:
+            self.save(note)
+        return {
+            "ok": True,
+            "saved": note is not None,
+            "summary": (note or {}).get("summary", ""),
+            "actions": (note or {}).get("actions", []),
+            "decisions": (note or {}).get("decisions", []),
+            "project": (note or {}).get("project", "presentation"),
+            "provider": "faster_whisper",
+            "method": "wasapi_loopback",
+        }
+
+
+def _transcribe_pcm(pcm: bytes) -> str:
+    try:
+        return transcribe_faster_whisper(pcm)
+    except Exception:
+        return ""
+
+
+def active_notes() -> NotesRecorder:
+    global notes_recorder
+    if notes_recorder is None:
+        notes_recorder = NotesRecorder()
+    return notes_recorder
+
+
 def run_cascade(pcm, *, private: bool, quota, reply: str, groq_wav: bytes = b"", synthesize=None, local=None, groq=None, live=None) -> dict:
     from app.services.assistant_local import route_speech
 

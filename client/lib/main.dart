@@ -43,9 +43,10 @@ Future<void> main() async {
   await desktop.prepare();
   final relayHost = RelayHost();
   await relayHost.start();
-  final relay = RelayVoice();
+  final relay = RelayVoice(sink: AudioPlayersSink());
   runApp(
     JerryApp(
+      relay: relay,
       tokenStore: SecureTokenStore(),
       relayStore: SecureRelayStore(),
       modelStore: SecureModelStore(),
@@ -69,6 +70,7 @@ class JerryApp extends StatefulWidget {
   const JerryApp({
     super.key,
     this.speech,
+    this.relay,
     this.api,
     this.installedVoices = const [],
     this.tokenStore,
@@ -89,6 +91,7 @@ class JerryApp extends StatefulWidget {
   });
 
   final SpeechPreview? speech;
+  final RelayVoice? relay;
   final JerryApi? api;
   final List<InstalledVoice> installedVoices;
   final TokenStore? tokenStore;
@@ -437,6 +440,7 @@ class _JerryAppState extends State<JerryApp> {
               deviceLlm: widget.deviceLlm,
               speech: widget.speech,
               speechToText: widget.speechToText,
+              relay: widget.relay,
               wakeWord: widget.wakeWord,
               wakeEnabled: _wakeEnabled,
               alwaysListening: _alwaysListening,

@@ -34,6 +34,7 @@ import '../knowledge/knowledge_screen.dart';
 import '../knowledge/store.dart';
 import '../agent/perform.dart';
 import '../agent/planner.dart';
+import '../meetings/notes_job.dart';
 import '../meetings/assistant.dart';
 import '../meetings/meetings_screen.dart';
 import '../present/desk.dart';
@@ -64,6 +65,8 @@ class AccountHome extends StatefulWidget {
     this.deviceLlm,
     this.speech,
     this.speechToText,
+    this.relay,
+    this.micFrames,
     this.wakeWord,
     this.wakeEnabled = false,
     this.alwaysListening = false,
@@ -95,6 +98,8 @@ class AccountHome extends StatefulWidget {
   final DeviceLlm? deviceLlm;
   final SpeechPreview? speech;
   final SpeechToTextEngine? speechToText;
+  final RelayVoice? relay;
+  final Stream<Uint8List> Function()? micFrames;
   final WakeWordEngine? wakeWord;
   final bool wakeEnabled;
   final bool alwaysListening;
@@ -388,6 +393,19 @@ class _AccountHomeState extends State<AccountHome>
     }
     if (turn.listenAgain) {
       _applyVoice(null, _VoicePhase.listening);
+      final relay = widget.relay;
+      final frames = widget.micFrames;
+      if (relay != null && frames != null) {
+        final events = await relay.streamMic(frames());
+        if (!mounted) {
+          return;
+        }
+        final heard = events.map((event) => '${event['text'] ?? ''}').where((text) => text.trim().isNotEmpty).join(' ').trim();
+        if (heard.isNotEmpty) {
+          await _onWake(heard);
+          return;
+        }
+      }
       final next = await widget.speechToText?.listenOnce();
       if (!mounted) {
         return;
@@ -542,9 +560,28 @@ class _AccountHomeState extends State<AccountHome>
           true;
     }
     if (allowed) {
-      await performVoiceCommand(desk, confirmed: true);
-      if (desk.steps.any((step) => step.tool == 'notes') || desk.pending.any((step) => step.tool == 'notes')) {
-        await RelayVoice().captureNotes();
+      await performVoiceCommand(
+        desk,
+        confirmed: true,
+        sendKeys: !kIsWeb && defaultTargetPlatform == TargetPlatform.windows
+            ? (chord) async {
+                try {
+                  return await WindowsScreenDriver().perform(ScreenStep(kind: 'key', text: chord));
+                } catch (_) {
+                  return false;
+                }
+              }
+            : null,
+      );
+      final relay = widget.relay;
+      final takingNotes = [...desk.steps, ...desk.pending].any((step) => step.tool == 'notes');
+      if (relay != null && takingNotes) {
+        await finishVoiceNotes(
+          start: relay.startNotes,
+          stop: relay.stopNotes,
+          consent: true,
+          save: (note) async {},
+        );
       }
     }
     if (mounted) {

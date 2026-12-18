@@ -259,3 +259,65 @@ def test_agent_holds_the_gate_and_the_api_hides_keys(tmp_path):
         mail = client.post("/api/assistant/mail/suggest", json={"messages": [{"subject": "Hello?", "body": "Free tomorrow?"}]})
         assert mail.json()["sends"] is False
     RecallStore.shared = None
+
+
+def test_live_socket_and_notes_use_the_assistant_routes(tmp_path):
+    import base64
+    import json
+
+    import app.services.speech_runtime as speech
+    from app.services.speech_runtime import GeminiLiveSession, NotesRecorder, live_reply
+
+    class Fake:
+        def __init__(self):
+            self.sent = []
+
+        def send(self, text):
+            self.sent.append(text)
+
+        def recv(self):
+            return json.dumps(
+                {"serverContent": {"modelTurn": {"parts": [{"inlineData": {"data": base64.b64encode(b"RIFF").decode()}}, {"text": "hello"}]}}}
+            )
+
+    session = GeminiLiveSession(api_key="gem-test")
+    session.connect(Fake())
+    bare = live_reply({"pcm": base64.b64encode(b"\x00\x01").decode()}, session=None)
+    assert bare["provider"] == "faster_whisper"
+    assert bare["stt"] != "gemini_live"
+    heard = live_reply({"pcm": base64.b64encode(b"\x00\x01").decode()}, session=session)
+    assert heard["provider"] == "gemini_live"
+    assert heard["audio"]
+    barge = live_reply({"barge": True}, session=session)
+    assert barge["stop_playback"] is True
+    assert "gem-test" not in json.dumps(session.sent)
+
+    saved = []
+    speech.notes_recorder = NotesRecorder(
+        capture=lambda seconds=0.5, mic=True: {"ok": True, "pcm": b"pcm-bytes", "method": "wasapi_loopback"},
+        transcribe=lambda pcm: "We decided to keep the notes.",
+        save=saved.append,
+    )
+    speech.live_session_factory = lambda: session
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'live.db'}"))
+    try:
+        with TestClient(app) as client:
+            with client.websocket_connect("/api/assistant/voice/live") as ws:
+                ws.send_json({"pcm": base64.b64encode(b"\x00\x01").decode()})
+                got = ws.receive_json()
+                assert got["provider"] == "gemini_live"
+                assert got["stt"] == "gemini_live"
+                assert got["audio"]
+            started = client.post("/api/assistant/notes/start")
+            assert started.json()["running"] is True
+            stopped = client.post("/api/assistant/notes/stop")
+            body = stopped.json()
+            assert body["saved"] is True
+            assert "decided" in body["summary"]
+            assert "pcm" not in body
+            assert saved
+    finally:
+        speech.live_session_factory = None
+        if speech.notes_recorder is not None:
+            speech.notes_recorder.stop()
+        speech.notes_recorder = None

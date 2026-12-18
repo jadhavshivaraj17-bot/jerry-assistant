@@ -95,7 +95,7 @@ AgentStep? _one(String text, {DateTime? now, List<String> files = const []}) {
       tool: 'files',
       narration: open ? planned.speech : 'Top match: ${hits.first.name}.',
       needsConfirmation: open && planned.needsConfirmation,
-      args: {'path': hits.first.path, 'command': planned.command},
+      args: {'path': hits.first.path, 'command': planned.command, 'keys': planned.keys},
     );
   }
   if (text.toLowerCase().contains('email') || text.toLowerCase().contains('inbox')) {

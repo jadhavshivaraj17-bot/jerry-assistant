@@ -180,6 +180,17 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
         {"data": [{"id": "nvidia/nemotron-3-super-120b-a12b:free"}, {"id": "openai/gpt-4o"}]}
     )
     assert listed_free == ["nvidia/nemotron-3-super-120b-a12b:free"]
+    skipped = parse_openrouter_model_list(
+        {
+            "data": [
+                {"id": "~hidden:free", "architecture": {"modality": "text->text"}, "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "google/lyria-3:free", "architecture": {"modality": "text->audio"}, "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "acme/tools:free", "description": "tool-required agent", "architecture": {"modality": "text->text"}, "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "acme/chat:free", "architecture": {"modality": "text->text", "output_modalities": ["text"]}, "pricing": {"prompt": "0", "completion": "0"}},
+            ]
+        }
+    )
+    assert skipped == ["acme/chat:free"]
     chosen = choose_provider(
         "chat",
         [
