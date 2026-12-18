@@ -92,9 +92,67 @@ def synthesize_kokoro(text: str, voice: str = "am_michael", *, folder: Path | No
     return pcm_to_wav(samples, int(rate) or 24000)
 
 
+def wav_to_mono_float32(data: bytes):
+    """Decode a WAV to 16 kHz mono float32. faster-whisper must not see the WAV header."""
+
+    import array
+    import io
+    import wave
+
+    with wave.open(io.BytesIO(data), "rb") as handle:
+        rate = handle.getframerate() or 16000
+        channels = max(1, handle.getnchannels())
+        width = handle.getsampwidth()
+        frames = handle.readframes(handle.getnframes())
+    if width != 2:
+        raise ValueError("expected 16-bit wav")
+    samples = array.array("h")
+    samples.frombytes(frames[: len(frames) - (len(frames) % 2)])
+    if channels > 1:
+        samples = array.array("h", (samples[index] for index in range(0, len(samples), channels)))
+    if rate != 16000 and samples:
+        out_len = max(1, int(len(samples) * 16000 / rate))
+        resampled = array.array("h")
+        for index in range(out_len):
+            src = min(len(samples) - 1, int(index * rate / 16000))
+            resampled.append(samples[src])
+        samples = resampled
+    floats = [sample / 32768.0 for sample in samples]
+    try:
+        import numpy as np
+
+        return np.asarray(floats, dtype="float32")
+    except ImportError:
+        return floats
+
+
+def pcm16_to_float32(pcm: bytes, sample_rate: int = 16000):
+    import array
+    import io
+    import wave
+
+    if pcm[:4] == b"RIFF":
+        return wav_to_mono_float32(pcm)
+    samples = array.array("h")
+    samples.frombytes(pcm[: len(pcm) - (len(pcm) % 2)])
+    if sample_rate != 16000 and samples:
+        out_len = max(1, int(len(samples) * 16000 / sample_rate))
+        samples = array.array("h", (samples[min(len(samples) - 1, int(index * sample_rate / 16000))] for index in range(out_len)))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(samples.tobytes())
+    return wav_to_mono_float32(buf.getvalue())
+
+
 def transcribe_faster_whisper(pcm, sample_rate: int = 16000, model_size: str = "tiny.en", model_cls=None) -> str:
     """pcm is float32 samples at 16 kHz. faster-whisper reads that array. PyAV is not used."""
 
+    if isinstance(pcm, (bytes, bytearray)):
+        pcm = pcm16_to_float32(bytes(pcm), sample_rate)
+        sample_rate = 16000
     if int(sample_rate) != 16000:
         raise ValueError("faster-whisper expects 16 kHz audio")
     factory = model_cls
@@ -103,6 +161,10 @@ def transcribe_faster_whisper(pcm, sample_rate: int = 16000, model_size: str = "
     model = factory(model_size, device="cpu", compute_type="int8")
     segments, _info = model.transcribe(pcm, language="en")
     return " ".join(str(getattr(segment, "text", segment)).strip() for segment in segments).strip()
+
+
+def transcribe_wav(data: bytes, model_cls=None) -> str:
+    return transcribe_faster_whisper(wav_to_mono_float32(data), 16000, model_cls=model_cls)
 
 
 def transcribe_groq(wav: bytes, api_key: str = "", poster=None) -> str:
@@ -140,6 +202,8 @@ class GeminiLiveSession:
         self.socket = None
         self.playing = False
         self.sent: list[dict] = []
+        self.inbox: list[dict] = []
+        self._reader = None
 
     def url(self) -> str:
         return f"{GEMINI_LIVE_URL}?key={self.api_key}"
@@ -164,9 +228,58 @@ class GeminiLiveSession:
             self.barge_in()
         self._send({"realtimeInput": {"audio": {"data": base64.b64encode(pcm).decode(), "mimeType": "audio/pcm;rate=16000"}}})
 
+    def end_turn(self) -> None:
+        """Tell Gemini the user stopped. The reader, not this call, collects the reply."""
+
+        self._send({"realtimeInput": {"audioStreamEnd": True}})
+
     def barge_in(self) -> None:
         self.playing = False
         self._send({"realtimeInput": {"activityStart": {}}})
+
+    def start_reader(self) -> None:
+        import threading
+
+        if self._reader is not None or self.socket is None:
+            return
+
+        def _read() -> None:
+            while self.socket is not None:
+                try:
+                    raw = self.socket.recv()
+                except Exception:
+                    break
+                if not raw:
+                    break
+                try:
+                    payload = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(payload, dict):
+                    self.absorb(payload)
+
+        self._reader = threading.Thread(target=_read, daemon=True)
+        self._reader.start()
+
+    def absorb(self, payload: dict) -> None:
+        audio, text = _live_parts(payload)
+        if audio or text:
+            self.inbox.append({"audio": audio, "text": text})
+            if audio:
+                self.playing = True
+
+    def take(self, timeout: float = 0.0) -> dict:
+        import time
+
+        deadline = time.time() + max(0.0, timeout)
+        while not self.inbox and time.time() < deadline:
+            time.sleep(0.02)
+        base = {"provider": "gemini_live", "stt": "gemini_live", "audio": None, "text": "", "accepted": True}
+        if not self.inbox:
+            return base
+        item = self.inbox.pop(0)
+        base.update(item)
+        return base
 
     def mark_playing(self) -> None:
         self.playing = True
@@ -224,16 +337,18 @@ notes_recorder = None
 
 def _live_parts(payload: dict) -> tuple[str | None, str]:
     content = payload.get("serverContent") or {}
+    spoken = content.get("outputAudioTranscription") or content.get("outputTranscription") or {}
+    text = str(spoken.get("text") or "") if isinstance(spoken, dict) else ""
     parts = ((content.get("modelTurn") or {}).get("parts") or [])
     audio = None
-    text = ""
     for part in parts:
-        if not isinstance(part, dict):
+        if not isinstance(part, dict) or part.get("thought"):
             continue
         inline = part.get("inlineData") or part.get("inline_data") or {}
-        if inline.get("data"):
+        mime = str(inline.get("mimeType") or inline.get("mime_type") or "")
+        if inline.get("data") and (not mime or mime.startswith("audio")):
             audio = str(inline["data"])
-        if part.get("text"):
+        elif not text and part.get("text"):
             text = str(part["text"])
     return audio, text
 
@@ -266,23 +381,12 @@ def live_reply(message: dict, *, session: GeminiLiveSession | None = None) -> di
             "text": "",
             "reason": "gemini live is not connected",
         }
-    session.send_pcm(pcm)
-    audio = None
-    text = ""
-    sock = session.socket
-    if sock is not None and hasattr(sock, "recv"):
-        try:
-            incoming = sock.recv()
-        except Exception:
-            incoming = ""
-        if incoming:
-            try:
-                payload = json.loads(incoming)
-            except json.JSONDecodeError:
-                payload = {}
-            if isinstance(payload, dict):
-                audio, text = _live_parts(payload)
-    return {"provider": "gemini_live", "stt": "gemini_live", "audio": audio, "text": text}
+    if message.get("end") or message.get("silence"):
+        session.end_turn()
+    elif pcm:
+        session.send_pcm(pcm)
+    wait = 2.0 if message.get("end") or message.get("silence") else 0.0
+    return session.take(wait)
 
 
 class _SocketAdapter:
@@ -404,6 +508,116 @@ def active_notes() -> NotesRecorder:
     if notes_recorder is None:
         notes_recorder = NotesRecorder()
     return notes_recorder
+
+
+def answer_with_free_models(prompt: str, *, private: bool = True, poster=None) -> str:
+    """Gemini, then an OpenRouter free model, then Groq. No paid voice and no key in the result."""
+
+    from app.services.fraud import FINANCIAL_REFUSAL, financial_refusal, secret_kind
+
+    if financial_refusal(prompt) or secret_kind(prompt):
+        return FINANCIAL_REFUSAL
+    send = poster or _post_json
+    gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if gemini_key and not private:
+        for model in ("gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash"):
+            text = send(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}",
+                {"contents": [{"parts": [{"text": prompt}]}]},
+                {},
+            )
+            if text:
+                return text
+    openrouter_key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    if openrouter_key:
+        from app.services.studio import openrouter_models
+
+        for model in openrouter_models()[:4] or ["openrouter/auto"]:
+            text = send(
+                "https://openrouter.ai/api/v1/chat/completions",
+                {"model": model, "messages": [{"role": "user", "content": prompt}]},
+                {"Authorization": f"Bearer {openrouter_key}"},
+            )
+            if text:
+                return text
+    groq_key = (os.environ.get("GROQ_API_KEY") or "").strip()
+    if groq_key:
+        text = send(
+            "https://api.groq.com/openai/v1/chat/completions",
+            {"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": prompt}]},
+            {"Authorization": f"Bearer {groq_key}", "User-Agent": "Jerry/0.1 (voice; +https://github.com/jerry-assistant/jerry-assistant)"},
+        )
+        if text:
+            return text
+    return ""
+
+
+def _post_json(url: str, body: dict, headers: dict) -> str:
+    import urllib.request
+
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "User-Agent": "Jerry/0.1", **headers},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read().decode())
+    except Exception:
+        return ""
+    if "candidates" in payload:
+        parts = (((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+        return " ".join(str(part.get("text") or "") for part in parts if isinstance(part, dict) and not part.get("thought")).strip()
+    choices = payload.get("choices") or []
+    if choices and isinstance(choices[0], dict):
+        return str(((choices[0].get("message") or {}).get("content")) or "").strip()
+    return ""
+
+
+def run_voice_turn(wav: bytes, *, private: bool = True, transcribe=None, reply_fn=None, speaker=None, groq=None) -> dict:
+    """STT, a free text reply, then Kokoro. Groq Whisper is the STT fallback."""
+
+    text = ""
+    stt = "device"
+    reason = ""
+    try:
+        samples = wav_to_mono_float32(wav) if wav[:4] == b"RIFF" else pcm16_to_float32(wav)
+        text = str((transcribe or transcribe_faster_whisper)(samples) or "").strip()
+        if text:
+            stt = "faster_whisper"
+    except Exception as exc:
+        reason = exc.__class__.__name__
+    if not text and (groq is not None or (os.environ.get("GROQ_API_KEY") or "").strip()):
+        try:
+            text = str((groq or transcribe_groq)(wav) or "").strip()
+            if text:
+                stt = "groq_whisper"
+                reason = ""
+        except Exception as exc:
+            reason = exc.__class__.__name__
+    reply = ""
+    if text:
+        reply = str((reply_fn or answer_with_free_models)(text, private=private) or "").strip()
+    audio = None
+    if reply:
+        try:
+            spoken = (speaker or synthesize_kokoro)(reply)
+            audio = base64.b64encode(spoken).decode()
+        except Exception:
+            audio = None
+    return {
+        "stt": stt,
+        "text": text,
+        "reply": reply,
+        "audio": audio,
+        "tts": "kokoro" if audio else "system",
+        "voice": "am_michael",
+        "paid": False,
+        "live_ready": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
+        "reason": reason,
+        "wired": True,
+    }
 
 
 def run_cascade(pcm, *, private: bool, quota, reply: str, groq_wav: bytes = b"", synthesize=None, local=None, groq=None, live=None) -> dict:

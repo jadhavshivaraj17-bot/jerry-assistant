@@ -32,9 +32,9 @@ import '../background/background_screen.dart';
 import '../background/mode.dart';
 import '../knowledge/knowledge_screen.dart';
 import '../knowledge/store.dart';
+import '../product.dart';
 import '../agent/perform.dart';
 import '../agent/planner.dart';
-import '../meetings/notes_job.dart';
 import '../meetings/assistant.dart';
 import '../meetings/meetings_screen.dart';
 import '../present/desk.dart';
@@ -68,6 +68,7 @@ class AccountHome extends StatefulWidget {
     this.speechToText,
     this.relay,
     this.mic,
+    this.onRelayUrl,
     this.wakeWord,
     this.wakeEnabled = false,
     this.alwaysListening = false,
@@ -103,6 +104,7 @@ class AccountHome extends StatefulWidget {
 
   /// Command microphone after the wake phrase. The wake phrase itself stays on the device recognizer.
   final MicRecorder? mic;
+  final ValueChanged<String>? onRelayUrl;
   final WakeWordEngine? wakeWord;
   final bool wakeEnabled;
   final bool alwaysListening;
@@ -158,6 +160,7 @@ class _AccountHomeState extends State<AccountHome>
   final _parentPin = TextEditingController();
   final _privacyConfirmation = TextEditingController();
   final _rename = TextEditingController();
+  final _relayUrl = TextEditingController(text: selfHostedRelayUrl);
   String? _renameId;
   List<AccountDevice> _devices = const [];
   String? _targetId;
@@ -173,6 +176,8 @@ class _AccountHomeState extends State<AccountHome>
   var _screenEnabled = false;
   var _screenGuide = true;
   var _screenWatching = false;
+  var _notesOn = false;
+  var _notesProject = 'presentation';
   var _screenLabel = 'Jerry is watching';
   String? _guideCaption;
   var _guideDx = 0.5;
@@ -306,6 +311,10 @@ class _AccountHomeState extends State<AccountHome>
       return;
     }
     widget.wakeWord?.stop();
+    if (_notesOn && RegExp(r'\bstop notes\b', caseSensitive: false).hasMatch(command)) {
+      await _stopNotes();
+      return;
+    }
     final locked = widget.deviceLock != null
         ? await widget.deviceLock!.isLocked()
         : await WakeNative.isLocked();
@@ -395,29 +404,7 @@ class _AccountHomeState extends State<AccountHome>
       return;
     }
     if (turn.listenAgain) {
-      _applyVoice(null, _VoicePhase.listening);
-      final relay = widget.relay;
-      final mic = widget.mic;
-      if (relay != null && mic != null) {
-        final heard = await relay.hear(mic);
-        if (!mounted) {
-          return;
-        }
-        if (heard.isNotEmpty) {
-          await _onWake(heard);
-          return;
-        }
-      }
-      final next = await widget.speechToText?.listenOnce();
-      if (!mounted) {
-        return;
-      }
-      if (next != null && next.trim().isNotEmpty) {
-        await _onWake(next);
-        return;
-      }
-      _applyVoice(null, _VoicePhase.idle);
-      _armWake();
+      await _listenAfterWake();
       return;
     }
     if (turn.needsConfirmation) {
@@ -535,6 +522,64 @@ class _AccountHomeState extends State<AccountHome>
     );
   }
 
+  /// The wake phrase stays on the device recognizer. This listens for the command.
+  Future<void> _listenAfterWake() async {
+    _applyVoice(null, _VoicePhase.listening);
+    final relay = widget.relay;
+    final mic = widget.mic;
+    if (relay != null && mic != null) {
+      final heard = await relay.hear(mic);
+      if (!mounted) {
+        return;
+      }
+      if (heard.transcript.isNotEmpty || heard.reply.isNotEmpty) {
+        final local = planAgent(heard.transcript);
+        final localWork = local.refused || local.stopped || local.steps.isNotEmpty || local.pending.isNotEmpty;
+        if (localWork && heard.transcript.isNotEmpty) {
+          await _onWake(heard.transcript);
+          return;
+        }
+        if (heard.reply.isNotEmpty) {
+          _applyVoice(heard.reply, _VoicePhase.idle);
+        }
+        if (mounted && heard.played) {
+          await _listenAfterWake();
+        }
+        return;
+      }
+    }
+    final next = await widget.speechToText?.listenOnce();
+    if (!mounted) {
+      return;
+    }
+    if (next != null && next.trim().isNotEmpty) {
+      await _onWake(next);
+      return;
+    }
+    _applyVoice(null, _VoicePhase.idle);
+    _armWake();
+  }
+
+  Future<void> _stopNotes() async {
+    final relay = widget.relay;
+    _notesOn = false;
+    if (relay == null) {
+      _armWake();
+      return;
+    }
+    final done = await relay.stopNotes();
+    final summary = '${done['summary'] ?? ''}'.trim();
+    if (summary.isNotEmpty) {
+      await relay.saveNotes(project: _notesProject, summary: summary);
+      _applyVoice(summary, _VoicePhase.speaking);
+      await widget.speech?.speak(summary, speed: widget.speed, pitch: widget.pitch);
+    }
+    if (mounted) {
+      _applyVoice(null, _VoicePhase.idle);
+      _armWake();
+    }
+  }
+
   ScreenDriver get _screen => widget.screenDriver ?? defaultScreenDriver();
 
   Future<void> _runDesk(AgentPlan desk) async {
@@ -578,12 +623,9 @@ class _AccountHomeState extends State<AccountHome>
       final relay = widget.relay;
       final takingNotes = [...desk.steps, ...desk.pending].any((step) => step.tool == 'notes');
       if (relay != null && takingNotes) {
-        await finishVoiceNotes(
-          start: relay.startNotes,
-          stop: relay.stopNotes,
-          consent: true,
-          save: (note) async {},
-        );
+        final started = await relay.startNotes();
+        _notesOn = started['ok'] == true || started['running'] == true;
+        _notesProject = 'presentation';
       }
     }
     if (mounted) {
@@ -892,6 +934,7 @@ class _AccountHomeState extends State<AccountHome>
     final parentPin = _parentPin;
     final privacyConfirmation = _privacyConfirmation;
     final rename = _rename;
+    final relayUrl = _relayUrl;
     const MethodChannel('jerry/device').setMethodCallHandler(null);
     const MethodChannel('jerry/screen').setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
@@ -906,6 +949,7 @@ class _AccountHomeState extends State<AccountHome>
       parentPin.dispose();
       privacyConfirmation.dispose();
       rename.dispose();
+      relayUrl.dispose();
     });
     super.dispose();
   }
@@ -1113,6 +1157,20 @@ class _AccountHomeState extends State<AccountHome>
                   Text(
                     'Assistant ${session.assistantId ?? 'not issued yet'}. The same identity follows this account onto every paired device.',
                     style: text.bodyLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('relay-url-field'),
+                    controller: _relayUrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Relay on your laptop',
+                      helperText: 'On a phone, use the laptop address, for example http://192.168.1.20:8787.',
+                    ),
+                    onSubmitted: (_) => _saveRelayUrl(),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(onPressed: _saveRelayUrl, child: const Text('Save relay')),
                   ),
                   const SizedBox(height: 12),
                   SwitchListTile(
@@ -1687,6 +1745,23 @@ class _AccountHomeState extends State<AccountHome>
       return _targetId;
     }
     return null;
+  }
+
+  void _saveRelayUrl() {
+    var url = _relayUrl.text.trim();
+    if (url.isEmpty) {
+      return;
+    }
+    if (!url.contains('://')) {
+      url = 'http://$url';
+    }
+    widget.relay?.baseUrl = url;
+    final api = widget.api;
+    if (api is HttpJerryApi) {
+      api.baseUrl = url;
+    }
+    widget.onRelayUrl?.call(url);
+    setState(() => _status = 'Relay set to $url. Pairing uses this address.');
   }
 
   Future<void> _loadRelay() async {

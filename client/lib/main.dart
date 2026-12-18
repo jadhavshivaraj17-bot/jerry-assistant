@@ -445,6 +445,10 @@ class _JerryAppState extends State<JerryApp> {
               speechToText: widget.speechToText,
               relay: widget.relay,
               mic: widget.mic,
+              onRelayUrl: (url) {
+                widget.relay?.baseUrl = url;
+                _rememberRelay('self_hosted', url: url);
+              },
               wakeWord: widget.wakeWord,
               wakeEnabled: _wakeEnabled,
               alwaysListening: _alwaysListening,

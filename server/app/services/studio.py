@@ -175,7 +175,34 @@ def refresh_openrouter_models(opener=None) -> list[str]:
     )
     with fetch(request, timeout=8) as response:
         payload = json.loads(response.read().decode())
-    return fetch_free_models(payload)
+    found = fetch_free_models(payload)
+    key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    if not key or not found:
+        return found
+    import urllib.error
+    import urllib.request
+
+    def probe(name: str):
+        body = json.dumps({"model": name, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1}).encode()
+        request = urllib.request.Request(
+            "https://openrouter.ai/api/v1/chat/completions",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+                "User-Agent": "Jerry/0.1",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, response.read().decode()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode()
+
+    kept = probe_openrouter_models(found[:8], probe)
+    remember_free_models(kept)
+    return kept
 
 
 def openrouter_models() -> list[str]:
@@ -215,7 +242,29 @@ def openrouter_content_empty(body: str) -> bool:
     return False
 
 
+def openrouter_tool_only(status: int, body: str) -> bool:
+    return status == 400 and "tool" in (body or "").lower()
+
+
+def probe_openrouter_models(models: list[str], probe) -> list[str]:
+    """Drop a model when a chat probe returns HTTP 400 because it requires tools."""
+
+    kept = []
+    for name in models:
+        try:
+            status, body = probe(name)
+        except Exception:
+            kept.append(name)
+            continue
+        if openrouter_tool_only(int(status), str(body)):
+            continue
+        kept.append(name)
+    return kept
+
+
 def openrouter_should_retry(status: int, body: str) -> bool:
+    if openrouter_tool_only(status, body):
+        return True
     if status in {404, 429, 403}:
         return True
     if 200 <= status < 300 and openrouter_content_empty(body):

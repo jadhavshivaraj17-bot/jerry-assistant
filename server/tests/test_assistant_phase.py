@@ -271,23 +271,39 @@ def test_live_socket_and_notes_use_the_assistant_routes(tmp_path):
     class Fake:
         def __init__(self):
             self.sent = []
+            self.left = 1
 
         def send(self, text):
             self.sent.append(text)
 
         def recv(self):
+            if self.left <= 0:
+                raise TimeoutError()
+            self.left -= 1
             return json.dumps(
-                {"serverContent": {"modelTurn": {"parts": [{"inlineData": {"data": base64.b64encode(b"RIFF").decode()}}, {"text": "hello"}]}}}
+                {
+                    "serverContent": {
+                        "outputAudioTranscription": {"text": "hello"},
+                        "modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": base64.b64encode(b"RIFF").decode()}}, {"thought": True, "text": "thinking"}]},
+                    }
+                }
             )
 
     session = GeminiLiveSession(api_key="gem-test")
-    session.connect(Fake())
+    socket = Fake()
+    session.connect(socket)
+    session.absorb(json.loads(socket.recv()))
     bare = live_reply({"pcm": base64.b64encode(b"\x00\x01").decode()}, session=None)
     assert bare["provider"] == "faster_whisper"
     assert bare["stt"] != "gemini_live"
     heard = live_reply({"pcm": base64.b64encode(b"\x00\x01").decode()}, session=session)
     assert heard["provider"] == "gemini_live"
     assert heard["audio"]
+    assert heard["text"] == "hello"
+    assert "thinking" not in heard["text"]
+    ended = live_reply({"end": True}, session=session)
+    assert ended["provider"] == "gemini_live"
+    assert any("audioStreamEnd" in item for item in socket.sent)
     barge = live_reply({"barge": True}, session=session)
     assert barge["stop_playback"] is True
     assert "gem-test" not in json.dumps(session.sent)
@@ -298,7 +314,10 @@ def test_live_socket_and_notes_use_the_assistant_routes(tmp_path):
         transcribe=lambda pcm: "We decided to keep the notes.",
         save=saved.append,
     )
-    speech.live_session_factory = lambda: session
+    live = GeminiLiveSession(api_key="gem-test")
+    live.connect(Fake())
+    live.absorb(json.loads(live.socket.recv()))
+    speech.live_session_factory = lambda: live
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'live.db'}"))
     try:
         with TestClient(app) as client:
@@ -327,6 +346,8 @@ def test_cascade_without_a_gemini_key_reports_the_device(tmp_path, monkeypatch):
     import base64
 
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'cascade.db'}"))
     with TestClient(app) as client:
         ready = client.get("/api/assistant/voice")
@@ -338,3 +359,35 @@ def test_cascade_without_a_gemini_key_reports_the_device(tmp_path, monkeypatch):
         assert body["live_ready"] is False
         assert body["stt"] == "device"
         assert body["stt"] != "gemini_live"
+
+
+def test_a_real_wav_is_float32_before_whisper():
+    import math
+    import struct
+    import wave
+    from io import BytesIO
+
+    from app.services.speech_runtime import run_voice_turn, wav_to_mono_float32
+
+    buf = BytesIO()
+    with wave.open(buf, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(index / 8))) for index in range(1600)))
+    wav = buf.getvalue()
+    samples = wav_to_mono_float32(wav)
+    assert len(samples) == 1600
+    assert float(samples[0]) == samples[0] / 1
+
+    def transcribe(pcm, sample_rate=16000, model_size="tiny.en", model_cls=None):
+        assert len(pcm) == 1600
+        assert abs(float(pcm[10])) <= 1
+        return "hello there"
+
+    turned = run_voice_turn(wav, private=False, transcribe=transcribe, reply_fn=lambda text, private=False: f"I heard {text}", speaker=lambda text: b"RIFF" + b"\x00" * 16)
+    assert turned["stt"] == "faster_whisper"
+    assert turned["text"] == "hello there"
+    assert turned["reply"] == "I heard hello there"
+    assert turned["audio"]
+    assert turned["tts"] == "kokoro"

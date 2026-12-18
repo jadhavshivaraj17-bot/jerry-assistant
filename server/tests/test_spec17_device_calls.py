@@ -191,6 +191,13 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
         }
     )
     assert skipped == ["acme/chat:free"]
+    from app.services.studio import probe_openrouter_models
+
+    probed = probe_openrouter_models(
+        ["acme/tools:free", "acme/chat:free"],
+        lambda name: (400, "tool calling is required") if "tools" in name else (200, '{"choices":[{"message":{"content":"ok"}}]}'),
+    )
+    assert probed == ["acme/chat:free"]
     chosen = choose_provider(
         "chat",
         [

@@ -48,7 +48,7 @@ class RelayVoice {
   }) : _http = http,
        _sink = sink ?? (player == null ? null : AudioPlayersSink(player));
 
-  final String baseUrl;
+  String baseUrl;
   final HttpClient? _http;
   final VoiceSink? _sink;
   final LiveLink? link;
@@ -137,30 +137,43 @@ class RelayVoice {
 
   /// After the device recognizer hears the wake phrase, the command microphone streams here.
   /// A Gemini key uses the live socket. Otherwise the same frames go to the cascade.
-  Future<String> hear(MicRecorder mic) async {
+  Future<VoiceTurn> hear(MicRecorder mic) async {
     if (!await mic.ensurePermission()) {
       lastError = 'microphone permission was not granted';
-      return '';
+      return const VoiceTurn();
     }
     try {
       final frames = await mic.start();
       if (await liveReady()) {
         final events = await streamMic(frames);
-        return events.map((event) => '${event['text'] ?? ''}').where((text) => text.trim().isNotEmpty).join(' ').trim();
+        final transcript = events.map((event) => '${event['text'] ?? ''}').where((text) => text.trim().isNotEmpty).join(' ').trim();
+        return VoiceTurn(transcript: transcript, reply: transcript, played: playing);
       }
       final wav = await _wavFrom(frames);
-      final body = await cascade(wav, privateMode: true);
+      final body = await cascade(wav, privateMode: false);
       final audio = body['audio'];
+      var played = false;
       if (audio is String && audio.isNotEmpty) {
         await play(base64Decode(audio));
+        played = true;
       }
-      return '${body['text'] ?? ''}'.trim();
+      return VoiceTurn(transcript: '${body['text'] ?? ''}'.trim(), reply: '${body['reply'] ?? body['text'] ?? ''}'.trim(), played: played);
     } catch (error) {
       lastError = '$error';
-      return '';
+      return const VoiceTurn();
     } finally {
       await mic.stop();
     }
+  }
+
+  Future<bool> pushKeys({String gemini = '', String groq = '', String openrouter = ''}) async {
+    final body = await _post('/api/assistant/keys', {'gemini': gemini, 'groq': groq, 'openrouter': openrouter});
+    return body?['ok'] == true;
+  }
+
+  Future<bool> saveNotes({required String project, required String summary}) async {
+    final body = await _post('/api/assistant/notes', {'project': project, 'summary': summary});
+    return body?['saved'] == true;
   }
 
   /// Stream microphone frames to the relay live socket and play whatever audio comes back.
@@ -204,6 +217,19 @@ class RelayVoice {
         } else if (spoke) {
           silentMs += pcmDurationMs(frame);
           if (silentMs >= 700) {
+            send(jsonEncode({'end': true}));
+            final ended = await _next(incoming);
+            if (ended != null) {
+              events.add(ended);
+              final audio = ended['audio'];
+              if (audio is String && audio.isNotEmpty) {
+                await play(base64Decode(audio));
+              }
+              final heard = '${ended['text'] ?? ''}'.trim();
+              if (heard.isNotEmpty) {
+                session.hearFinal(heard);
+              }
+            }
             break;
           }
         }
@@ -325,6 +351,14 @@ class RelayVoice {
     }
     return base64Decode(raw);
   }
+}
+
+class VoiceTurn {
+  const VoiceTurn({this.transcript = '', this.reply = '', this.played = false});
+
+  final String transcript;
+  final String reply;
+  final bool played;
 }
 
 class RelayFirstSpeech implements SpeechPreview {

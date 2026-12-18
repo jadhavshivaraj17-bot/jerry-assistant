@@ -81,6 +81,21 @@ class ChoiceIn(BaseModel):
     voice: str
 
 
+class KeysIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    gemini: str = ""
+    groq: str = ""
+    openrouter: str = ""
+
+
+class NotesSave(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project: str = "presentation"
+    summary: str = ""
+
+
 class AudioIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -146,37 +161,34 @@ def preview(body: PreviewIn) -> dict:
 def listen(body: AudioIn) -> dict:
     import base64
 
-    from app.services.speech_runtime import transcribe_faster_whisper
-
     raw = base64.b64decode(body.wav_base64) if body.wav_base64 else b""
     try:
-        text = transcribe_faster_whisper(raw)
-        return {"provider": "faster_whisper", "text": text}
+        from app.services.speech_runtime import transcribe_wav
+
+        text = transcribe_wav(raw)
+        return {"provider": "faster_whisper", "stt": "faster_whisper", "text": text}
     except Exception as exc:
-        return {"provider": "device", "text": "", "reason": exc.__class__.__name__}
+        groq_key = (os.environ.get("GROQ_API_KEY") or "").strip()
+        if groq_key and raw:
+            try:
+                from app.services.speech_runtime import transcribe_groq
+
+                return {"provider": "groq_whisper", "stt": "groq_whisper", "text": transcribe_groq(raw)}
+            except Exception as groq_exc:
+                return {"provider": "device", "stt": "device", "text": "", "reason": groq_exc.__class__.__name__}
+        return {"provider": "device", "stt": "device", "text": "", "reason": exc.__class__.__name__}
 
 
 @router.post("/voice/cascade")
 def cascade(body: AudioIn) -> dict:
     import base64
 
-    from app.services.assistant_local import VoiceQuota, route_speech
-    from app.services.speech_runtime import transcribe_faster_whisper
+    from app.services.speech_runtime import run_voice_turn
 
-    route = route_speech(private=body.private, quota=VoiceQuota(), live_ready=False)
-    route["wired"] = True
-    route["live_ready"] = bool((os.environ.get("GEMINI_API_KEY") or "").strip())
-    route["text"] = ""
-    if not body.wav_base64:
-        return route
-    try:
-        raw = base64.b64decode(body.wav_base64)
-        route["text"] = transcribe_faster_whisper(raw)
-        route["stt"] = "faster_whisper"
-    except Exception as exc:
-        route["stt"] = "device"
-        route["reason"] = exc.__class__.__name__
-    return route
+    raw = base64.b64decode(body.wav_base64) if body.wav_base64 else b""
+    if not raw:
+        return {"stt": "device", "text": "", "reply": "", "audio": None, "tts": "system", "paid": False, "wired": True, "live_ready": bool((os.environ.get("GEMINI_API_KEY") or "").strip())}
+    return run_voice_turn(raw, private=body.private)
 
 
 @router.post("/notes/capture")
@@ -202,12 +214,44 @@ def notes_stop() -> dict:
     return active_notes().stop()
 
 
+@router.post("/notes")
+def save_notes(body: NotesSave) -> dict:
+    summary = (body.summary or "").strip()
+    project = (body.project or "presentation").strip() or "presentation"
+    if not summary:
+        return {"ok": False, "saved": False}
+    from app.services.fraud import financial_refusal, secret_kind
+
+    if financial_refusal(summary) or secret_kind(summary):
+        return {"ok": False, "saved": False, "reason": "financial"}
+    store().remember(f"{project}: {summary}", "project")
+    return {"ok": True, "saved": True, "project": project}
+
+
+@router.post("/keys")
+def set_keys(body: KeysIn) -> dict:
+    """Keep keys in this process only. The response never contains a key value."""
+
+    for name, value in (("GEMINI_API_KEY", body.gemini), ("GROQ_API_KEY", body.groq), ("OPENROUTER_API_KEY", body.openrouter)):
+        cleaned = (value or "").strip()
+        if cleaned:
+            os.environ[name] = cleaned
+    return {
+        "ok": True,
+        "gemini": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
+        "groq": bool((os.environ.get("GROQ_API_KEY") or "").strip()),
+        "openrouter": bool((os.environ.get("OPENROUTER_API_KEY") or "").strip()),
+    }
+
+
 @router.websocket("/voice/live")
 async def voice_live(socket: WebSocket) -> None:
     await socket.accept()
     from app.services import speech_runtime as speech
 
     session = speech.live_session_factory() if speech.live_session_factory else speech.open_gemini_live()
+    if session is not None:
+        session.start_reader()
     try:
         while True:
             raw = await socket.receive_text()

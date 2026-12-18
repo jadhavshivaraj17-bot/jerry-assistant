@@ -285,7 +285,8 @@ void main() {
     final mic = FixtureMic([pcmTone()]);
     final relay = RelayVoice(baseUrl: 'http://${server.address.host}:${server.port}');
     final heard = await relay.hear(mic);
-    expect(heard, 'what is my bank balance');
+    expect(heard.transcript, 'what is my bank balance');
+    expect(heard.reply, 'what is my bank balance');
     expect(paths, contains('/api/assistant/voice'));
     expect(paths, contains('/api/assistant/voice/cascade'));
     expect(mic.starts, 1);

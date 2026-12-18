@@ -278,7 +278,8 @@ jobs:
             (Get-Content $pth.FullName) -replace '#import site', 'import site' | Set-Content $pth.FullName
             Invoke-WebRequest -UseBasicParsing -Uri "https://bootstrap.pypa.io/get-pip.py" -OutFile "$release\python\get-pip.py"
             & "$release\python\python.exe" "$release\python\get-pip.py"
-            & "$release\python\python.exe" -m pip install --no-warn-script-location fastapi "uvicorn>=0.32" sqlalchemy alembic pydantic pydantic-settings "websockets>=13"
+            & "$release\python\python.exe" -m pip install --no-warn-script-location fastapi "uvicorn>=0.32" sqlalchemy alembic pydantic pydantic-settings "websockets>=13" numpy soundfile kokoro-onnx faster-whisper pyaudiowpatch
+            & "$release\python\python.exe" -c "import fastapi, uvicorn, sqlalchemy, alembic, pydantic, pydantic_settings, websockets, numpy, soundfile, kokoro_onnx, faster_whisper, pyaudiowpatch"
             New-Item -ItemType Directory -Force -Path "$release\server" | Out-Null
             Copy-Item -Recurse "$env:GITHUB_WORKSPACE\server\app" "$release\server\app"
             Copy-Item -Recurse "$env:GITHUB_WORKSPACE\server\alembic" "$release\server\alembic"
