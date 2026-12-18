@@ -33,6 +33,11 @@ class RelayVoice {
     return body ?? {'provider': 'device', 'text': ''};
   }
 
+  Future<Map<String, dynamic>> captureNotes() async {
+    final body = await _post('/api/assistant/notes/capture', {});
+    return body ?? {'ok': false, 'method': 'wasapi_loopback', 'reason': 'relay unreachable'};
+  }
+
   Future<Map<String, dynamic>> cascade(Uint8List wav, {required bool privateMode}) async {
     final body = await _post('/api/assistant/voice/cascade', {
       'wav_base64': base64Encode(wav),

@@ -32,11 +32,13 @@ import '../background/background_screen.dart';
 import '../background/mode.dart';
 import '../knowledge/knowledge_screen.dart';
 import '../knowledge/store.dart';
+import '../agent/perform.dart';
 import '../agent/planner.dart';
 import '../meetings/assistant.dart';
 import '../meetings/meetings_screen.dart';
 import '../present/desk.dart';
 import '../speech/live_session.dart';
+import '../speech/relay_voice.dart';
 import '../speech/voice_catalog.dart';
 import '../screen/watch_banner.dart';
 import '../messages/oauth.dart';
@@ -313,6 +315,14 @@ class _AccountHomeState extends State<AccountHome>
       await _runScreenRequest(command);
       return;
     }
+    final desk = planAgent(command);
+    final deskSteps = [...desk.steps, ...desk.pending].where(
+      (step) => step.tool == 'display' || step.tool == 'files' || step.tool == 'notes',
+    );
+    if (desk.refused || deskSteps.isNotEmpty) {
+      await _runDesk(desk);
+      return;
+    }
     var travel = const <TravelFact>[];
     var inbox = const <MailNote>[];
     if (mentionsTravel(command) && widget.calendar != null) {
@@ -506,6 +516,42 @@ class _AccountHomeState extends State<AccountHome>
   }
 
   ScreenDriver get _screen => widget.screenDriver ?? defaultScreenDriver();
+
+  Future<void> _runDesk(AgentPlan desk) async {
+    final line = desk.speech.isEmpty ? financialRefusalSpeech : desk.speech;
+    _applyVoice(line, _VoicePhase.speaking);
+    await widget.speech?.speak(line, speed: widget.speed, pitch: widget.pitch);
+    if (!mounted || desk.refused || desk.stopped) {
+      _applyVoice(null, _VoicePhase.idle);
+      _armWake();
+      return;
+    }
+    var allowed = desk.pending.isEmpty;
+    if (desk.pending.isNotEmpty) {
+      allowed = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Confirm'),
+              content: Text(desk.speech),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
+                FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirm')),
+              ],
+            ),
+          ) ==
+          true;
+    }
+    if (allowed) {
+      await performVoiceCommand(desk, confirmed: true);
+      if (desk.steps.any((step) => step.tool == 'notes') || desk.pending.any((step) => step.tool == 'notes')) {
+        await RelayVoice().captureNotes();
+      }
+    }
+    if (mounted) {
+      _applyVoice(null, _VoicePhase.idle);
+      _armWake();
+    }
+  }
 
   Future<void> _runScreenRequest(String command) async {
     widget.wakeWord?.stop();
@@ -1575,7 +1621,7 @@ class _AccountHomeState extends State<AccountHome>
                     key: const Key('open-voices'),
                     onPressed: () {
                       Navigator.of(context).push(
-                        MaterialPageRoute<void>(builder: (_) => const VoicePickerScreen()),
+                        MaterialPageRoute<void>(builder: (_) => VoicePickerScreen(relay: RelayVoice())),
                       );
                     },
                     child: const Text('Voices'),
