@@ -223,7 +223,9 @@ jobs:
       - name: Voice command report
         working-directory: ${{ github.workspace }}
         shell: pwsh
-        run: python scripts/e2e_voice_report.py
+        run: |
+          python -m pip install -e server
+          python scripts/e2e_voice_report.py
       - name: Build
         run: flutter build windows --release
       - name: Record the desktop
