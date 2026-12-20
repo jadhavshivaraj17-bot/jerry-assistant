@@ -400,3 +400,78 @@ def prepare_drafts(body: DraftsIn) -> dict:
         return result
     finally:
         book.close()
+
+
+class InstantIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    vocabulary: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/instant")
+def instant(body: InstantIn) -> dict:
+    from app.services.instant_commands import apply_vocabulary, parse_instant, route_intent
+
+    text = apply_vocabulary(body.text, body.vocabulary)
+    action = parse_instant(text)
+    return {"intent": route_intent(text), "action": action, "text": text, "model": action is None}
+
+
+@router.get("/diagnostics")
+def diagnostics() -> dict:
+    from app.services.instant_commands import latency_summary
+
+    return latency_summary()
+
+
+class BriefIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    meetings: list[dict] = Field(default_factory=list)
+    mail: list[dict] = Field(default_factory=list)
+    reminders: list[str] = Field(default_factory=list)
+    travel: list[str] = Field(default_factory=list)
+
+
+@router.post("/brief")
+def brief(body: BriefIn) -> dict:
+    from app.services.morning import morning_brief
+
+    return morning_brief(meetings=body.meetings, mail=body.mail, reminders=body.reminders, travel=body.travel)
+
+
+class DocIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+
+
+@router.post("/document")
+def document(body: DocIn) -> dict:
+    from app.services.local_docs import document_markdown
+
+    return document_markdown(body.path)
+
+
+class PostIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    title: str
+    platform: str
+    connected: bool = False
+
+
+@router.post("/posts/queue")
+def posts_queue(body: PostIn) -> dict:
+    from app.services.posting import queue_item
+
+    return queue_item(kind=body.kind, title=body.title, platform=body.platform, connected=body.connected)
+
+
+@router.post("/posts/stop")
+def posts_stop() -> dict:
+    from app.services.posting import stop_posting
+
+    return stop_posting()

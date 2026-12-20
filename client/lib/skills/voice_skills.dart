@@ -177,6 +177,14 @@ AssistantTurn planAssistantTurn({
   if (place != null) {
     return place;
   }
+  final clockTurn = _spokenClock(text, clock);
+  if (clockTurn != null) {
+    return clockTurn;
+  }
+  final site = _openSite(text);
+  if (site != null) {
+    return site;
+  }
   final device = _device(text);
   if (device != null) {
     return device;
@@ -617,6 +625,48 @@ AssistantTurn? _maps(String text) {
   }
   final place = match.group(1)!.trim();
   return AssistantTurn(speech: 'Opening Maps for $place.', kind: 'maps', args: {'url': mapsUrl(place), 'query': place});
+}
+
+AssistantTurn? _spokenClock(String text, DateTime now) {
+  final lower = text.toLowerCase().replaceAll(RegExp(r'[.!?]+$'), '').trim();
+  if (lower == 'what time is it' || lower == "what's the time" || lower == 'what is the time') {
+    final hour = now.hour % 12 == 0 ? 12 : now.hour % 12;
+    final minute = now.minute.toString().padLeft(2, '0');
+    final suffix = now.hour >= 12 ? 'PM' : 'AM';
+    return AssistantTurn(speech: 'It is $hour:$minute $suffix.', kind: 'time');
+  }
+  if (lower == 'what is the date' || lower == "what's the date" || lower == 'what day is it') {
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    return AssistantTurn(
+      speech: 'Today is ${days[now.weekday - 1]}, ${now.day} ${months[now.month - 1]} ${now.year}.',
+      kind: 'date',
+    );
+  }
+  return null;
+}
+
+AssistantTurn? _openSite(String text) {
+  final lower = text.toLowerCase().replaceAll(RegExp(r'[.!?]+$'), '').trim();
+  const sites = {
+    'youtube': 'https://www.youtube.com',
+    'linkedin': 'https://www.linkedin.com',
+  };
+  final open = RegExp(r'^(?:open|launch) (youtube|linkedin)$').firstMatch(lower);
+  if (open != null) {
+    final name = open.group(1)!;
+    return AssistantTurn(speech: 'Opening $name.', kind: 'open', args: {'url': sites[name]!});
+  }
+  final search = RegExp(r'^search for (.+)$').firstMatch(lower);
+  if (search != null) {
+    final query = search.group(1)!.trim();
+    return AssistantTurn(
+      speech: 'Searching for $query.',
+      kind: 'search',
+      args: {'url': 'https://www.google.com/search?q=${Uri.encodeQueryComponent(query)}', 'query': query},
+    );
+  }
+  return null;
 }
 
 AssistantTurn? _device(String text) {

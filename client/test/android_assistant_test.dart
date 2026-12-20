@@ -274,6 +274,24 @@ void main() {
   });
 
   test('a missing model key is spoken, and a handoff is not delegated', () {
+    final clock = planAssistantTurn(
+      command: 'what time is it',
+      locked: false,
+      hasAiKey: false,
+      now: DateTime(2026, 12, 20, 9, 5),
+    );
+    expect(clock.kind, 'time');
+    expect(clock.speech, 'It is 9:05 AM.');
+    expect(clock.askModel, isFalse);
+
+    final site = planAssistantTurn(
+      command: 'open youtube',
+      locked: false,
+      hasAiKey: false,
+    );
+    expect(site.kind, 'open');
+    expect(site.args['url'], 'https://www.youtube.com');
+
     final missing = planAssistantTurn(
       command: 'what is the weather',
       locked: false,

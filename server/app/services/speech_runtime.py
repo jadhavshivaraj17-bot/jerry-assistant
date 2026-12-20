@@ -537,6 +537,9 @@ def answer_with_free_models(prompt: str, *, private: bool = True, poster=None) -
 
     if financial_refusal(prompt) or secret_kind(prompt):
         return FINANCIAL_REFUSAL
+    from app.services.instant_commands import scrub_for_cloud
+
+    prompt = scrub_for_cloud(prompt)
     if private:
         from app.services.local_llm import answer_private
 
@@ -544,7 +547,7 @@ def answer_with_free_models(prompt: str, *, private: bool = True, poster=None) -
     send = poster or _post_json
     prompt = (
         "Reply in one or two short spoken sentences. No markdown and no lists, unless the person asked for detail.\n"
-        + prompt
+        + scrub_for_cloud(prompt)
     )
     gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     if gemini_key and not private:
@@ -626,9 +629,16 @@ def run_voice_turn(wav: bytes, *, private: bool = True, transcribe=None, reply_f
             reason = exc.__class__.__name__
     reply = ""
     if text:
-        raw_reply = str((reply_fn or answer_with_free_models)(text, private=private) or "")
-        detail = "detail" in text.lower() or "explain" in text.lower()
-        reply = spoken_reply(raw_reply, detail=detail)
+        from app.services.instant_commands import apply_vocabulary, parse_instant
+
+        text = apply_vocabulary(text)
+        instant = parse_instant(text)
+        if instant is not None:
+            reply = str(instant.get("speech") or "")
+        else:
+            raw_reply = str((reply_fn or answer_with_free_models)(text, private=private) or "")
+            detail = "detail" in text.lower() or "explain" in text.lower()
+            reply = spoken_reply(raw_reply, detail=detail)
     audio = None
     if reply:
         try:

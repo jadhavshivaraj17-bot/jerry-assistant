@@ -116,6 +116,12 @@ String? instantCommand(String text) {
   if (lower.contains('flight') || lower.contains('hotel') || lower.contains('trip')) {
     return 'travel';
   }
+  if (RegExp(r"^(what time is it|what's the time|what is the date|what's the date|what day is it)$").hasMatch(lower)) {
+    return 'clock';
+  }
+  if (RegExp(r'^(open youtube|open linkedin|search for .+)$').hasMatch(lower)) {
+    return 'browse';
+  }
   if (lower.contains('tracker') || lower.contains('find the file') || lower.contains('pull the')) {
     return 'files';
   }
