@@ -102,6 +102,13 @@ The daily 9:16 render follows public ideas from MoneyPrinterTurbo and short-vide
 MoneyPrinterTurbo: https://github.com/harry0703/MoneyPrinterTurbo
 short-video-maker: https://github.com/gyoridavid/short-video-maker
 
+## FFmpeg
+
+The Windows package may include an FFmpeg LGPL build from BtbN, used to render a 9:16 video and to read its duration. Jerry does not ship a GPL FFmpeg build. The render uses the mpeg4 encoder so an LGPL build is enough.
+FFmpeg is licensed under the GNU Lesser General Public License.
+Source: https://ffmpeg.org
+Build: https://github.com/BtbN/FFmpeg-Builds
+
 ## Device voice
 
 When Kokoro, Edge, Chatterbox, and Piper are unavailable, Jerry uses the

@@ -10,6 +10,7 @@ import '../device/control.dart';
 import '../device/phrases.dart';
 import '../device/runner.dart';
 import '../schedule/engines.dart';
+import '../schedule/local_notifications.dart';
 import '../schedule/prompts.dart';
 import '../memory/memory_screen.dart';
 import '../pilot/pilot_screen.dart';
@@ -47,6 +48,8 @@ import '../speech/relay_voice.dart';
 import '../speech/voice_catalog.dart';
 import '../screen/watch_banner.dart';
 import '../messages/oauth.dart';
+import '../settings/connect_accounts.dart';
+import '../settings/voice_id_screen.dart';
 import '../skills/voice_skills.dart';
 import '../speech/speech_engine.dart';
 import '../speech/speech_preview.dart';
@@ -231,6 +234,9 @@ class _AccountHomeState extends State<AccountHome>
         await _toggleBackgroundListen();
       }
     });
+    onMorningBrief = () {
+      _speakBrief();
+    };
     _armWake();
     _takePendingWake();
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeSpeakBrief());
@@ -940,6 +946,9 @@ class _AccountHomeState extends State<AccountHome>
     if (turn.kind == 'travel') {
       _hints.add(turn.speech);
     }
+    if (turn.args['handoff'] == 'flight_book') {
+      await _fillTravelSearch(turn);
+    }
     if (turn.kind == 'brief') {
       _postQueue.add('not posted: account not connected');
     }
@@ -1012,6 +1021,30 @@ class _AccountHomeState extends State<AccountHome>
       _briefSpokenDay = day;
       await _speakBrief();
     } catch (_) {}
+  }
+
+  Future<void> _fillTravelSearch(AssistantTurn turn) async {
+    final place = turn.args['url'] ?? '';
+    final fields = 'from home, to the destination, 1 passenger';
+    _hints.add('Search form: $fields. Passenger names and payment stay empty.');
+    if (!_screenEnabled) {
+      return;
+    }
+    final screen = await _screen.capture();
+    for (final label in ['from', 'to', 'date', 'passenger']) {
+      ScreenNode? field;
+      for (final node in screen.nodes) {
+        if (node.editable && node.text.toLowerCase().contains(label)) {
+          field = node;
+          break;
+        }
+      }
+      if (field == null) {
+        continue;
+      }
+      final value = label == 'passenger' ? '1' : (label == 'to' ? place : 'home');
+      await _screen.perform(ScreenStep(kind: 'type', nodeId: field.id, text: value, x: field.centerX, y: field.centerY));
+    }
   }
 
   Future<void> _speakBrief() async {
@@ -1504,6 +1537,26 @@ class _AccountHomeState extends State<AccountHome>
                       );
                     },
                     child: const Text('Reminders'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-connect-accounts'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const ConnectAccountsScreen()),
+                      );
+                    },
+                    child: const Text('Connect accounts'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('open-voice-id'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => VoiceIdScreen(mic: widget.mic)),
+                      );
+                    },
+                    child: const Text('Voice ID'),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(

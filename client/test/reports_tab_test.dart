@@ -5,6 +5,10 @@ import 'package:jerry/jobs/reports_screen.dart';
 import 'package:jerry/session/account_home.dart';
 import 'package:jerry/api/jerry_api.dart';
 import 'package:jerry/speech/speech_preview.dart';
+import 'package:jerry/settings/connect_accounts.dart';
+import 'package:jerry/settings/voice_id_screen.dart';
+import 'package:jerry/messages/mail_setup.dart';
+import 'package:jerry/messages/oauth.dart';
 
 void main() {
   testWidgets('weekly reports is a top-level tab with a job card and upload', (tester) async {
@@ -131,5 +135,20 @@ void main() {
     await tester.pump();
     expect(imported, 'jobs-pack.json');
     expect(find.textContaining('Imported jobs-pack.json'), findsOneWidget);
+  });
+
+  testWidgets('connect accounts and voice id screens start empty', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: ConnectAccountsScreen()));
+    expect(find.byKey(const Key('youtube-client-id')), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const Key('youtube-client-id'))).controller!.text, isEmpty);
+    await tester.pumpWidget(const MaterialApp(home: VoiceIdScreen()));
+    expect(find.byKey(const Key('voice-id-record')), findsOneWidget);
+    expect(find.textContaining('three short samples'), findsOneWidget);
+  });
+
+  testWidgets('calendar write stays off on the mail screen', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MailClientForm(secrets: MemoryMailSecrets()))));
+    final toggle = tester.widget<SwitchListTile>(find.byKey(const Key('calendar-write-switch')));
+    expect(toggle.value, isFalse);
   });
 }

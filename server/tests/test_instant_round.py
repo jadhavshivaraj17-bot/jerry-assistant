@@ -236,6 +236,34 @@ def test_live_yes_needs_the_enrolled_voice(tmp_path, monkeypatch):
     set_pending_risky(False)
 
 
+def test_sample_render_is_vertical_and_uses_generated_visuals(tmp_path):
+    import math
+    import struct
+    import wave
+    from io import BytesIO
+
+    from app.services.travel_prep import search_fields
+    from app.services.video_day import render_vertical, write_script
+
+    buf = BytesIO()
+    with wave.open(buf, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"".join(struct.pack("<h", int(4000 * math.sin(index / 8))) for index in range(16000)))
+    script = write_script("Harbour festival", writer=lambda prompt: "")
+    assert "original" in script.lower()
+    rendered = render_vertical(script, buf.getvalue(), tmp_path / "sample")
+    assert rendered["rendered"] is True
+    assert rendered["width"] == 1080
+    assert rendered["height"] == 1920
+    assert 0.8 <= rendered["duration"] <= 2.5
+    fields = search_fields(origin="Muscat", destination="Dubai", dates="2026-12-24", passengers=1)
+    assert fields["passenger_names"] == ""
+    assert fields["payment"] == ""
+    assert fields["stops_before_personal_details"] is True
+
+
 def test_instant_route_is_paired(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 

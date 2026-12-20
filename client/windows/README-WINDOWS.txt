@@ -8,4 +8,6 @@ Copy .env.example to .env and put GEMINI_API_KEY and GROQ_API_KEY there if you w
 
 If jerry.exe says a Visual C++ DLL is missing, install the Microsoft Visual C++ 2015-2022 redistributable (x64), or run check-vcruntime.ps1. This folder includes MSVCP140.dll, VCRUNTIME140.dll, and VCRUNTIME140_1.dll when the build machine had them.
 
+This folder may include ffmpeg.exe and ffprobe.exe from an LGPL FFmpeg build, used to render a vertical video. See THIRD_PARTY_NOTICES.md.
+
 Jerry never sends email. Screen actions such as DisplaySwitch, PowerPoint, Excel, and PDF run only after you confirm. Meeting notes capture the Windows loopback only after you confirm.
