@@ -71,6 +71,7 @@ class ScreenControlService : AccessibilityService() {
             "appLabel" to label,
             "width" to metrics.widthPixels,
             "height" to metrics.heightPixels,
+            "windowOnly" to true,
             "nodes" to nodes,
         )
     }
@@ -305,8 +306,9 @@ class ScreenControlService : AccessibilityService() {
             node.recycle()
             return
         }
-        val text = listOfNotNull(node.text, node.contentDescription).joinToString(" ").trim()
-        if (text.isNotEmpty() || node.isClickable || node.isEditable || node.isScrollable) {
+        val password = node.isPassword
+        val text = if (password) "" else listOfNotNull(node.text, node.contentDescription).joinToString(" ").trim()
+        if (text.isNotEmpty() || node.isClickable || node.isEditable || node.isScrollable || password) {
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
             out.add(
@@ -320,6 +322,7 @@ class ScreenControlService : AccessibilityService() {
                     "clickable" to node.isClickable,
                     "editable" to node.isEditable,
                     "scrollable" to node.isScrollable,
+                    "password" to password,
                 ),
             )
         }

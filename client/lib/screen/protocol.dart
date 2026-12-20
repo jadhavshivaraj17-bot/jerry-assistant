@@ -31,6 +31,7 @@ class ScreenNode {
     this.clickable = false,
     this.editable = false,
     this.scrollable = false,
+    this.password = false,
     this.role = '',
     this.index = 0,
   });
@@ -45,6 +46,9 @@ class ScreenNode {
   final bool editable;
   final bool scrollable;
 
+  /// True for a password field. The text is never kept.
+  final bool password;
+
   /// A short control type such as button, edit, or document.
   final String role;
 
@@ -57,7 +61,6 @@ class ScreenNode {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
-      'text': text,
       'left': left,
       'top': top,
       'right': right,
@@ -65,6 +68,8 @@ class ScreenNode {
       'clickable': clickable,
       'editable': editable,
       'scrollable': scrollable,
+      'password': password,
+      'text': password ? '' : text,
       'role': role,
       'index': index,
     };
@@ -73,7 +78,6 @@ class ScreenNode {
   static ScreenNode fromJson(Map<String, dynamic> json) {
     return ScreenNode(
       id: '${json['id'] ?? ''}',
-      text: '${json['text'] ?? ''}',
       left: _num(json['left']),
       top: _num(json['top']),
       right: _num(json['right']),
@@ -81,6 +85,8 @@ class ScreenNode {
       clickable: json['clickable'] == true,
       editable: json['editable'] == true,
       scrollable: json['scrollable'] == true,
+      password: json['password'] == true,
+      text: json['password'] == true ? '' : '${json['text'] ?? ''}',
       role: '${json['role'] ?? ''}',
       index: _num(json['index']).round(),
     );
@@ -94,6 +100,7 @@ class ScreenSnapshot {
     this.width = 0,
     this.height = 0,
     this.nodes = const [],
+    this.windowOnly = true,
   });
 
   final String packageName;
@@ -102,6 +109,9 @@ class ScreenSnapshot {
   final double height;
   final List<ScreenNode> nodes;
 
+  /// Capture is limited to the target app window.
+  final bool windowOnly;
+
   Map<String, dynamic> toJson() {
     return {
       'packageName': packageName,
@@ -109,6 +119,7 @@ class ScreenSnapshot {
       'width': width,
       'height': height,
       'nodes': [for (final node in nodes) node.toJson()],
+      'windowOnly': windowOnly,
     };
   }
 
@@ -119,6 +130,7 @@ class ScreenSnapshot {
       appLabel: '${json['appLabel'] ?? ''}',
       width: _num(json['width']),
       height: _num(json['height']),
+      windowOnly: json['windowOnly'] != false,
       nodes: [
         if (raw is List)
           for (final item in raw)
@@ -257,11 +269,13 @@ bool isScreenStop(String command) {
 }
 
 /// Plans one screen turn. [guide] is the saved mode: true points, false may act.
+/// [practice] lists the planned clicks and keys and waits for confirmation.
 ScreenPlan planScreenControl({
   required String request,
   required ScreenSnapshot screen,
   required bool enabled,
   required bool guide,
+  bool practice = false,
 }) {
   final text = request.trim();
   final lower = text.toLowerCase();
@@ -288,6 +302,20 @@ ScreenPlan planScreenControl({
       speech: "Stopped. I'm not watching the screen.",
       steps: [ScreenStep(kind: 'clear')],
       stop: true,
+    );
+  }
+  if (practice) {
+    final planned = planScreenControl(request: request, screen: screen, enabled: enabled, guide: false);
+    final steps = [...planned.steps, ...planned.pending];
+    if (planned.refused || planned.stop || steps.isEmpty) {
+      return planned;
+    }
+    final listed = steps.map((step) => '${step.kind} ${step.text}'.trim()).join(', ');
+    return ScreenPlan(
+      speech: 'Practice mode. I would $listed. Nothing happens until you confirm.',
+      pending: steps,
+      needsConfirmation: true,
+      guide: false,
     );
   }
   final chained = _chain(text, screen, guide);
@@ -353,6 +381,13 @@ ScreenPlan planScreenControl({
     );
   }
   final node = _findNode(screen, target);
+  if (node != null && node.password) {
+    return ScreenPlan(
+      speech: "That is a password field. I won't read it or type into it.",
+      refused: true,
+      guide: guide,
+    );
+  }
   if (node == null) {
     if (screen.nodes.isEmpty) {
       return ScreenPlan(
@@ -538,6 +573,13 @@ ScreenPlan _type(
   if (field == null) {
     return ScreenPlan(
       speech: "I can't see a text field. I won't type.",
+      guide: guide,
+    );
+  }
+  if (field.password) {
+    return ScreenPlan(
+      speech: "That is a password field. I won't read it or type into it.",
+      refused: true,
       guide: guide,
     );
   }

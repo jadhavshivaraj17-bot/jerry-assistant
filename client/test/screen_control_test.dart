@@ -12,6 +12,7 @@ import 'package:jerry/screen/loop.dart';
 import 'package:jerry/screen/guide_frame.dart';
 import 'package:jerry/screen/permission_page.dart';
 import 'package:jerry/screen/protocol.dart';
+import 'package:jerry/screen/timing.dart';
 import 'package:jerry/screen/vision.dart';
 import 'package:jerry/screen/watch_banner.dart';
 import 'package:jerry/security/guards.dart';
@@ -680,6 +681,45 @@ void main() {
     );
     expect(plan.needsConfirmation, isTrue);
     expect(plan.steps, isEmpty);
+  });
+
+  test('practice mode lists the planned click and waits', () {
+    final plan = planScreenControl(
+      request: 'tap Search',
+      screen: messages(),
+      enabled: true,
+      guide: false,
+      practice: true,
+    );
+    expect(plan.needsConfirmation, isTrue);
+    expect(plan.steps, isEmpty);
+    expect(plan.pending.single.kind, 'tap');
+    expect(plan.speech, contains('Practice mode'));
+  });
+
+  test('a password field is not read or typed into', () {
+    const screen = ScreenSnapshot(
+      packageName: 'login',
+      appLabel: 'Login',
+      nodes: [ScreenNode(id: 'pw', text: 'secret', editable: true, password: true)],
+    );
+    expect(screen.nodes.single.toJson()['text'], '');
+    final typed = planScreenControl(
+      request: 'type hello',
+      screen: screen,
+      enabled: true,
+      guide: false,
+    );
+    expect(typed.refused, isTrue);
+    expect(typed.speech.toLowerCase(), contains('password'));
+    expect(screen.windowOnly, isTrue);
+  });
+
+  test('the first capture notice names the local path and Gemini only when a key exists', () {
+    expect(screenCaptureNotice(geminiKey: false), contains('stays on this device'));
+    expect(screenCaptureNotice(geminiKey: true), contains('Gemini'));
+    screenTiming.record('tap', 12);
+    expect(screenTiming.entries.last['ms'], 12);
   });
 
   test('a double click on Send waits, and a key chord is a normal step', () {

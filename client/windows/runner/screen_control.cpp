@@ -303,7 +303,11 @@ void AddNode(IUIAutomationElement* element, std::vector<flutter::EncodableValue>
   const bool clickable = invoke != nullptr;
   const bool editable = value != nullptr;
   const bool scrollable = scroll != nullptr;
-  if (value != nullptr) {
+  BOOL password = FALSE;
+  element->get_CurrentIsPassword(&password);
+  if (password) {
+    wide.clear();
+  } else if (value != nullptr) {
     BSTR current = nullptr;
     if (SUCCEEDED(value->get_CurrentValue(&current)) && current != nullptr) {
       if (SysStringLen(current) > 0) {
@@ -336,6 +340,7 @@ void AddNode(IUIAutomationElement* element, std::vector<flutter::EncodableValue>
   node[flutter::EncodableValue("clickable")] = flutter::EncodableValue(clickable);
   node[flutter::EncodableValue("editable")] = flutter::EncodableValue(editable);
   node[flutter::EncodableValue("scrollable")] = flutter::EncodableValue(scrollable);
+  node[flutter::EncodableValue("password")] = flutter::EncodableValue(password == TRUE);
   node[flutter::EncodableValue("role")] = flutter::EncodableValue(ControlRole(element));
   *index += 1;
   node[flutter::EncodableValue("index")] = flutter::EncodableValue(static_cast<double>(*index));
@@ -395,6 +400,7 @@ flutter::EncodableValue Capture() {
   snap[flutter::EncodableValue("width")] = flutter::EncodableValue(static_cast<double>(window.right - window.left));
   snap[flutter::EncodableValue("height")] = flutter::EncodableValue(static_cast<double>(window.bottom - window.top));
   snap[flutter::EncodableValue("nodes")] = flutter::EncodableValue(flutter::EncodableList(nodes.begin(), nodes.end()));
+  snap[flutter::EncodableValue("windowOnly")] = flutter::EncodableValue(true);
   return flutter::EncodableValue(snap);
 }
 
@@ -659,6 +665,14 @@ bool Perform(const std::string& kind, const std::string& node_id, const std::str
         if (invoke) {
           invoked = SUCCEEDED(invoke->Invoke());
           invoke->Release();
+        }
+        if (!invoked) {
+          IUIAutomationTogglePattern* toggle = nullptr;
+          target->GetCurrentPatternAs(UIA_TogglePatternId, IID_PPV_ARGS(&toggle));
+          if (toggle) {
+            invoked = SUCCEEDED(toggle->Toggle());
+            toggle->Release();
+          }
         }
         target->Release();
       }

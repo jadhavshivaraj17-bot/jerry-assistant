@@ -6,7 +6,10 @@ Windows screen coordinates and per-monitor DPI handling in
 `client/windows/runner/screen_control.cpp` follow the approach in Freefall
 (virtual-screen origin, 0..65535 absolute mouse input, and per-monitor DPI
 awareness). The implementation in this repository is original C++. It is not a
-copy of Freefall's Python or Rust sources.
+copy of Freefall's Python or Rust sources. Practice mode, window-only
+capture, password-field refusal, the capture notice, UI Automation
+invoke and toggle, and the local timing log are also original work
+inspired by that project. No Freefall source was copied.
 
 Freefall is licensed under the MIT License.
 

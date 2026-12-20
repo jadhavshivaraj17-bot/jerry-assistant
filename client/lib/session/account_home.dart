@@ -32,6 +32,7 @@ import '../screen/driver.dart';
 import '../screen/guide_frame.dart';
 import '../screen/permission_page.dart';
 import '../screen/protocol.dart';
+import '../screen/timing.dart';
 import '../screen/vision.dart';
 import '../background/background_screen.dart';
 import '../background/mode.dart';
@@ -187,6 +188,8 @@ class _AccountHomeState extends State<AccountHome>
   String? _reply;
   var _screenEnabled = false;
   var _screenGuide = true;
+  var _screenPractice = false;
+  var _screenNoticeShown = false;
   var _screenWatching = false;
   var _notesOn = false;
   var _showReports = false;
@@ -681,14 +684,26 @@ class _AccountHomeState extends State<AccountHome>
     if (!mounted) {
       return;
     }
+    if (_screenEnabled && !_screenNoticeShown) {
+      _screenNoticeShown = true;
+      final key = await _geminiKey();
+      final notice = screenCaptureNotice(geminiKey: key != null);
+      if (mounted) {
+        setState(() => _reply = notice);
+      }
+      await widget.speech?.speak(notice, speed: widget.speed, pitch: widget.pitch);
+    }
+    final captureStarted = DateTime.now();
     final screen = _screenEnabled
         ? await _screen.capture()
         : const ScreenSnapshot(packageName: '', appLabel: '');
+    screenTiming.record('capture', DateTime.now().difference(captureStarted).inMilliseconds);
     var plan = planScreenControl(
       request: command,
       screen: screen,
       enabled: _screenEnabled,
-      guide: _screenGuide,
+      guide: _screenGuide && !_screenPractice,
+      practice: _screenPractice,
     );
     if (plan.needsVision && _screenEnabled) {
       final key = await _geminiKey();
@@ -784,7 +799,9 @@ class _AccountHomeState extends State<AccountHome>
       if (!_screenWatching && step.kind != 'clear') {
         break;
       }
+      final stepStarted = DateTime.now();
       await _screen.perform(step);
+      screenTiming.record(step.kind, DateTime.now().difference(stepStarted).inMilliseconds);
     }
     if (mounted) {
       _applyVoice(null, _VoicePhase.idle);
@@ -1495,22 +1512,29 @@ class _AccountHomeState extends State<AccountHome>
                       style: text.bodyMedium,
                     ),
                     const SizedBox(height: 8),
-                    SegmentedButton<bool>(
+                    SegmentedButton<String>(
                       segments: const [
                         ButtonSegment(
-                          value: true,
+                          value: 'guide',
                           label: Text('Guide'),
                           icon: Icon(Icons.highlight_alt),
                         ),
                         ButtonSegment(
-                          value: false,
+                          value: 'practice',
+                          label: Text('Practice'),
+                          icon: Icon(Icons.playlist_add_check),
+                        ),
+                        ButtonSegment(
+                          value: 'do',
                           label: Text('Do'),
                           icon: Icon(Icons.touch_app),
                         ),
                       ],
-                      selected: {_screenGuide},
-                      onSelectionChanged: (value) =>
-                          setState(() => _screenGuide = value.first),
+                      selected: {_screenPractice ? 'practice' : (_screenGuide ? 'guide' : 'do')},
+                      onSelectionChanged: (value) => setState(() {
+                        _screenPractice = value.first == 'practice';
+                        _screenGuide = value.first == 'guide';
+                      }),
                     ),
                     const SizedBox(height: 8),
                   ],
