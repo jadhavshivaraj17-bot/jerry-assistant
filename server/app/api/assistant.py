@@ -575,13 +575,16 @@ class VideoIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     connected: dict[str, bool] = Field(default_factory=dict)
+    tokens: dict[str, dict] = Field(default_factory=dict)
 
 
 @router.post("/videos/day")
 def videos_day(body: VideoIn) -> dict:
     from app.services.video_day import produce_day
 
-    return produce_day(connected=body.connected)
+    result = produce_day(connected=body.connected, tokens=body.tokens)
+    result.pop("tokens", None)
+    return result
 
 
 class OauthStartIn(BaseModel):

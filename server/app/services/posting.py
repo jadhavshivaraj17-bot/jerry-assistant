@@ -33,6 +33,23 @@ def queue_item(*, kind: str, title: str, platform: str, connected: bool) -> dict
     return {"queued": True, **item, "browser": False}
 
 
+def finish_item(platform: str, title: str, *, status: str, posted: bool, url: str = "", reason: str = "") -> dict:
+    for item in reversed(_QUEUE):
+        if item["platform"] == platform and item["title"] == title:
+            item["status"] = status
+            item["posted"] = posted
+            item["url"] = url
+            item["reason"] = reason
+            return item
+    item = {"kind": "video", "title": title, "platform": platform, "status": status, "posted": posted, "url": url, "reason": reason}
+    _QUEUE.append(item)
+    return item
+
+
+def posting_stopped() -> bool:
+    return _STOPPED
+
+
 def queue_view() -> list[dict]:
     return list(_QUEUE)
 

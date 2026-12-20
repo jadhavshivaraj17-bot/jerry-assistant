@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 import '../api/jerry_api.dart';
 import '../device/control.dart';
@@ -239,7 +242,10 @@ class _AccountHomeState extends State<AccountHome>
     };
     _armWake();
     _takePendingWake();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeSpeakBrief());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeSpeakBrief();
+      _refreshPosts();
+    });
   }
 
   @override
@@ -993,6 +999,31 @@ class _AccountHomeState extends State<AccountHome>
       alarms: widget.alarms,
       calendar: widget.calendar,
     );
+  }
+
+  Future<void> _refreshPosts() async {
+    final relay = widget.relay;
+    if (relay == null || relay.baseUrl.isEmpty || relay.pairToken.isEmpty) {
+      return;
+    }
+    try {
+      final response = await http.get(
+        Uri.parse('${relay.baseUrl}/api/assistant/posts'),
+        headers: relay.pairToken.isEmpty ? null : {'X-Jerry-Pair': relay.pairToken},
+      );
+      if (response.statusCode != 200) {
+        return;
+      }
+      final decoded = jsonDecode(response.body);
+      final items = decoded is Map ? decoded['items'] : null;
+      if (items is! List || items.isEmpty || !mounted) {
+        return;
+      }
+      final last = items.last;
+      if (last is Map) {
+        setState(() => _postQueue.add(last['status']?.toString() ?? 'not posted: account not connected'));
+      }
+    } catch (_) {}
   }
 
   String _queueLine() {

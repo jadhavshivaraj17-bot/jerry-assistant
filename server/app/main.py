@@ -115,6 +115,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health() -> dict:
         return {"status": "ok", "service": "jerry"}
 
+    @app.get("/media/{token}")
+    def media(token: str):
+        from fastapi.responses import FileResponse
+
+        from app.services.media_host import take_media
+
+        path = take_media(token)
+        if path is None:
+            return JSONResponse({"error": "expired"}, status_code=404)
+        return FileResponse(path, media_type="video/mp4")
+
     app.include_router(auth_router)
     app.include_router(identity_router)
     app.include_router(onboarding_router)

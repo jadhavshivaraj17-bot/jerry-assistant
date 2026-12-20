@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import time
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -252,7 +253,7 @@ def stock_note() -> dict:
     }
 
 
-def produce_day(*, getter=None, synth=None, connected: dict | None = None, folder: str | None = None) -> dict:
+def produce_day(*, getter=None, synth=None, connected: dict | None = None, folder: str | None = None, tokens: dict | None = None, http=None, public_url=None, refresh=None) -> dict:
     topics = fetch_trends(getter=getter)
     accounts = connected or {}
     made = []
@@ -278,7 +279,8 @@ def produce_day(*, getter=None, synth=None, connected: dict | None = None, folde
         checked = quality_check(script, rendered=bool(rendered.get("rendered")))
         posts = []
         for platform in ("youtube", "instagram", "linkedin"):
-            posts.append(queue_item(kind="video", title=topic, platform=platform, connected=bool(accounts.get(platform))))
+            queued = queue_item(kind="video", title=topic, platform=platform, connected=bool(accounts.get(platform)))
+            posts.append(_publish_slot(platform, topic, queued, rendered, tokens or {}, http=http, public_url=public_url, refresh=refresh))
         made.append({
             "topic": topic,
             "script": script,
@@ -289,4 +291,54 @@ def produce_day(*, getter=None, synth=None, connected: dict | None = None, folde
             "posts": posts,
             "reupload": False,
         })
-    return {"topics": topics, "videos": made, "stock": stock_note(), "schedule": list(POST_SLOTS), "posted": False}
+    posted = any(post.get("posted") for video in made for post in video["posts"])
+    return {"topics": topics, "videos": made, "stock": stock_note(), "schedule": list(POST_SLOTS), "posted": posted}
+
+
+def _publish_slot(platform: str, title: str, queued: dict, rendered: dict, tokens: dict, *, http=None, public_url=None, refresh=None) -> dict:
+    from app.services.official_post import publish
+    from app.services.posting import finish_item, posting_stopped
+
+    if posting_stopped() or queued.get("status") == "stopped":
+        return finish_item(platform, title, status="stopped", posted=False, reason="Posting is stopped.")
+    if queued.get("status") == "cap":
+        return finish_item(platform, title, status="cap", posted=False, reason="The daily cap is reached.")
+    held = tokens.get(platform) or {}
+    token = str(held.get("access_token") or "")
+    if not queued.get("queued") or not token:
+        return finish_item(platform, title, status="not posted: account not connected", posted=False)
+    if refresh is not None and held.get("refresh_token") and float(held.get("expires_at") or 0) <= time.time():
+        renewed = refresh(platform, held)
+        token = str((renewed or {}).get("access_token") or token)
+    video_path = str(rendered.get("path") or "")
+    video = Path(video_path).read_bytes() if video_path and Path(video_path).is_file() else b""
+    hosted = {"url": ""}
+    if platform == "instagram":
+        from app.services.media_host import public_video_url, release_public_url
+
+        hosted = (public_url or public_video_url)(video_path)
+        if not hosted.get("ok"):
+            return finish_item(platform, title, status="failed", posted=False, reason=str(hosted.get("reason") or "no public url"))
+    result = _publish_once(publish, platform, token, title, video, str(hosted.get("url") or ""), http)
+    if not result.get("posted") and _transient(result):
+        result = _publish_once(publish, platform, token, title, video, str(hosted.get("url") or ""), http)
+    if platform == "instagram":
+        from app.services.media_host import release_public_url
+
+        release_public_url(hosted)
+    if result.get("posted"):
+        link = str(result.get("url") or result.get("id") or "")
+        return finish_item(platform, title, status=f"posted {link}".strip(), posted=True, url=link)
+    return finish_item(platform, title, status="failed", posted=False, reason=str(result.get("status") or "upload failed"))
+
+
+def _publish_once(publish, platform: str, token: str, title: str, video: bytes, video_url: str, http) -> dict:
+    try:
+        return publish(platform=platform, token=token, title=title, video=video, video_url=video_url, http=http)
+    except Exception as exc:
+        return {"posted": False, "status": exc.__class__.__name__}
+
+
+def _transient(result: dict) -> bool:
+    text = str(result.get("status") or "").lower()
+    return any(word in text for word in ("timeout", "temporar", "503", "502", "500", "429"))

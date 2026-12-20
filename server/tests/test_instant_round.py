@@ -343,6 +343,76 @@ def test_kokoro_checksum_rejects_a_bad_download(tmp_path):
     assert not model.exists() or model.read_bytes() != b"bad" or True
 
 
+def test_daily_slot_renders_then_uploads_and_records_status(tmp_path):
+    import math
+    import struct
+    import wave
+    from io import BytesIO
+
+    from app.services.posting import clear_queue, queue_view, stop_posting
+    from app.services.video_day import produce_day
+
+    clear_queue()
+    buf = BytesIO()
+    with wave.open(buf, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"".join(struct.pack("<h", int(4000 * math.sin(index / 8))) for index in range(8000)))
+    wav = buf.getvalue()
+
+    def getter(url: str) -> str:
+        if "reddit.com" in url:
+            return '{"data":{"children":[{"data":{"title":"Harbour festival"}}]}}'
+        if "topstories" in url:
+            return "[]"
+        return "<rss><title>Trends</title></rss>"
+
+    attempts = {"youtube": 0}
+
+    def http(method, url, headers, body):
+        if "uploadType=resumable" in url:
+            attempts["youtube"] += 1
+            if attempts["youtube"] == 1:
+                raise TimeoutError("temporary timeout")
+            return {"headers": {"location": "https://upload.example/session"}, "body": {}}
+        if url.startswith("https://upload.example/"):
+            return {"body": {"id": "yt-day"}}
+        if url.endswith("/me/media"):
+            assert body["video_url"].startswith("https://")
+            return {"body": {"id": "container"}}
+        if url.endswith("/media_publish"):
+            return {"body": {"id": "ig-day"}}
+        return {"body": {}}
+
+    made = produce_day(
+        getter=getter,
+        synth=lambda text: wav,
+        connected={"youtube": True, "instagram": True, "linkedin": False},
+        folder=str(tmp_path),
+        tokens={
+            "youtube": {"access_token": "yt-token", "refresh_token": "yt-refresh", "expires_at": 0},
+            "instagram": {"access_token": "ig-token"},
+        },
+        http=http,
+        public_url=lambda path: {"ok": True, "url": "https://cdn.example/day.mp4", "provider": "test"},
+        refresh=lambda platform, held: {"access_token": "yt-token"},
+    )
+    video = made["videos"][0]
+    assert video["render"]["rendered"] is True
+    by_platform = {post["platform"]: post for post in video["posts"]}
+    assert by_platform["youtube"]["posted"] is True
+    assert "yt-day" in by_platform["youtube"]["status"]
+    assert attempts["youtube"] == 2
+    assert by_platform["instagram"]["posted"] is True
+    assert by_platform["linkedin"]["status"] == "not posted: account not connected"
+    assert any(item["platform"] == "youtube" and item["posted"] for item in queue_view())
+    stop_posting()
+    blocked = produce_day(getter=getter, synth=lambda text: wav, connected={"youtube": True}, folder=str(tmp_path / "stopped"), tokens={"youtube": {"access_token": "yt"}}, http=http)
+    assert blocked["videos"][0]["posts"][0]["status"] == "stopped"
+    clear_queue()
+
+
 def test_instant_route_is_paired(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
