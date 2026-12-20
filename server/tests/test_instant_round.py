@@ -137,6 +137,9 @@ def test_ok_queue_and_meeting_hints_never_send():
 def test_fuzzy_near_miss_and_persisted_latency(tmp_path, monkeypatch):
     from app.services.instant_commands import load_latency
 
+    import rapidfuzz
+
+    assert rapidfuzz.__version__
     monkeypatch.setenv("JERRY_DATA_DIR", str(tmp_path))
     clear_latency()
     heard = parse_instant("what tiem is it", now=datetime(2026, 12, 20, 9, 5))

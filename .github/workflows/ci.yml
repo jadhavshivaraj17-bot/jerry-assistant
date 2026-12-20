@@ -23,7 +23,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install -e ".[dev]"
+        run: |
+          pip install -r requirements.txt
+          pip install -e ".[dev]"
+      - name: Fuzzy command test
+        run: pytest -q tests/test_instant_round.py::test_fuzzy_near_miss_and_persisted_latency
       - name: ffmpeg for the sample render
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Test
@@ -273,6 +277,7 @@ jobs:
             Copy-Item "$env:GITHUB_WORKSPACE\client\windows\allow-lan.ps1" $release
             Copy-Item "$env:GITHUB_WORKSPACE\client\windows\allow-local-model.ps1" $release
             Copy-Item "$env:GITHUB_WORKSPACE\client\windows\README-WINDOWS.txt" "$release\README.txt"
+            Copy-Item "$env:GITHUB_WORKSPACE\THIRD_PARTY_NOTICES.md" "$release\THIRD_PARTY_NOTICES.md"
             Copy-Item "$env:GITHUB_WORKSPACE\client\windows\check-vcruntime.ps1" $release
             Copy-Item "$env:GITHUB_WORKSPACE\client\windows\env.example" "$release\.env.example"
             $pyZip = Join-Path $env:RUNNER_TEMP "py-embed.zip"
