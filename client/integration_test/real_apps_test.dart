@@ -297,6 +297,14 @@ class _ChromeModel implements ScreenModel {
       _focused = true;
       return 'tap ${search.text.split('\n').first.trim()}';
     }
+    final loaded = screen.nodes.cast<ScreenNode?>().firstWhere(
+      (node) => RegExp(r'https?://|www\.|\.com\b', caseSensitive: false).hasMatch(node!.text),
+      orElse: () => null,
+    );
+    if (loaded != null) {
+      _focused = true;
+      return 'tap ${loaded.text.split('\n').first.trim()}';
+    }
     return 'scroll down';
   }
 }
