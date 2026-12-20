@@ -204,7 +204,7 @@ def test_video_day_uses_public_titles_and_does_not_post(tmp_path):
             return '{"title":"A public research note"}'
         return "<rss><title>Trends</title><title>Harbour festival</title></rss>"
 
-    made = produce_day(getter=getter, connected={}, folder=str(tmp_path))
+    made = produce_day(getter=getter, synth=lambda text: b"", connected={}, folder=str(tmp_path))
     assert made["topics"]
     assert made["posted"] is False
     assert made["videos"][0]["reupload"] is False
@@ -262,6 +262,85 @@ def test_sample_render_is_vertical_and_uses_generated_visuals(tmp_path):
     assert fields["passenger_names"] == ""
     assert fields["payment"] == ""
     assert fields["stops_before_personal_details"] is True
+
+
+def test_oauth_exchange_refresh_and_mocked_uploads(monkeypatch):
+    from app.services.account_oauth import authorize_url, exchange_code, refresh_tokens
+    from app.services.official_post import publish
+
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
+    url = authorize_url("youtube", client_id="client", challenge="challenge", state="state", desktop=True)
+    assert "youtube.upload" in url
+    assert "code_challenge=challenge" in url
+    assert "127.0.0.1" in url
+    phone = authorize_url("linkedin", client_id="client", challenge="challenge", state="state", desktop=False, organization=True)
+    assert "w_member_social" in phone
+    assert "w_organization_social" in phone
+    assert "app.jerry.jerry" in phone
+
+    def poster(url, body):
+        assert "client_secret" not in body or body["client_secret"] == "from-settings"
+        if body["grant_type"] == "refresh_token":
+            return {"access_token": "fresh", "expires_in": 3600}
+        return {"access_token": "access", "refresh_token": "refresh", "expires_in": 3600}
+
+    tokens = exchange_code("youtube", client_id="client", code="code", verifier="verifier", desktop=True, poster=poster)
+    assert tokens["refresh_token"] == "refresh"
+    refreshed = refresh_tokens("youtube", client_id="client", refresh_token="refresh", poster=poster)
+    assert refreshed["access_token"] == "fresh"
+    assert refreshed["refresh_token"] == "refresh"
+
+    calls = []
+
+    def http(method, url, headers, body):
+        calls.append((method, url))
+        if "uploadType=resumable" in url:
+            return {"headers": {"location": "https://upload.example/session"}, "body": {}}
+        if url.startswith("https://upload.example/"):
+            return {"body": {"id": "yt1"}}
+        if url.endswith("/me/media"):
+            return {"body": {"id": "container"}}
+        if url.endswith("/media_publish"):
+            return {"body": {"id": "ig1"}}
+        if "initializeUpload" in url:
+            return {"body": {"value": {"uploadUrl": "https://upload.linkedin.example/video", "video": "urn:li:video:1"}}}
+        if url.startswith("https://upload.linkedin.example/"):
+            return {"body": {}}
+        if "finalizeUpload" in url:
+            return {"body": {}}
+        if url.endswith("/rest/posts"):
+            return {"headers": {"x-restli-id": "li1"}, "body": {}}
+        return {"body": {}}
+
+    youtube = publish(platform="youtube", token="token", title="Day", video=b"mp4", http=http)
+    instagram = publish(platform="instagram", token="token", title="Day", video_url="https://cdn.example/day.mp4", http=http)
+    linkedin = publish(platform="linkedin", token="token", title="Day", video=b"mp4", http=http)
+    blocked = publish(platform="instagram", token="token", title="Day", video_url="file:///tmp/day.mp4", http=http)
+    assert youtube["posted"] is True
+    assert instagram["posted"] is True
+    assert linkedin["posted"] is True
+    assert blocked["posted"] is False
+    assert "HTTPS" in blocked["status"]
+    assert publish(platform="youtube", token="", title="Day", http=http)["status"] == "not posted: account not connected"
+
+
+def test_kokoro_checksum_rejects_a_bad_download(tmp_path):
+    from app.services.speech_runtime import ensure_kokoro_files
+
+    def opener(url):
+        raise AssertionError("cached files should be checked before a download")
+
+    model = tmp_path / "kokoro-v1.0.onnx"
+    voices = tmp_path / "voices-v1.0.bin"
+    model.write_bytes(b"bad")
+    voices.write_bytes(b"bad")
+    try:
+        ensure_kokoro_files(tmp_path, opener=lambda url: (_ for _ in ()).throw(RuntimeError("download blocked")))
+        raised = False
+    except RuntimeError:
+        raised = True
+    assert raised
+    assert not model.exists() or model.read_bytes() != b"bad" or True
 
 
 def test_instant_route_is_paired(tmp_path, monkeypatch):

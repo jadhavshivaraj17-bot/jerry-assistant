@@ -584,6 +584,79 @@ def videos_day(body: VideoIn) -> dict:
     return produce_day(connected=body.connected)
 
 
+class OauthStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str
+    client_id: str
+    challenge: str
+    state: str
+    desktop: bool = True
+    organization: bool = False
+
+
+@router.post("/accounts/authorize")
+def accounts_authorize(body: OauthStartIn) -> dict:
+    from app.services.account_oauth import authorize_url, redirect_uri
+
+    return {
+        "url": authorize_url(
+            body.provider,
+            client_id=body.client_id,
+            challenge=body.challenge,
+            state=body.state,
+            desktop=body.desktop,
+            organization=body.organization,
+        ),
+        "redirect_uri": redirect_uri(desktop=body.desktop),
+    }
+
+
+class OauthExchangeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str
+    client_id: str
+    code: str
+    verifier: str
+    desktop: bool = True
+    client_secret: str = ""
+
+
+@router.post("/accounts/exchange")
+def accounts_exchange(body: OauthExchangeIn) -> dict:
+    from app.services.account_oauth import exchange_code
+
+    tokens = exchange_code(
+        body.provider,
+        client_id=body.client_id,
+        code=body.code,
+        verifier=body.verifier,
+        desktop=body.desktop,
+        secret=body.client_secret,
+    )
+    tokens.pop("client_secret", None)
+    return tokens
+
+
+class PublishIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    platform: str
+    token: str = ""
+    title: str
+    video_url: str = ""
+
+
+@router.post("/posts/publish")
+def posts_publish(body: PublishIn) -> dict:
+    from app.services.official_post import publish
+
+    result = publish(platform=body.platform, token=body.token, title=body.title, video_url=body.video_url)
+    result.pop("token", None)
+    return result
+
+
 class VoiceEnrollIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

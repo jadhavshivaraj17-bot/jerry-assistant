@@ -263,10 +263,9 @@ def produce_day(*, getter=None, synth=None, connected: dict | None = None, folde
         speaker = synth
         if speaker is None:
             try:
-                from app.services.speech_runtime import cache_dir, synthesize_kokoro
+                from app.services.speech_runtime import synthesize_kokoro
 
-                if (cache_dir() / "kokoro-v1.0.onnx").is_file():
-                    speaker = synthesize_kokoro
+                speaker = synthesize_kokoro
             except Exception:
                 speaker = None
         if speaker is not None:

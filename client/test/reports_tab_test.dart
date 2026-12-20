@@ -6,6 +6,7 @@ import 'package:jerry/session/account_home.dart';
 import 'package:jerry/api/jerry_api.dart';
 import 'package:jerry/speech/speech_preview.dart';
 import 'package:jerry/settings/connect_accounts.dart';
+
 import 'package:jerry/settings/voice_id_screen.dart';
 import 'package:jerry/messages/mail_setup.dart';
 import 'package:jerry/messages/oauth.dart';
@@ -140,6 +141,8 @@ void main() {
   testWidgets('connect accounts and voice id screens start empty', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: ConnectAccountsScreen()));
     expect(find.byKey(const Key('youtube-client-id')), findsOneWidget);
+    expect(find.byKey(const Key('sign-in-youtube')), findsOneWidget);
+    expect(postAuthorizeUrl(provider: 'youtube', clientId: 'client', challenge: 'challenge', state: 'state', redirectUri: 'http://127.0.0.1:8765/oauth'), contains('youtube.upload'));
     expect(tester.widget<TextField>(find.byKey(const Key('youtube-client-id'))).controller!.text, isEmpty);
     await tester.pumpWidget(const MaterialApp(home: VoiceIdScreen()));
     expect(find.byKey(const Key('voice-id-record')), findsOneWidget);

@@ -22,11 +22,25 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var calendarResult: MethodChannel.Result? = null
+    private var oauthRedirect: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val data = intent.dataString ?: return
+        if (data.startsWith("app.jerry.jerry://oauth") || data.startsWith("app.jerry.jerry:/oauth")) {
+            oauthRedirect = data
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jerry/device")
         wakeChannel = channel
+        intent?.dataString?.let { data ->
+            if (data.startsWith("app.jerry.jerry://oauth") || data.startsWith("app.jerry.jerry:/oauth")) {
+                oauthRedirect = data
+            }
+        }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "setWakeBoot" -> {
@@ -224,6 +238,11 @@ class MainActivity : FlutterActivity() {
                     } catch (error: Exception) {
                         result.error("calendar", error.message, null)
                     }
+                }
+                "consumeOauthRedirect" -> {
+                    val pending = oauthRedirect
+                    oauthRedirect = null
+                    result.success(pending)
                 }
                 else -> result.notImplemented()
             }

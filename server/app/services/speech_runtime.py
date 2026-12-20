@@ -16,6 +16,8 @@ from pathlib import Path
 
 KOKORO_MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
 KOKORO_VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
+KOKORO_MODEL_SHA256 = "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
+KOKORO_VOICES_SHA256 = "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
 GEMINI_LIVE_MODEL = os.environ.get("GEMINI_LIVE_MODEL") or "models/gemini-2.5-flash-native-audio-latest"
 GEMINI_LIVE_OPTIONS = ("models/gemini-2.5-flash-native-audio-latest", "models/gemini-3.8-live")
 GEMINI_LIVE_URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
@@ -53,16 +55,41 @@ def _download(url: str, dest: Path, opener=None) -> None:
         tmp.replace(dest)
 
 
-def ensure_kokoro_files(folder: Path | None = None, opener=None) -> tuple[Path, Path]:
+def ensure_kokoro_files(folder: Path | None = None, opener=None, *, verify: bool = True) -> tuple[Path, Path]:
     root = folder or cache_dir()
     root.mkdir(parents=True, exist_ok=True)
     model = root / "kokoro-v1.0.onnx"
     voices = root / "voices-v1.0.bin"
-    if not model.exists():
+    if not model.exists() or (verify and not _checksum_ok(model, KOKORO_MODEL_SHA256)):
         _download(KOKORO_MODEL_URL, model, opener)
-    if not voices.exists():
+        if verify:
+            _require_checksum(model, KOKORO_MODEL_SHA256)
+    if not voices.exists() or (verify and not _checksum_ok(voices, KOKORO_VOICES_SHA256)):
         _download(KOKORO_VOICES_URL, voices, opener)
+        if verify:
+            _require_checksum(voices, KOKORO_VOICES_SHA256)
     return model, voices
+
+
+def _checksum_ok(path: Path, expected: str) -> bool:
+    if not path.is_file():
+        return False
+    import hashlib
+
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest() == expected
+
+
+def _require_checksum(path: Path, expected: str) -> None:
+    if not _checksum_ok(path, expected):
+        path.unlink(missing_ok=True)
+        raise RuntimeError("The Kokoro download did not match its checksum.")
 
 
 def pcm_to_wav(samples, sample_rate: int) -> bytes:
@@ -84,7 +111,7 @@ def pcm_to_wav(samples, sample_rate: int) -> bytes:
 
 def synthesize_kokoro(text: str, voice: str = "am_michael", *, folder: Path | None = None, engine_cls=None, opener=None) -> bytes:
     spoken = (text or "").strip() or "Hi sir, how are you?"
-    model, voices = ensure_kokoro_files(folder, opener)
+    model, voices = ensure_kokoro_files(folder, opener, verify=engine_cls is None)
     factory = engine_cls
     if factory is None:
         from kokoro_onnx import Kokoro as factory  # type: ignore
