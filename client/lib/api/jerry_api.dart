@@ -1249,7 +1249,7 @@ class MemoryJerryApi implements JerryApi {
   final List<Map<String, dynamic>> scheduleItems = [];
   final List<Map<String, dynamic>> calendarEvents = [];
   var scheduleSeq = 0;
-  String briefingSpeech = 'Good morning, Alex. You have three important things today.';
+  String briefingSpeech = 'Good morning. You have three important things today.';
 
   @override
   Future<List<Map<String, dynamic>>> listSchedule(AccountSession session) async {

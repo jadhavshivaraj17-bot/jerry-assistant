@@ -129,6 +129,16 @@ def _polish_written(text: str, profile: dict) -> str:
     return body.strip()
 
 
+def _drop_attachment_claim(body: str, message: dict) -> str:
+    """Do not say a file is attached unless this draft actually has one."""
+
+    if message.get("has_attachment") or message.get("attachment"):
+        return body
+    cleaned = re.sub(r"(?i)please find\b[^.!\n]*\battached\b[^.!\n]*[.!]?", "I will follow up on the points you raised.", body or "")
+    cleaned = re.sub(r"(?i)\b(?:please\s+)?(?:see|find)\s+(?:the\s+)?attached\b[^.!\n]*[.!]?", "", cleaned)
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+
+
 def draft_llm(message: dict, profile: dict) -> str:
     """Use a configured local or free model when one is already available. Otherwise the style profile is enough."""
 
@@ -183,6 +193,7 @@ def draft_reply(message: dict, profile: dict, *, thread: list[str] | None = None
             body = f"{body}{check}"
     else:
         body = f"{greeting}\n\n{lead}{check}\n\n{signoff}"
+    body = _drop_attachment_claim(body, message)
     if private:
         body = f"{body}\n\n(Private mode: this draft used only the local style profile.)"
     if context and not private:

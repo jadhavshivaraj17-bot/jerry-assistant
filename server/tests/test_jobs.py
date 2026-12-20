@@ -813,6 +813,177 @@ def test_split_boxes_logs_levels_and_style(tmp_path):
     assert "6 1" in built_text
 
 
+def test_retest_layouts_cover_rollup_durations_and_programme(tmp_path):
+    from openpyxl import Workbook
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Inches
+
+    from app.services.decks import update_deck
+    from app.services.jobs import parse_tracker
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Progress"
+    sheet.append(["Activity", "Target", "Current status (Completed)"])
+    sheet.append(["Slab Casting", "32 Floors", "Level 12 - 100%\nLevel 13 - 80%\nLevel 14 - 10%"])
+    sheet.append(["Basement", "32 Floors", "Level -24"])
+    path = tmp_path / "floors.xlsx"
+    book.save(path)
+    parsed = {row["activity"]: row for row in parse_tracker(str(path), done_at=70)}
+    assert "Basement" not in parsed
+    assert parsed["Slab Casting"]["actual"] == round((13 + 0.10) / 32 * 100, 2)
+    assert "out of 32" in parsed["Slab Casting"]["explanation"]
+    assert parsed["Slab Casting"]["levels"]
+
+    forms = Presentation()
+    blank = forms.slide_layouts[6]
+    cover = forms.slides.add_slide(blank)
+    label = cover.shapes.add_textbox(Inches(0.3), Inches(0.3), Inches(2.4), Inches(0.4))
+    label.text_frame.text = "R E P O R T   -"
+    number = cover.shapes.add_textbox(Inches(3.0), Inches(0.3), Inches(1.2), Inches(0.4))
+    number.text_frame.text = "6 0"
+    cover.shapes.add_textbox(Inches(0.3), Inches(0.9), Inches(4), Inches(0.4)).text_frame.text = "WEEKLY REPORT17"
+    cover.shapes.add_textbox(Inches(0.3), Inches(1.4), Inches(4), Inches(0.4)).text_frame.text = "Week Ending 14 December 2026"
+
+    progress = forms.slides.add_slide(blank)
+    grid = progress.shapes.add_table(5, 3, Inches(0.3), Inches(0.3), Inches(8), Inches(2)).table
+    grid.cell(0, 0).text = "Activity"
+    grid.cell(0, 1).text = "Target"
+    grid.cell(0, 2).text = "Status"
+    grid.cell(1, 0).text = "Slab Casting"
+    grid.cell(1, 1).text = "32 Floors"
+    grid.cell(1, 2).text = "L13 90%, L14 20%"
+    grid.cell(2, 0).text = "Block work"
+    grid.cell(2, 1).text = "32 Floors"
+    grid.cell(2, 2).text = "5th 90%; 6th 40%"
+    grid.cell(3, 0).text = "Plaster"
+    grid.cell(3, 1).text = "32 Floors"
+    grid.cell(3, 2).text = "Level 28"
+    grid.cell(4, 0).text = "Paint"
+    grid.cell(4, 1).text = "32 Floors"
+    grid.cell(4, 2).text = "3rd 90%"
+
+    ahead = forms.slides.add_slide(blank)
+    ahead.shapes.add_textbox(Inches(0.3), Inches(0.2), Inches(6), Inches(0.4)).text_frame.text = "Look-ahead"
+    ahead_table = ahead.shapes.add_table(3, 2, Inches(0.3), Inches(0.8), Inches(6), Inches(1.2)).table
+    ahead_table.cell(0, 0).text = "Activity"
+    ahead_table.cell(0, 1).text = "Status"
+    ahead_table.cell(1, 0).text = "Slab Casting"
+    ahead_table.cell(1, 1).text = "40%"
+    ahead_table.cell(2, 0).text = "Paint"
+    ahead_table.cell(2, 1).text = "Not started"
+
+    programme = forms.slides.add_slide(blank)
+    programme.shapes.add_textbox(Inches(0.3), Inches(0.2), Inches(6), Inches(0.4)).text_frame.text = "Critical Path"
+    programme.shapes.add_textbox(Inches(0.3), Inches(0.8), Inches(6), Inches(0.4)).text_frame.text = "Data Date : 7th Dec 2026"
+
+    duration = forms.slides.add_slide(blank)
+    duration.shapes.add_textbox(Inches(0.3), Inches(0.2), Inches(6), Inches(0.4)).text_frame.text = "Week Ending 14 December 2026"
+    dur = duration.shapes.add_table(3, 3, Inches(0.3), Inches(0.8), Inches(8), Inches(1.2)).table
+    dur.cell(0, 0).text = "Item"
+    dur.cell(0, 1).text = "Days"
+    dur.cell(0, 2).text = "%"
+    dur.cell(1, 0).text = "Elapsed Duration (cd) & %"
+    dur.cell(1, 1).text = "180"
+    dur.cell(1, 2).text = "32.91%"
+    dur.cell(2, 0).text = "Remaining Contract Duration (cd) & %"
+    dur.cell(2, 1).text = "367"
+    dur.cell(2, 2).text = "67.09%"
+
+    chart_slide = forms.slides.add_slide(blank)
+    chart_slide.shapes.add_textbox(Inches(0.3), Inches(0.2), Inches(6), Inches(0.4)).text_frame.text = "Duration"
+    chart_table = chart_slide.shapes.add_table(3, 3, Inches(0.3), Inches(0.7), Inches(8), Inches(1.2)).table
+    chart_table.cell(0, 0).text = "Item"
+    chart_table.cell(0, 1).text = "Days"
+    chart_table.cell(0, 2).text = "%"
+    chart_table.cell(1, 0).text = "Elapsed Duration (cd) & %"
+    chart_table.cell(1, 1).text = "180"
+    chart_table.cell(1, 2).text = "32.91%"
+    chart_table.cell(2, 0).text = "Remaining Contract Duration (cd) & %"
+    chart_table.cell(2, 1).text = "367"
+    chart_table.cell(2, 2).text = "67.09%"
+    chart_data = CategoryChartData()
+    chart_data.categories = ["Elapsed Duration (cd) & %", "Remaining Contract Duration (cd) & %"]
+    chart_data.add_series("Duration", (32.91, 67.09))
+    chart_slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.3), Inches(2.2), Inches(6), Inches(2.4), chart_data)
+
+    source = tmp_path / "retest.pptx"
+    forms.save(source)
+    activities = [
+        {
+            "activity": "Slab Casting",
+            "planned": 80,
+            "actual": parsed["Slab Casting"]["actual"],
+            "levels": [
+                {"level": 13, "percent": 95},
+                {"level": 14, "percent": 40},
+            ],
+        },
+        {"activity": "Block work", "planned": 80, "actual": 70, "levels": [{"level": 5, "percent": 90}, {"level": 6, "percent": 85}]},
+        {"activity": "Plaster", "planned": 80, "actual": 88},
+        {"activity": "Paint", "planned": 80, "actual": 50},
+    ]
+    dest = tmp_path / "out" / "retest.pptx"
+    saved = update_deck(
+        str(source),
+        dest,
+        activities=activities,
+        previous=[],
+        lookahead="none",
+        rules=[],
+        data_date=datetime(2026, 12, 21),
+        confirmed=True,
+    )
+    assert saved["saved"] is True
+    opened = Presentation(str(dest))
+    cover_text = [shape.text_frame.text for shape in opened.slides[0].shapes if shape.has_text_frame]
+    assert "6 1" in cover_text
+    assert "WEEKLY REPORT18" in cover_text
+    joined_bump = next(item for item in saved["diff"] if item["old"] == "WEEKLY REPORT17")
+    assert joined_bump["expected"] is True and joined_bump["from_tracker"] is False
+
+    rows = [" | ".join(cell.text for cell in row.cells) for row in opened.slides[1].shapes[0].table.rows]
+    assert any(row.startswith("Slab Casting") and "L13 95%" in row and "L14 40%" in row for row in rows)
+    assert any(row.startswith("Block work") and "6th 85%" in row for row in rows)
+    assert any(row.startswith("Plaster") and row.endswith("Level 28") for row in rows)
+    assert any(row.startswith("Paint") and "3rd 90%" in row for row in rows)
+    flagged = [item for item in saved["diff"] if item.get("flagged")]
+    assert any(item["old"] == "Level 28" for item in flagged)
+    assert any(item["old"] == "3rd 90%" for item in flagged)
+
+    ahead_rows = [" | ".join(cell.text for cell in row.cells) for row in opened.slides[2].shapes[1].table.rows]
+    assert "Slab Casting | 40%" in ahead_rows
+    assert "Paint | Not started" in ahead_rows
+    programme_text = "\n".join(shape.text_frame.text for shape in opened.slides[3].shapes if shape.has_text_frame)
+    assert "Data Date : 7th Dec 2026" in programme_text
+
+    for slide_index in (4, 5):
+        table = next(shape.table for shape in opened.slides[slide_index].shapes if shape.has_table)
+        body = [" | ".join(cell.text for cell in row.cells) for row in table.rows]
+        assert "Elapsed Duration (cd) & % | 187 | 34.19%" in body
+        assert "Remaining Contract Duration (cd) & % | 360 | 65.81%" in body
+    chart = next(shape.chart for shape in opened.slides[5].shapes if shape.has_chart)
+    assert [round(float(value), 2) for value in chart.series[0].values] == [34.19, 65.81]
+
+    moved = update_deck(
+        str(source),
+        tmp_path / "out" / "programme.pptx",
+        activities=[],
+        previous=[],
+        lookahead="none",
+        rules=[],
+        data_date=datetime(2026, 12, 21),
+        programme=True,
+        confirmed=True,
+    )
+    assert moved["saved"] is True
+    programme_moved = Presentation(str(tmp_path / "out" / "programme.pptx"))
+    moved_text = "\n".join(shape.text_frame.text for shape in programme_moved.slides[3].shapes if shape.has_text_frame)
+    assert "21st Dec 2026" in moved_text
+
+
 def test_reminder_names_the_job_on_its_weekday():
     from app.services.jobs import reminder
 

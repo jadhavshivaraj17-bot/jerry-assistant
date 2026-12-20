@@ -135,6 +135,24 @@ def test_weekday_morning_prepare_calls_the_mailbox(tmp_path, monkeypatch):
     book.close()
 
 
+def test_draft_does_not_claim_an_attachment_it_does_not_have(tmp_path):
+    from app.services.reply_drafts import draft_reply
+
+    profile = {"greeting": "Hello,", "signoff": "Regards,", "phrases": "Please find"}
+    message = {
+        "id": "m-attach",
+        "owner": "owner@example.com",
+        "to": ["owner@example.com"],
+        "sender": "site@example.com",
+        "subject": "Drawing",
+        "body": "Can you send the drawing?",
+    }
+    drafted = draft_reply(message, profile, private=False, reply_fn=lambda *_args: "Please find the drawing attached.")
+    assert "attached" not in drafted["body"].lower()
+    kept = draft_reply({**message, "has_attachment": True}, profile, private=False, reply_fn=lambda *_args: "Please find the drawing attached.")
+    assert "attached" in kept["body"].lower()
+
+
 def test_provider_drafts_use_create_reply_and_never_send():
     from app.services.reply_drafts import save_gmail_draft, save_outlook_draft
 

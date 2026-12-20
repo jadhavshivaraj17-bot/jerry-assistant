@@ -307,8 +307,12 @@ def _level_percent(value) -> tuple[str, int, float] | None:
         return None
     label = match.group(1).strip()
     percent = float(match.group(2))
+    if re.search(r"-\s*\d+", label):
+        return None
     number = re.search(r"(\d+)", label)
     level = int(number.group(1)) if number else 0
+    if level < 0:
+        return None
     return label, level, percent
 
 
@@ -329,13 +333,20 @@ def rollup_levels(text: str, *, total: int | None = None, done_at: float = 100, 
     """(completed levels + partial %) / total levels. A bare 'Level N' is 100% only in a completed column."""
 
     parsed = []
+    chunks = []
     for line in str(text or "").splitlines():
-        match = re.match(r"(?i)^\s*level\s+(\d+)\s*(?:-\s*(\d+(?:\.\d+)?)\s*%)?\s*$", line.strip())
-        if not match:
+        chunks.extend(part.strip() for part in re.split(r"[;,]", line) if part.strip())
+    for line in chunks:
+        if re.search(r"(?i)(?:level\s+|l\s*)-\s*\d+", line):
             continue
-        if match.group(2) is None and not completed:
-            continue
-        parsed.append((int(match.group(1)), 100.0 if match.group(2) is None else float(match.group(2))))
+        match = re.match(r"(?i)^\s*(?:level\s+|l\s*)(\d+)\s*(?:[-:]\s*|\s+)?(?:(\d+(?:\.\d+)?)\s*%)?\s*$", line)
+        ordinal = None if match else re.match(r"(?i)^\s*(\d+)(?:st|nd|rd|th)\s+(\d+(?:\.\d+)?)\s*%\s*$", line)
+        if match:
+            if match.group(2) is None and not completed:
+                continue
+            parsed.append((int(match.group(1)), 100.0 if match.group(2) is None else float(match.group(2))))
+        elif ordinal:
+            parsed.append((int(ordinal.group(1)), float(ordinal.group(2))))
     if not parsed:
         return None
     complete = [level for level, percent in parsed if percent + 0.01 >= done_at]
@@ -357,7 +368,12 @@ def rollup_levels(text: str, *, total: int | None = None, done_at: float = 100, 
     explanation += f", out of {total_levels}."
     if done_at < 100:
         explanation += f" A floor counts done at {done_at:g}% or more."
-    return {"actual": actual, "floor": f"Level {max(level for level, _percent in parsed)}", "explanation": explanation}
+    return {
+        "actual": actual,
+        "floor": f"Level {max(level for level, _percent in parsed)}",
+        "explanation": explanation,
+        "levels": [{"level": level, "percent": percent} for level, percent in parsed],
+    }
 
 
 def _column_kind(header: str) -> str:
@@ -379,6 +395,9 @@ def _level_total(value) -> int | None:
     if match:
         return int(match.group(1))
     match = re.search(r"(?i)\b(\d+)\s+levels\b", text)
+    if match:
+        return int(match.group(1))
+    match = re.search(r"(?i)\b(\d+)\s+floors?\b", text)
     if match:
         return int(match.group(1))
     return None
@@ -406,7 +425,7 @@ def _progress_from_dicts(rows: list[dict], *, total: int | None = None, done_at:
                 continue
             if kind == "completed":
                 text = str(value or "").strip()
-                if re.search(r"(?i)level\s+\d+", text):
+                if re.search(r"(?i)(?:level\s+|l\s*)\d+|\d+(?:st|nd|rd|th)\s+\d+(?:\.\d+)?\s*%", text):
                     completed_lines.append(text)
                     from_completed = True
                 continue
@@ -414,6 +433,8 @@ def _progress_from_dicts(rows: list[dict], *, total: int | None = None, done_at:
             if found:
                 levels.append(found)
                 plain_lines.append(str(value).strip())
+        if any(re.search(r"(?i)(?:level\s+|l\s*)-\s*\d+", str(value or "")) for value in row.values()):
+            continue
         name = str(mapped.get("activity") or "").strip()
         if not name or name.lower() in {"activity", "description", "task"}:
             if len(levels) == 1:
@@ -468,6 +489,7 @@ def _progress_from_dicts(rows: list[dict], *, total: int | None = None, done_at:
                 item["actual"] = rolled["actual"]
                 item["floor"] = rolled["floor"]
                 item["explanation"] = rolled["explanation"]
+                item["levels"] = rolled.get("levels") or []
         elif source:
             best = None
             for line in "\n".join(source).splitlines():

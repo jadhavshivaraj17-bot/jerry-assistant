@@ -184,7 +184,7 @@ def transcribe_groq(wav: bytes, api_key: str = "", poster=None) -> str:
         headers={
             "Authorization": f"Bearer {key}",
             "Content-Type": f"multipart/form-data; boundary={boundary}",
-            "User-Agent": "Jerry/0.1 (voice; +https://github.com/jerry-assistant/jerry-assistant)",
+            "User-Agent": "Jerry/0.1 (voice; jerry-assistant)",
         },
         method="POST",
     )
@@ -417,7 +417,7 @@ def open_gemini_live(model: str = "") -> GeminiLiveSession | None:
         sock = connect(
             session.url(),
             open_timeout=8,
-            additional_headers={"User-Agent": "Jerry/0.1 (voice; +https://github.com/jerry-assistant/jerry-assistant)"},
+            additional_headers={"User-Agent": "Jerry/0.1 (voice; jerry-assistant)"},
         )
     except Exception:
         return None
@@ -573,7 +573,7 @@ def answer_with_free_models(prompt: str, *, private: bool = True, poster=None) -
         text = send(
             "https://api.groq.com/openai/v1/chat/completions",
             {"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": prompt}]},
-            {"Authorization": f"Bearer {groq_key}", "User-Agent": "Jerry/0.1 (voice; +https://github.com/jerry-assistant/jerry-assistant)"},
+            {"Authorization": f"Bearer {groq_key}", "User-Agent": "Jerry/0.1 (voice; jerry-assistant)"},
         )
         if text:
             return text

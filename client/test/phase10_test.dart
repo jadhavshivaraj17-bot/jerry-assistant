@@ -105,7 +105,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('briefing-line')), findsOneWidget);
-    expect(find.text('Good morning, Alex. You have three important things today.'), findsOneWidget);
+    expect(find.text('Good morning. You have three important things today.'), findsOneWidget);
     expect(find.text('No reminders yet.'), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const Key('schedule-title')));

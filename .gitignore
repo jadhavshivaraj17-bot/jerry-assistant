@@ -11,3 +11,6 @@ server/data/
 *.p12
 *.pfx
 client/build/obfuscation-symbols/
+.env
+pair.token
+*.env
