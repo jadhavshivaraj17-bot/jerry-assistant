@@ -33,6 +33,7 @@ import '../background/background_screen.dart';
 import '../background/mode.dart';
 import '../knowledge/knowledge_screen.dart';
 import '../knowledge/store.dart';
+import '../jobs/flags.dart';
 import '../jobs/reports_screen.dart';
 import '../product.dart';
 import '../agent/perform.dart';
@@ -975,7 +976,7 @@ class _AccountHomeState extends State<AccountHome>
   Widget build(BuildContext context) {
     return Theme(
       data: jerryHudTheme,
-      child: _showReports ? _reportsTab() : _voiceHome(),
+      child: weeklyReportsEnabled && _showReports ? _reportsTab() : _voiceHome(),
     );
   }
 
@@ -1111,14 +1112,21 @@ class _AccountHomeState extends State<AccountHome>
                                 ),
                               ),
                               const Spacer(),
-                              TextButton(
-                                key: const Key('open-weekly-reports'),
-                                onPressed: () {
-                                  setState(() => _showReports = true);
-                                  _refreshReports();
-                                },
-                                child: const Text('Weekly Reports'),
-                              ),
+                              if (weeklyReportsEnabled)
+                                TextButton(
+                                  key: const Key('open-weekly-reports'),
+                                  onPressed: () {
+                                    setState(() => _showReports = true);
+                                    _refreshReports();
+                                  },
+                                  child: const Text('Weekly Reports'),
+                                )
+                              else
+                                const TextButton(
+                                  key: const Key('weekly-reports-coming-soon'),
+                                  onPressed: null,
+                                  child: Text('Coming soon'),
+                                ),
                               IconButton(
                                 key: const Key('open-settings'),
                                 tooltip: 'Settings',

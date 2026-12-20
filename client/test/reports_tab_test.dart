@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jerry/jobs/flags.dart';
 import 'package:jerry/jobs/reports_screen.dart';
 import 'package:jerry/session/account_home.dart';
 import 'package:jerry/api/jerry_api.dart';
@@ -54,7 +55,9 @@ void main() {
     expect(find.byKey(const Key('import-job-pack')), findsOneWidget);
   });
 
-  testWidgets('the home screen opens the weekly reports tab', (tester) async {
+  testWidgets('the home screen hides weekly reports behind coming soon', (tester) async {
+    weeklyReportsEnabled = false;
+    addTearDown(() => weeklyReportsEnabled = false);
     await tester.pumpWidget(
       MaterialApp(
         home: AccountHome(
@@ -66,13 +69,17 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.byKey(const Key('open-weekly-reports')));
+    expect(find.byKey(const Key('weekly-reports-coming-soon')), findsOneWidget);
+    expect(find.text('Coming soon'), findsOneWidget);
+    expect(find.byKey(const Key('open-weekly-reports')), findsNothing);
+    await tester.tap(find.byKey(const Key('weekly-reports-coming-soon')));
     await tester.pump();
-    expect(find.text('WEEKLY REPORTS'), findsOneWidget);
-    expect(find.textContaining('jobs-pack.json'), findsOneWidget);
+    expect(find.text('WEEKLY REPORTS'), findsNothing);
   });
 
   testWidgets('the weekly reports tab loads jobs and calls import, build, and open', (tester) async {
+    weeklyReportsEnabled = true;
+    addTearDown(() => weeklyReportsEnabled = false);
     final built = <String>[];
     final opened = <String>[];
     String? imported;
