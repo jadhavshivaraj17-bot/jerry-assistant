@@ -666,6 +666,22 @@ void main() {
     expect(driver.performed, isEmpty);
   });
 
+  test('click by name uses the same confirm gate as tap', () {
+    expect(looksLikeScreenRequest('click Save'), isTrue);
+    final plan = planScreenControl(
+      request: 'click Send',
+      screen: const ScreenSnapshot(
+        packageName: 'mail',
+        appLabel: 'Mail',
+        nodes: [ScreenNode(id: 'send', text: 'Send', clickable: true)],
+      ),
+      enabled: true,
+      guide: false,
+    );
+    expect(plan.needsConfirmation, isTrue);
+    expect(plan.steps, isEmpty);
+  });
+
   test('a double click on Send waits, and a key chord is a normal step', () {
     final risky = planScreenControl(
       request: 'double click Send',

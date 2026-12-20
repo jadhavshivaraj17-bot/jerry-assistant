@@ -70,6 +70,9 @@ void main() {
     );
     await tester.pump();
     expect(find.byKey(const Key('weekly-reports-coming-soon')), findsOneWidget);
+    expect(find.byKey(const Key('home-queues')), findsOneWidget);
+    expect(find.textContaining('Needs your OK'), findsOneWidget);
+    expect(find.textContaining('not posted: account not connected'), findsOneWidget);
     expect(find.text('Coming soon'), findsOneWidget);
     expect(find.byKey(const Key('open-weekly-reports')), findsNothing);
     await tester.tap(find.byKey(const Key('weekly-reports-coming-soon')));

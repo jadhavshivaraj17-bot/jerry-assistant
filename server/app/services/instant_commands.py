@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from datetime import datetime
@@ -61,6 +62,8 @@ def parse_instant(text: str, *, now: datetime | None = None, clap_enabled: bool 
     lower = re.sub(r"\s+", " ", (text or "").strip().lower())
     lower = re.sub(r"^(?:please |jerry,? )", "", lower)
     result = _match(lower, clock, clap_enabled=clap_enabled)
+    if result is None:
+        result = _fuzzy(lower, clock, clap_enabled=clap_enabled)
     elapsed_ms = (time.perf_counter() - started) * 1000
     if result is not None:
         result["elapsed_ms"] = round(elapsed_ms, 3)
@@ -130,13 +133,61 @@ def _match(lower: str, clock: datetime, *, clap_enabled: bool) -> dict | None:
         return {"kind": "call", "speech": f"I can call {call.group(1)} after you confirm.", "who": call.group(1), "confirm": True}
     if lower in {"stop posting", "jerry stop posting", "jerry, stop posting"}:
         return {"kind": "stop_posting", "speech": "Posting is stopped.", "confirm": False}
+    if lower in {"morning brief", "morning briefing", "good morning brief"}:
+        return {"kind": "brief", "speech": "Here is the morning brief.", "confirm": False}
     return None
+
+
+_FUZZY = (
+    "what time is it",
+    "what is the date",
+    "what day is it",
+    "mute the volume",
+    "lock the screen",
+    "pause the music",
+    "open youtube",
+    "open linkedin",
+    "battery level",
+    "wifi status",
+    "stop posting",
+    "morning brief",
+)
+
+
+def _fuzzy(lower: str, clock: datetime, *, clap_enabled: bool) -> dict | None:
+    """Near-miss phrasing. RapidFuzz is MIT. A weak score stays unmatched."""
+
+    if len(lower) < 6 or len(lower) > 40:
+        return None
+    try:
+        from rapidfuzz import fuzz, process
+    except ImportError:
+        return None
+    hit = process.extractOne(lower, _FUZZY, scorer=fuzz.ratio)
+    if hit is None or hit[1] < 86:
+        return None
+    matched = _match(hit[0], clock, clap_enabled=clap_enabled)
+    if matched is None:
+        return None
+    matched["fuzzy"] = True
+    matched["heard"] = lower
+    return matched
+
+
+def _latency_path() -> Path:
+    root = Path(os.environ.get("JERRY_DATA_DIR") or ".jerry")
+    root.mkdir(parents=True, exist_ok=True)
+    return root / "latency.json"
 
 
 def record_latency(route: str, elapsed_ms: float) -> None:
     _SAMPLES.append({"route": route, "ms": float(elapsed_ms)})
     if len(_SAMPLES) > 500:
         del _SAMPLES[: len(_SAMPLES) - 500]
+    try:
+        _latency_path().write_text(json.dumps(_SAMPLES[-500:]), encoding="utf-8")
+    except OSError:
+        return
 
 
 def latency_summary() -> dict:
@@ -163,3 +214,22 @@ def _percentile(ordered: list[float], fraction: float) -> float:
 
 def clear_latency() -> None:
     _SAMPLES.clear()
+    try:
+        path = _latency_path()
+        if path.exists():
+            path.unlink()
+    except OSError:
+        return
+
+
+def load_latency() -> None:
+    path = Path(os.environ.get("JERRY_DATA_DIR") or ".jerry") / "latency.json"
+    if not path.is_file():
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if isinstance(data, list):
+        _SAMPLES.clear()
+        _SAMPLES.extend(item for item in data if isinstance(item, dict))

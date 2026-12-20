@@ -4,6 +4,8 @@ __pycache__/
 *.pyc
 *.egg-info/
 server/data/
+.jerry/
+server/.jerry/
 *.db
 .DS_Store
 *.jks

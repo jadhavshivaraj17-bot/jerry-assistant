@@ -84,6 +84,24 @@ commands, a kill switch, and a stop button follow public assistant projects
 under MIT or Apache-2.0. Jerry does not copy their code. Projects under a
 non-commercial or AGPL license were not used.
 
+## RapidFuzz
+
+Near-miss instant commands use RapidFuzz, which is MIT licensed.
+Copyright the RapidFuzz contributors.
+Source: https://github.com/rapidfuzz/RapidFuzz
+
+## MarkItDown
+
+Local document conversion may use MarkItDown, which is MIT licensed.
+Copyright Microsoft Corporation.
+Source: https://github.com/microsoft/markitdown
+
+## Short video ideas
+
+The daily 9:16 render follows public ideas from MoneyPrinterTurbo and short-video-maker: an original script, a free local voice, stock clips when a key is present, captions, and an ffmpeg render. Jerry does not copy their code. Both projects are MIT licensed.
+MoneyPrinterTurbo: https://github.com/harry0703/MoneyPrinterTurbo
+short-video-maker: https://github.com/gyoridavid/short-video-maker
+
 ## Device voice
 
 When Kokoro, Edge, Chatterbox, and Piper are unavailable, Jerry uses the

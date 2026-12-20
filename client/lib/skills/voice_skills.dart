@@ -1,4 +1,5 @@
 import '../messages/oauth.dart';
+import 'travel_book.dart';
 import '../schedule/engines.dart';
 import '../security/guards.dart';
 import '../speech/wake_answer.dart';
@@ -184,6 +185,14 @@ AssistantTurn planAssistantTurn({
   final site = _openSite(text);
   if (site != null) {
     return site;
+  }
+  final meeting = _calendarWrite(text);
+  if (meeting != null) {
+    return meeting;
+  }
+  final brief = _briefCommand(text);
+  if (brief != null) {
+    return brief;
   }
   final device = _device(text);
   if (device != null) {
@@ -627,6 +636,39 @@ AssistantTurn? _maps(String text) {
   return AssistantTurn(speech: 'Opening Maps for $place.', kind: 'maps', args: {'url': mapsUrl(place), 'query': place});
 }
 
+AssistantTurn? _briefCommand(String text) {
+  final lower = text.toLowerCase().replaceAll(RegExp(r'[.!?]+$'), '').trim();
+  if (lower == 'morning brief' || lower == 'morning briefing') {
+    return const AssistantTurn(speech: 'Here is the morning brief.', kind: 'brief');
+  }
+  return null;
+}
+
+AssistantTurn? _calendarWrite(String text) {
+  final lower = text.toLowerCase().replaceAll(RegExp(r'[.!?]+$'), '').trim();
+  final created = RegExp(r'^(?:add|create|schedule) (?:a )?meeting (.+)$').firstMatch(lower);
+  if (created != null) {
+    final title = created.group(1)!.trim();
+    return AssistantTurn(
+      speech: 'Confirm before I add $title to the calendar. No invite mail will be sent.',
+      kind: 'calendar',
+      needsConfirmation: true,
+      args: {'action': 'create', 'title': title},
+    );
+  }
+  final moved = RegExp(r'^move (?:the )?meeting (.+)$').firstMatch(lower);
+  if (moved != null) {
+    final title = moved.group(1)!.trim();
+    return AssistantTurn(
+      speech: 'Confirm before I move $title. No invite mail will be sent.',
+      kind: 'calendar',
+      needsConfirmation: true,
+      args: {'action': 'move', 'title': title},
+    );
+  }
+  return null;
+}
+
 AssistantTurn? _spokenClock(String text, DateTime now) {
   final lower = text.toLowerCase().replaceAll(RegExp(r'[.!?]+$'), '').trim();
   if (lower == 'what time is it' || lower == "what's the time" || lower == 'what is the time') {
@@ -766,11 +808,16 @@ AssistantTurn? _handoff(String text, {required bool hasAiKey}) {
     );
   }
   if (lower.contains('book') && (lower.contains('flight') || lower.contains('ticket'))) {
-    return const AssistantTurn(
-      speech: 'I will not book a flight or pay for one. Say if you only want a public fare lookup, and add a Gemini key in Settings for that.',
+    final place = tripPlace(text);
+    return AssistantTurn(
+      speech: 'I will not book a flight or pay for one. I can research flights and hotels for $place and fill the itinerary, then stop at the payment page.',
       kind: 'handoff',
       needsConfirmation: true,
-      args: {'handoff': 'flight_book'},
+      args: {
+        'handoff': 'flight_book',
+        'url': 'https://www.google.com/travel/flights?q=${Uri.encodeQueryComponent(place)}',
+        'hotel': 'https://www.google.com/travel/hotels?q=${Uri.encodeQueryComponent(place)}',
+      },
     );
   }
   if ((lower.contains('flight') || lower.contains('fare')) && (lower.contains('from') || lower.contains('lookup') || lower.contains('look up'))) {

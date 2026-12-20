@@ -193,6 +193,11 @@ class _AccountHomeState extends State<AccountHome>
   final _redraw = _Redraw();
   late final AnimationController _pulse;
   final _files = FileCatalog();
+  final _okQueue = <String>[];
+  final _postQueue = <String>[];
+  final _hints = <String>[];
+  var _briefSpokenDay = '';
+  var _pendingRisky = false;
   late final DeviceControl _local =
       widget.device ??
       DesktopDeviceControl(
@@ -228,12 +233,16 @@ class _AccountHomeState extends State<AccountHome>
     });
     _armWake();
     _takePendingWake();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeSpeakBrief());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final handoff =
         widget.alwaysListening && (widget.backgroundWake?.supported ?? false);
+    if (state == AppLifecycleState.resumed) {
+      _maybeSpeakBrief();
+    }
     if (state != AppLifecycleState.resumed && handoff) {
       widget.wakeWord?.stop();
       WakeNative.publish(
@@ -322,6 +331,12 @@ class _AccountHomeState extends State<AccountHome>
     widget.wakeWord?.stop();
     if (_notesOn && RegExp(r'\bstop notes\b', caseSensitive: false).hasMatch(command)) {
       await _stopNotes();
+      return;
+    }
+    if (_pendingRisky && command.trim().toLowerCase() == 'yes') {
+      _applyVoice('That spoken yes needs the enrolled voice. Use Confirm on the screen.', _VoicePhase.idle);
+      await widget.speech?.speak('That spoken yes needs the enrolled voice. Use Confirm on the screen.');
+      _armWake();
       return;
     }
     final locked = widget.deviceLock != null
@@ -417,6 +432,8 @@ class _AccountHomeState extends State<AccountHome>
       return;
     }
     if (turn.needsConfirmation) {
+      _pendingRisky = true;
+      _okQueue.add(turn.speech);
       _applyVoice(null, _VoicePhase.idle);
       final allowed = await showDialog<bool>(
         context: context,
@@ -436,11 +453,13 @@ class _AccountHomeState extends State<AccountHome>
         ),
       );
       if (allowed != true || !mounted) {
+        _pendingRisky = false;
         _applyVoice(null, _VoicePhase.idle);
         _armWake();
         return;
       }
       turn = confirmAssistantTurn(turn);
+      _pendingRisky = false;
     }
     await _runTurn(turn);
     if (!mounted) {
@@ -886,11 +905,43 @@ class _AccountHomeState extends State<AccountHome>
     final url = turn.args['url'];
     if (url != null && url.isNotEmpty) {
       await WakeNative.openExternal(url);
+      if (defaultTargetPlatform != TargetPlatform.android) {
+        await _local.perform('open_url', {'url': url});
+      }
+    }
+    final hotel = turn.args['hotel'];
+    if (hotel != null && hotel.isNotEmpty) {
+      await WakeNative.openExternal(hotel);
+      if (defaultTargetPlatform != TargetPlatform.android) {
+        await _local.perform('open_url', {'url': hotel});
+      }
     }
     if (turn.kind == 'open_app') {
-      await (widget.phone ?? phoneControlsForPlatform())?.perform('open_app', {
-        'app': turn.args['app'] ?? '',
-      });
+      final app = turn.args['app'] ?? '';
+      final phone = widget.phone ?? phoneControlsForPlatform();
+      if (phone != null) {
+        await phone.perform('open_app', {'app': app});
+      } else {
+        await _local.perform('open_app', {'name': app, 'app': app});
+      }
+    }
+    if (turn.kind == 'brief') {
+      await _speakBrief();
+    }
+    if (turn.kind == 'calendar' && !turn.needsConfirmation) {
+      final calendar = widget.calendar;
+      if (calendar != null) {
+        if (calendar.access != CalendarAccess.granted) {
+          await calendar.requestPermission();
+        }
+        await calendar.add(title: turn.args['title'] ?? 'Meeting', startsAt: DateTime.now().add(const Duration(hours: 1)));
+      }
+    }
+    if (turn.kind == 'travel') {
+      _hints.add(turn.speech);
+    }
+    if (turn.kind == 'brief') {
+      _postQueue.add('not posted: account not connected');
     }
     if (turn.kind == 'device') {
       await (widget.phone ?? phoneControlsForPlatform())?.perform(
@@ -933,6 +984,53 @@ class _AccountHomeState extends State<AccountHome>
       alarms: widget.alarms,
       calendar: widget.calendar,
     );
+  }
+
+  String _queueLine() {
+    final ok = _okQueue.isEmpty ? 'Needs your OK: none' : 'Needs your OK: ${_okQueue.last}';
+    final posts = _postQueue.isEmpty ? 'Posting: not posted: account not connected' : 'Posting: ${_postQueue.last}';
+    final hints = _hints.isEmpty ? 'Meeting hints: none' : 'Meeting hints: ${_hints.last}';
+    return '$ok\n$posts\n$hints';
+  }
+
+  Future<void> _maybeSpeakBrief() async {
+    if (!mounted) {
+      return;
+    }
+    try {
+      final choice = await widget.api.briefingChoice(widget.session);
+      if (choice['spoken'] != true) {
+        return;
+      }
+      final when = choice['time']?.toString() ?? '';
+      final now = DateTime.now();
+      final stamp = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+      final day = '${now.year}-${now.month}-${now.day}';
+      if (when != stamp || _briefSpokenDay == day) {
+        return;
+      }
+      _briefSpokenDay = day;
+      await _speakBrief();
+    } catch (_) {}
+  }
+
+  Future<void> _speakBrief() async {
+    final events = widget.calendar == null ? const <DeviceEvent>[] : await widget.calendar!.upcoming();
+    final mail = widget.mailbox == null ? const <MailNote>[] : await widget.mailbox!.listRecent();
+    final lines = <String>[
+      'Good morning.',
+      if (events.isNotEmpty) events.first.title,
+      if (mail.isNotEmpty) mail.first.subject,
+    ];
+    final speech = lines.join(' ');
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _reply = speech;
+      _hints.add('Morning brief spoken.');
+    });
+    await widget.speech?.speak(speech, speed: widget.speed, pitch: widget.pitch);
   }
 
   @override
@@ -1147,6 +1245,13 @@ class _AccountHomeState extends State<AccountHome>
                               onStop: () => _stopScreen(),
                             ),
                           ],
+                          Text(
+                            _queueLine(),
+                            key: const Key('home-queues'),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall?.copyWith(color: JerryHud.mute),
+                          ),
                           Expanded(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 14),

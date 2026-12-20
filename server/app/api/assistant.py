@@ -475,3 +475,131 @@ def posts_stop() -> dict:
     from app.services.posting import stop_posting
 
     return stop_posting()
+
+
+@router.get("/posts")
+def posts_view() -> dict:
+    from app.services.posting import queue_view
+
+    return {"items": queue_view()}
+
+
+class OkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    summary: str
+
+
+@router.post("/ok")
+def ok_add(body: OkIn) -> dict:
+    from app.services.ok_queue import enqueue
+
+    return enqueue(body.kind, body.summary)
+
+
+@router.get("/ok")
+def ok_view() -> dict:
+    from app.services.ok_queue import pending
+
+    return {"items": pending()}
+
+
+class HintIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    transcript: str
+
+
+@router.post("/hints")
+def hints(body: HintIn) -> dict:
+    from app.services.meeting_hints import suggest
+
+    return suggest(body.transcript)
+
+
+class CalendarWriteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: str
+    title: str
+    confirmed: bool = False
+    write_scope: bool = False
+    send_invite: bool = False
+    invite_confirmed: bool = False
+    provider: str = "outlook"
+    token: str = ""
+
+
+@router.post("/calendar/write")
+def calendar_write(body: CalendarWriteIn) -> dict:
+    from app.services.calendar_write import write_event
+
+    calls = []
+
+    def poster(method, url, payload):
+        calls.append({"method": method, "url": url})
+        return {"id": "planned"}
+
+    result = write_event(
+        provider=body.provider,
+        action=body.action,
+        title=body.title,
+        confirmed=body.confirmed,
+        write_scope=body.write_scope,
+        token=body.token,
+        poster=poster,
+        send_invite=body.send_invite,
+        invite_confirmed=body.invite_confirmed,
+    )
+    result["calls"] = calls
+    result.pop("token", None)
+    return result
+
+
+class TripIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    place: str
+    page_text: str = ""
+
+
+@router.post("/travel/prepare")
+def travel_prepare(body: TripIn) -> dict:
+    from app.services.travel_prep import prepare_trip
+
+    return prepare_trip(body.place, page_text=body.page_text)
+
+
+class VideoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    connected: dict[str, bool] = Field(default_factory=dict)
+
+
+@router.post("/videos/day")
+def videos_day(body: VideoIn) -> dict:
+    from app.services.video_day import produce_day
+
+    return produce_day(connected=body.connected)
+
+
+class VoiceEnrollIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    samples: list[float]
+
+
+@router.post("/voice/enroll")
+def voice_enroll(body: VoiceEnrollIn) -> dict:
+    from app.services.voice_guard import enroll_samples
+
+    return {"enrolled": True, "print": enroll_samples(body.samples)}
+
+
+@router.post("/voice/pending")
+def voice_pending() -> dict:
+    from app.services.voice_guard import set_pending_risky
+
+    set_pending_risky(True)
+    return {"pending": True}

@@ -134,6 +134,108 @@ def test_ok_queue_and_meeting_hints_never_send():
     assert any("draft" in hint.lower() for hint in hints["hints"])
 
 
+def test_fuzzy_near_miss_and_persisted_latency(tmp_path, monkeypatch):
+    from app.services.instant_commands import load_latency
+
+    monkeypatch.setenv("JERRY_DATA_DIR", str(tmp_path))
+    clear_latency()
+    heard = parse_instant("what tiem is it", now=datetime(2026, 12, 20, 9, 5))
+    assert heard is not None
+    assert heard["kind"] == "time"
+    assert heard.get("fuzzy") is True
+    load_latency()
+    assert latency_summary()["routes"]["instant"]["count"] >= 1
+    assert (tmp_path / "latency.json").is_file()
+
+
+def test_calendar_write_and_travel_stop_before_payment():
+    from app.services.calendar_write import plan_write
+    from app.services.official_post import plan_post
+    from app.services.travel_prep import prepare_trip
+
+    held = plan_write(action="create", title="Review", confirmed=True, write_scope=False)
+    assert held["written"] is False
+    written = plan_write(action="move", title="Review", confirmed=True, write_scope=True)
+    assert written["written"] is True
+    assert written["send_updates"] == "none"
+    from app.services.calendar_write import write_event
+
+    calls = []
+    saved = write_event(
+        provider="outlook",
+        action="create",
+        title="Review",
+        confirmed=True,
+        write_scope=True,
+        token="calendar-token",
+        poster=lambda method, url, payload: calls.append(url),
+    )
+    assert saved["written"] is True
+    assert calls == ["https://graph.microsoft.com/v1.0/me/events"]
+    assert "calendar-token" not in str(saved)
+    invite = plan_write(action="create", title="Review", confirmed=True, write_scope=True, send_invite=True)
+    assert invite["written"] is False
+    trip = prepare_trip("Dubai")
+    assert trip["stops_at_payment"] is True
+    assert trip["enters_card"] is False
+    paid = prepare_trip("Dubai", page_text="Payment page. Card number field.")
+    assert paid["enters_card"] is False
+    assert paid["paid"] is False
+    stopped = prepare_trip("Dubai", page_text="You are on the payment page.")
+    assert "stop here" in stopped["speech"].lower()
+    assert plan_post(platform="youtube", connected=False, title="Day")["status"] == "not posted: account not connected"
+    ready = plan_post(platform="youtube", connected=True, title="Day")
+    assert ready["url"].startswith("https://www.googleapis.com/upload/youtube/")
+    assert ready["browser"] is False
+
+
+def test_video_day_uses_public_titles_and_does_not_post(tmp_path):
+    from app.services.posting import clear_queue
+    from app.services.video_day import produce_day
+
+    clear_queue()
+
+    def getter(url: str) -> str:
+        if "reddit.com" in url:
+            return '{"data":{"children":[{"data":{"title":"City opens a new library"}}]}}'
+        if "topstories" in url:
+            return "[1]"
+        if "/item/1.json" in url:
+            return '{"title":"A public research note"}'
+        return "<rss><title>Trends</title><title>Harbour festival</title></rss>"
+
+    made = produce_day(getter=getter, connected={}, folder=str(tmp_path))
+    assert made["topics"]
+    assert made["posted"] is False
+    assert made["videos"][0]["reupload"] is False
+    assert "original" in made["videos"][0]["script"].lower()
+    assert all(post["status"] == "not posted: account not connected" for post in made["videos"][0]["posts"])
+    clear_queue()
+
+
+def test_live_yes_needs_the_enrolled_voice(tmp_path, monkeypatch):
+    import struct
+    import wave
+    from io import BytesIO
+
+    from app.services.voice_guard import enroll_samples, set_pending_risky
+
+    monkeypatch.setenv("JERRY_DATA_DIR", str(tmp_path))
+    samples = [0.2, -0.2] * 40
+    enroll_samples(samples)
+    set_pending_risky(True)
+    buf = BytesIO()
+    with wave.open(buf, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"".join(struct.pack("<h", int(value * 32767)) for value in samples))
+    from app.services.voice_guard import accept_live_yes
+
+    assert accept_live_yes("yes", buf.getvalue())["ok"] is True
+    set_pending_risky(False)
+
+
 def test_instant_route_is_paired(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 

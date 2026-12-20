@@ -239,7 +239,7 @@ bool looksLikeScreenRequest(String command) {
     return false;
   }
   return RegExp(
-        r"^(tap|press|scroll|swipe|type|point|circle|guide|where is|where's|show me|what's on|what is on|read the screen|look at the screen|stop watching|stop screen|stop|switch to)\b",
+        r"^(tap|press|click|scroll|swipe|type|point|circle|guide|where is|where's|show me|what's on|what is on|read the screen|look at the screen|stop watching|stop screen|stop|switch to)\b",
       ).hasMatch(text) ||
       text.contains('on the screen') ||
       text.contains('on screen');
@@ -583,7 +583,7 @@ ScreenStep _highlight(ScreenNode node, String caption) {
 
 String? _targetPhrase(String request) {
   final match = RegExp(
-    r"^(?:please )?(?:tap|press|double[- ]click|right[- ]click|point(?: to| at)?|circle|guide(?: me)?(?: to)?|where is|where's|show me) (.+)$",
+    r"^(?:please )?(?:tap|press|click|double[- ]click|right[- ]click|point(?: to| at)?|circle|guide(?: me)?(?: to)?|where is|where's|show me) (.+)$",
     caseSensitive: false,
   ).firstMatch(request.trim());
   if (match == null) {

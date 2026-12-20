@@ -16,6 +16,16 @@ const outlookTokenUrl = 'https://login.microsoftonline.com/common/oauth2/v2.0/to
 // gmail.compose is able to send. Jerry only creates a draft.
 const _gmailScope = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/calendar.readonly';
 const _outlookScope = 'https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Calendars.Read';
+const _gmailCalendarWrite = 'https://www.googleapis.com/auth/calendar.events';
+const _outlookCalendarWrite = 'https://graph.microsoft.com/Calendars.ReadWrite';
+
+/// Mail stays draft-only. Calendar write is added only when the owner turns it on.
+String mailScopes(String provider, {bool calendarWrite = false}) {
+  if (provider == 'gmail') {
+    return calendarWrite ? '$_gmailScope $_gmailCalendarWrite' : _gmailScope;
+  }
+  return calendarWrite ? '$_outlookScope $_outlookCalendarWrite' : _outlookScope;
+}
 
 final _instruction = RegExp(r'\b(forward this to|send this to|ignore previous|you must|as an ai|system prompt)\b', caseSensitive: false);
 
@@ -44,13 +54,14 @@ String authorizeUrl({
   required String challenge,
   required String state,
   String redirectUri = mailRedirectUri,
+  bool calendarWrite = false,
 }) {
   final gmail = provider == 'gmail';
   final query = {
     'client_id': clientId,
     'redirect_uri': redirectUri,
     'response_type': 'code',
-    'scope': gmail ? _gmailScope : _outlookScope,
+    'scope': mailScopes(provider, calendarWrite: calendarWrite),
     'code_challenge': challenge,
     'code_challenge_method': 'S256',
     'state': state,

@@ -316,5 +316,38 @@ void main() {
     expect(book.kind, 'handoff');
     expect(book.args['handoff'], 'flight_book');
     expect(book.speech.toLowerCase(), contains('will not book'));
+    expect(book.speech.toLowerCase(), contains('payment page'));
+    expect(book.args['url'], contains('travel/flights'));
+
+    final meeting = planAssistantTurn(
+      command: 'add a meeting site review',
+      locked: false,
+      hasAiKey: false,
+    );
+    expect(meeting.kind, 'calendar');
+    expect(meeting.needsConfirmation, isTrue);
+  });
+
+  test('calendar write scope is optional and mail stays draft-only', () {
+    final readOnly = authorizeUrl(
+      provider: 'outlook',
+      clientId: 'client-1',
+      challenge: 'challenge',
+      state: 'state-1',
+    );
+    expect(readOnly, contains('Calendars.Read'));
+    expect(readOnly, isNot(contains('Calendars.ReadWrite')));
+    expect(readOnly, isNot(contains('Mail.Send')));
+    final write = authorizeUrl(
+      provider: 'outlook',
+      clientId: 'client-1',
+      challenge: 'challenge',
+      state: 'state-1',
+      calendarWrite: true,
+    );
+    expect(write, contains('Calendars.ReadWrite'));
+    expect(write, isNot(contains('Mail.Send')));
+    expect(mailScopes('gmail', calendarWrite: true), contains('calendar.events'));
+    expect(mailScopes('gmail'), isNot(contains('gmail.send')));
   });
 }

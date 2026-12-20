@@ -633,6 +633,13 @@ def run_voice_turn(wav: bytes, *, private: bool = True, transcribe=None, reply_f
 
         text = apply_vocabulary(text)
         instant = parse_instant(text)
+        if text.strip().lower() in {"yes", "yes do it", "confirm"}:
+            from app.services.voice_guard import accept_live_yes
+
+            checked = accept_live_yes(text, wav)
+            if checked.get("checked"):
+                reply = str(checked.get("speech") or "Confirmed.")
+                instant = {"kind": "voice_id", "speech": reply, "confirm": False, "ok": checked["ok"]}
         if instant is not None:
             reply = str(instant.get("speech") or "")
         else:
@@ -642,7 +649,10 @@ def run_voice_turn(wav: bytes, *, private: bool = True, transcribe=None, reply_f
     audio = None
     if reply:
         try:
-            spoken = (speaker or synthesize_kokoro)(reply)
+            from app.services.reply_cache import cached_reply
+
+            synth = speaker or synthesize_kokoro
+            spoken = cached_reply(reply, synth) or synth(reply)
             audio = base64.b64encode(spoken).decode()
         except Exception:
             audio = None
