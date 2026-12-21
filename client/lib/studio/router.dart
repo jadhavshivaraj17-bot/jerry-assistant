@@ -19,7 +19,7 @@ const modelDefaults = {
   'gemini': 'gemini-3.8-flash',
   'anthropic': 'claude-haiku-4-5',
   'kimi': 'kimi-k3',
-  'openrouter': 'nvidia/nemotron-3-super-120b-a12b:free',
+  'openrouter': '',
 };
 
 const providerBaseDefaults = {
@@ -30,12 +30,15 @@ const providerBaseDefaults = {
   'kimi': 'https://api.moonshot.ai/v1',
 };
 
-const openRouterFallbackModels = [
-  'nvidia/nemotron-3-super-120b-a12b:free',
-  'google/gemma-4-31b-it:free',
-  'thinkingmachines/inkling:free',
-  'apodex/apodex-1.1-mini:free',
-];
+/// Filled from GET /api/v1/models. Empty until that list arrives. No stale ids.
+List<String> discoveredOpenRouterModels = [];
+
+void rememberOpenRouterModels(List<String> names) {
+  discoveredOpenRouterModels = [
+    for (final name in names)
+      if (name.trim().isNotEmpty && !discoveredOpenRouterModels.contains(name)) name,
+  ];
+}
 
 List<String> openRouterAttemptOrder(String chosen) {
   final order = <String>[];
@@ -43,13 +46,14 @@ List<String> openRouterAttemptOrder(String chosen) {
   if (trimmed.isNotEmpty) {
     order.add(trimmed);
   }
-  for (final name in openRouterFallbackModels) {
+  for (final name in discoveredOpenRouterModels) {
     if (!order.contains(name)) {
       order.add(name);
     }
   }
-  if (order.isEmpty) {
-    order.add(modelDefaults['openrouter']!);
+  final fallback = modelDefaults['openrouter'] ?? '';
+  if (order.isEmpty && fallback.isNotEmpty) {
+    order.add(fallback);
   }
   return order;
 }
@@ -89,7 +93,7 @@ bool openRouterContentEmpty(String body) {
 }
 
 bool openRouterRetry(int status, String body) {
-  if (status == 429 || status == 403) {
+  if (status == 404 || status == 429 || status == 403) {
     return true;
   }
   if (status >= 200 && status < 300 && openRouterContentEmpty(body)) {
@@ -99,7 +103,7 @@ bool openRouterRetry(int status, String body) {
 }
 
 /// Tried in order when Gemini says a model is gone or the one that was asked is at high demand.
-const geminiFallbackModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+const geminiFallbackModels = ['gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest'];
 
 List<String> geminiAttemptOrder(String chosen) {
   final order = <String>[];
@@ -123,7 +127,7 @@ bool geminiModelRetry(int status, String body) {
   if (status == 404 && text.contains('no longer available')) {
     return true;
   }
-  if (status == 503 && text.contains('high demand')) {
+  if (status == 408 || status == 503 || status == 504 || text.contains('timeout') || text.contains('timed out')) {
     return true;
   }
   return false;
@@ -170,7 +174,7 @@ class ProviderConfig {
     if (!enabled || apiKey.isEmpty) {
       return false;
     }
-    final modelReady = model.trim().isNotEmpty || (modelDefaults[id] ?? '').isNotEmpty;
+    final modelReady = model.trim().isNotEmpty || (modelDefaults[id] ?? '').isNotEmpty || id == 'openrouter';
     final urlReady = baseUrl.trim().isNotEmpty || (providerBaseDefaults[id] ?? '').isNotEmpty;
     return modelReady && urlReady;
   }

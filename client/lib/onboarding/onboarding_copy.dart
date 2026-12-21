@@ -100,6 +100,9 @@ class OnboardingCopy {
     if (variant == 'quick') {
       return const ['user_name', 'summary', 'ready'];
     }
+    if (variant == 'personal') {
+      return const ['personal', 'ready'];
+    }
     return full;
   }
 
@@ -109,6 +112,8 @@ class OnboardingCopy {
     switch (step) {
       case 'welcome':
         return welcome;
+      case 'personal':
+        return 'Sign in to pair this phone with the relay on your laptop.';
       case 'personality':
         return personality;
       case 'ai_name_proposal':

@@ -57,6 +57,12 @@ final _simplePath = RegExp(r'^(?:[A-Za-z0-9/]|[A-Za-z]:[\\/])[A-Za-z0-9 ._:\\/-]
 const _settingsPages = {'general', 'wifi', 'bluetooth', 'display', 'sound'};
 
 String? _rejectedArgs(String name, Map<String, String> args) {
+  if (name == 'open_url') {
+    final url = (args['url'] ?? '').trim();
+    if (!RegExp(r'^https://[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]+$').hasMatch(url)) {
+      return 'That address is not allowed.';
+    }
+  }
   if (name == 'open_app' || name == 'close_app' || name == 'switch_app') {
     final app = (args['name'] ?? '').trim();
     if (!_appName.hasMatch(app)) {
@@ -105,7 +111,8 @@ String _parent(String path) {
 }
 
 _Command? _desktopCommand(String platform, String name, Map<String, String> args) {
-  final app = _safe(args['name'] ?? '');
+  final app = _safe(args['name'] ?? args['app'] ?? '');
+  final url = _safe(args['url'] ?? '');
   final level = args['level'] ?? '';
   final page = _safe(args['page'] ?? 'general');
   final state = args['state'] == 'off' ? 'off' : 'on';
@@ -113,6 +120,7 @@ _Command? _desktopCommand(String platform, String name, Map<String, String> args
   final path = _filePath(args['path'] ?? '');
   if (platform == 'macos') {
     return switch (name) {
+      'open_url' => _Command(executable: 'open', arguments: [url], message: 'Open the page.'),
       'open_app' || 'switch_app' => _Command(executable: 'open', arguments: ['-a', app], message: 'Open $app.'),
       'close_app' => _Command(executable: 'osascript', arguments: ['-e', 'tell application "' + app + '" to quit'], message: 'Close $app.'),
       'set_volume' => _Command(executable: 'osascript', arguments: ['-e', 'set volume output volume ' + level], message: 'Volume $level.'),
@@ -146,6 +154,7 @@ _Command? _desktopCommand(String platform, String name, Map<String, String> args
   }
   if (platform == 'windows') {
     return switch (name) {
+      'open_url' => _Command(executable: 'powershell', arguments: ['-Command', 'Start-Process "' + url + '"'], message: 'Open the page.'),
       'open_app' || 'switch_app' => _Command(executable: 'powershell', arguments: ['-Command', 'Start-Process "' + app + '"'], message: 'Open $app.'),
       'close_app' => _Command(executable: 'powershell', arguments: ['-Command', 'Stop-Process -Name "' + app + '" -ErrorAction SilentlyContinue'], message: 'Close $app.'),
       'set_volume' => _Command(executable: 'powershell', arguments: ['-Command', _windowsAudio('Set', level)], message: 'Volume $level.'),
@@ -172,6 +181,7 @@ _Command? _desktopCommand(String platform, String name, Map<String, String> args
   }
   if (platform == 'linux') {
     return switch (name) {
+      'open_url' => _Command(executable: 'xdg-open', arguments: [url], message: 'Open the page.'),
       'open_app' || 'switch_app' => _Command(executable: 'gtk-launch', arguments: [app], message: 'Open $app.'),
       'close_app' => _Command(executable: 'wmctrl', arguments: ['-c', app], message: 'Close $app.'),
       'set_volume' => _Command(executable: 'pactl', arguments: ['set-sink-volume', '@DEFAULT_SINK@', "$level%"], message: 'Volume $level.'),

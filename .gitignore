@@ -4,6 +4,8 @@ __pycache__/
 *.pyc
 *.egg-info/
 server/data/
+.jerry/
+server/.jerry/
 *.db
 .DS_Store
 *.jks
@@ -11,3 +13,6 @@ server/data/
 *.p12
 *.pfx
 client/build/obfuscation-symbols/
+.env
+pair.token
+*.env

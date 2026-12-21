@@ -1,4 +1,5 @@
 import '../api/jerry_api.dart';
+import '../security/guards.dart';
 import '../device/control.dart';
 import '../files/catalog.dart';
 import '../schedule/engines.dart';
@@ -57,6 +58,10 @@ class ChatCoordinator {
     List<String> videoOrder = const [],
     String? imageBase64,
   }) async {
+    final finances = financialRefusal(text);
+    if (finances != null) {
+      return finances;
+    }
     if (studioUtterance(text)) {
       final result = await api.studioAsk(
         session,

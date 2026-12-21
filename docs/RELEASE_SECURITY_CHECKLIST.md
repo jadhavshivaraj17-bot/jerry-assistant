@@ -12,8 +12,8 @@ The Windows (and Android and macOS) pipeline must pass this list before a custom
 
 ## Signing
 
-- [ ] Android ship builds set `JERRY_REQUIRE_RELEASE_SIGNING=1` and `JERRY_ANDROID_KEYSTORE` to the upload keystore. The debug keystore is only for local and CI smoke builds.
-- [ ] Play App Signing is enabled. The upload key is the one in GitHub secrets. The app id stays `app.jerry.jerry`.
+- [ ] Android ship builds set `JERRY_REQUIRE_RELEASE_SIGNING=1` and `JERRY_ANDROID_KEYSTORE` to the upload keystore. The four `JERRY_ANDROID_*` Actions secrets are set. CI fails if they are missing. The debug keystore is only for a local build that has no upload key. The keystore and its password are not release assets.
+- [ ] Play App Signing is enabled. The upload key is the one in GitHub secrets (alias `upload`). The public certificate is `client/android/play/upload_certificate.pem`. The app id stays `app.jerry.jerry`. Install from Play internal testing, not a sideload. See `docs/PLAY_STORE.md`.
 - [ ] Windows: Authenticode-sign `jerry.exe` and the installer with the EV or standard code-signing certificate. Timestamp the signature (`/tr http://timestamp.digicert.com` is the timestamp server, not the download). SmartScreen reputation starts after signed downloads accumulate.
 - [ ] macOS: sign with Developer ID and notarize (`notarytool`), then staple the ticket. Do not ship an ad-hoc signature.
 

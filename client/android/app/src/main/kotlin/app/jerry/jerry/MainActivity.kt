@@ -22,11 +22,25 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var calendarResult: MethodChannel.Result? = null
+    private var oauthRedirect: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val data = intent.dataString ?: return
+        if (data.startsWith("app.jerry.jerry://oauth") || data.startsWith("app.jerry.jerry:/oauth")) {
+            oauthRedirect = data
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jerry/device")
         wakeChannel = channel
+        intent?.dataString?.let { data ->
+            if (data.startsWith("app.jerry.jerry://oauth") || data.startsWith("app.jerry.jerry:/oauth")) {
+                oauthRedirect = data
+            }
+        }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "setWakeBoot" -> {
@@ -37,10 +51,31 @@ class MainActivity : FlutterActivity() {
                 "setWakePhrase" -> {
                     val phrase = call.argument<String>("phrase") ?: ""
                     val voiceId = call.argument<String>("voiceId") ?: ""
+                    val greeting = call.argument<String>("greeting") ?: ""
                     getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).edit()
                         .putString(WakeBoot.PHRASE, phrase)
                         .putString(WakeBoot.VOICE, voiceId)
+                        .putString(WakeBoot.GREETING, greeting)
                         .apply()
+                    result.success(true)
+                }
+                "requestWakePermissions" -> requestWakePermissions(result)
+                "consumeWakeLaunch" -> {
+                    result.success(wakeLaunch)
+                    wakeLaunch = false
+                }
+                "openExternal" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    openExternal(url, result)
+                }
+                "dial" -> {
+                    val number = call.argument<String>("number") ?: ""
+                    openDialer(number, result)
+                }
+                "composeSms" -> {
+                    val recipient = call.argument<String>("recipient") ?: ""
+                    val body = call.argument<String>("body") ?: ""
+                    composeSms(recipient, body)
                     result.success(true)
                 }
                 "setFlutterListening" -> {
@@ -78,6 +113,33 @@ class MainActivity : FlutterActivity() {
                 "stopWakeService" -> {
                     stopService(Intent(this, WakeForegroundService::class.java))
                     result.success(true)
+                }
+                "setStartOnBoot" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(WakeBoot.START_ON_BOOT, enabled)
+                        .apply()
+                    result.success(enabled)
+                }
+                "setWakePaused" -> {
+                    val paused = call.argument<Boolean>("paused") ?: false
+                    getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(WakeBoot.PAUSED, paused)
+                        .apply()
+                    result.success(paused)
+                }
+                "requestBatteryExemption" -> {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                        .setData(Uri.parse("package:$packageName"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.success(false)
+                    }
                 }
                 "setAlarm" -> {
                     val hour = call.argument<Int>("hour") ?: 0
@@ -120,6 +182,46 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "deviceControl" -> deviceControl(call, result)
+                "screenPermitted" -> result.success(screenPermitted())
+                "openScreenSettings" -> {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    result.success(true)
+                }
+                "setScreenEnabled" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    getSharedPreferences(ScreenControlService.PREFS, MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(ScreenControlService.ENABLED, enabled)
+                        .apply()
+                    if (!enabled) {
+                        ScreenControlService.instance?.hideIndicator()
+                    }
+                    result.success(enabled)
+                }
+                "screenCapture" -> result.success(ScreenControlService.instance?.snapshot() ?: emptyMap<String, Any?>())
+                "screenFrame" -> result.success(null)
+                "screenPerform" -> {
+                    val service = ScreenControlService.instance
+                    if (service == null) {
+                        result.success(false)
+                    } else {
+                        val kind = call.argument<String>("kind") ?: ""
+                        val nodeId = call.argument<String>("nodeId") ?: ""
+                        val text = call.argument<String>("text") ?: ""
+                        val x = (call.argument<Number>("x") ?: 0).toFloat()
+                        val y = (call.argument<Number>("y") ?: 0).toFloat()
+                        result.success(service.perform(kind, nodeId, text, x, y))
+                    }
+                }
+                "screenIndicator" -> {
+                    val label = call.argument<String>("label") ?: ""
+                    ScreenControlService.instance?.showIndicator(label)
+                    result.success(true)
+                }
+                "screenStop" -> {
+                    ScreenControlService.instance?.perform("clear", "", "", 0f, 0f)
+                    result.success(true)
+                }
                 "addCalendar" -> {
                     val title = call.argument<String>("title") ?: ""
                     val start = (call.argument<Number>("startMillis") ?: 0).toLong()
@@ -136,6 +238,11 @@ class MainActivity : FlutterActivity() {
                     } catch (error: Exception) {
                         result.error("calendar", error.message, null)
                     }
+                }
+                "consumeOauthRedirect" -> {
+                    val pending = oauthRedirect
+                    oauthRedirect = null
+                    result.success(pending)
                 }
                 else -> result.notImplemented()
             }
@@ -174,6 +281,12 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             // The review already happened. The system SMS app is the fallback when it exists.
         }
+    }
+
+    private fun screenPermitted(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        val flat = "$packageName/${ScreenControlService::class.java.name}"
+        return enabled.split(':').any { it.equals(flat, ignoreCase = true) }
     }
 
     private fun openSettings(page: String) {
@@ -280,8 +393,61 @@ class MainActivity : FlutterActivity() {
         requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), CALENDAR_REQUEST)
     }
 
+    private var wakePermissionResult: MethodChannel.Result? = null
+
+    private fun requestWakePermissions(result: MethodChannel.Result) {
+        val needed = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isEmpty()) {
+            result.success(true)
+            return
+        }
+        wakePermissionResult = result
+        requestPermissions(needed.toTypedArray(), WAKE_PERMISSION_REQUEST)
+    }
+
+    private fun openExternal(url: String, result: MethodChannel.Result) {
+        if (url.isBlank() || !(url.startsWith("https://") || url.startsWith("http://"))) {
+            result.success(false)
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("open", error.message, null)
+        }
+    }
+
+    private fun openDialer(number: String, result: MethodChannel.Result) {
+        val cleaned = number.filter { it.isDigit() || it == '+' }
+        if (cleaned.length < 6) {
+            result.success(false)
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleaned")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            result.success(true)
+        } catch (error: Exception) {
+            result.error("dial", error.message, null)
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == WAKE_PERMISSION_REQUEST) {
+            val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            wakePermissionResult?.success(granted)
+            wakePermissionResult = null
+            return
+        }
         if (requestCode != CALENDAR_REQUEST) {
             return
         }
@@ -319,12 +485,22 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CALENDAR_REQUEST = 41
+        private const val WAKE_PERMISSION_REQUEST = 42
         var wakeChannel: MethodChannel? = null
+        var wakeLaunch: Boolean = false
+
+        fun markWakeLaunch() {
+            wakeLaunch = true
+        }
 
         fun deliver(command: String): Boolean {
             val channel = wakeChannel ?: return false
             channel.invokeMethod("wakeCommand", command)
             return true
+        }
+
+        fun deliverScreenStop() {
+            wakeChannel?.invokeMethod("screenStopped", null)
         }
     }
 }

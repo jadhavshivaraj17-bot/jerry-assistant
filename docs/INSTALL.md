@@ -1,5 +1,21 @@
 # Install for the owner
 
+Android first. The phone install that avoids Play Protect and Samsung Auto Blocker is Google Play internal testing, not a sideloaded APK. Follow [PLAY_STORE.md](PLAY_STORE.md). The privacy-policy draft is [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
+
+## Android first launch (v0.1.1)
+
+1. On the laptop, start the relay and set `JERRY_OWNER_EMAILS` to the email you will type on the phone. Check `http://127.0.0.1:8787/health` on the laptop.
+2. On the phone, install JERRY from the Play internal-testing opt-in link while signed in as that tester. Leave Auto Blocker on. The GitHub APK is a checksummed fallback and is still an unknown-source install.
+3. Open JERRY. Personal mode is the first screen. In **Relay on your laptop**, replace `127.0.0.1` with the laptop’s address on the home network, for example `http://192.168.1.20:8787`. Tap **Sign in** and create the relay account with that email. This is not a Google account and not a bank.
+4. Allow the microphone and notifications. The screen should say **Listening for Hi Jerry**. Say “Hi Jerry”.
+5. Studio: add a Gemini API key (`gemini-3.8-flash` is already the model name). Add an OpenRouter key only if you want the free fallback.
+6. Messages: Gmail or Outlook client id, then sign in, if you want mail triage and the travel calendar. Notification access is optional and only for “read my notifications”.
+7. **Advanced** still has the JERRY cloud and the longer setup. You do not need it for this phone.
+
+Jerry will not open banking, cards, or investments. Calls and texts wait until you confirm. The email skill does not send.
+
+The notes below are the earlier Windows-and-phone walkthrough. The APK hash in that table is the old debug-signed universal build. Do not install that file.
+
 This is the setup for one person who has a Windows laptop and an Android phone. The relay runs on that laptop. The owner’s email is not in the repository. You type it when the relay starts.
 
 ## Owner walkthrough
@@ -11,14 +27,14 @@ No public download link was published. Origin can be read from this machine, and
 | `jerry-android-release.apk` | 56160238 | `fecaceb022e2a7fcddaa0d1b0eae79d87e4e7766787331071a704e63d8750f7e` |
 | `jerry-relay-windows.zip` | 270446 | `a0698905062742ce23a17acd37ea8ed77b5918b57f64b3a20222a25ba357e0e7` |
 
-There is no Windows `jerry.exe`, installer, or `.msix`. Flutter can build that only on Windows, and this build ran on Linux. The checked-in workflow would zip it as `jerry-windows` on `windows-latest`, but that job did not run.
+The Windows download is one folder. `jerry.exe` starts `start-relay.ps1`, which binds `0.0.0.0:8787` once `pair.token` exists, and stops that process when you quit. If the relay does not answer, read `relay.log` next to `jerry.exe`. Windows 11 Smart App Control can block this unsigned `jerry.exe`. Signing is not available yet, so Smart App Control has to be turned off before Jerry will start. Copy `pair.token` into the phone's Pairing token field. Run `allow-lan.ps1` and answer yes to add a Windows Firewall rule for port 8787 on the private profile only. Set `JERRY_RELAY_HOST=127.0.0.1` in `.env` to keep the relay on this PC. The folder contains embedded Python (`python\python.exe`), the relay (`server\`), `config\`, `README.txt`, and `check-vcruntime.ps1`. It also copies `MSVCP140.dll`, `VCRUNTIME140.dll`, and `VCRUNTIME140_1.dll` when the build machine has them. If one is missing, `check-vcruntime.ps1` tells you to install the Microsoft Visual C++ 2015–2022 x64 redistributable. Keys are not in the zip. Copy `.env.example` to `.env` next to `jerry.exe`, or type `GEMINI_API_KEY` and `GROQ_API_KEY` in Settings.
 
-1. Install the relay on the Windows laptop. Unzip `jerry-relay-windows.zip` and double-click `start-relay.bat`. Python is not inside the zip. The script needs Python 3.11 or newer already on PATH. If it is missing, or an older Python is the one on PATH, the window stays open and prints `winget install Python.Python.3.12`. Run that command, then double-click `start-relay.bat` again. Leave the window open. Type the email you will use to sign in when it asks. The first start installs Python packages, so the laptop needs the internet once. The laptop address is `http://127.0.0.1:8787`. If Docker is already installed and you have built the image yourself, `docker load -i jerry-relay.tar.gz` and `docker run -d --name jerry -p 8787:8787 -e JERRY_OWNER_EMAILS=the-email-you-sign-in-with jerry-relay:local` is the other way. That image file is too large to attach here.
-2. Start the relay before the app. A browser on the laptop can open `http://127.0.0.1:8787/health` and should show `{"status":"ok","service":"jerry"}`.
-3. Install the Windows app. That file is not in this build. On a Windows machine, from `client/`, run `flutter build windows --release`. The program is `client\build\windows\x64\runner\Release\jerry.exe`.
-4. Run setup. Choose **On my own machine**. Name the assistant Jerry. The voice step still asks. It pre-selects a male voice and says he/him. Play the preview. You can pick Clear, Warm, Bright, or another male voice, including Charon on Gemini or Onyx on OpenAI, after those keys are in Studio. Change it later in Settings. The listening switches start off. Turn on **Listen for the wake phrase** if saying Jerry should answer. Turn on **Start when I sign in** if he should open with Windows. Turn on **Keep listening when the window is closed** if the name should work after you close the window. That leaves a tray icon, opens a small listening window, and answers by voice.
+1. Unzip the Windows folder and run `jerry.exe`. The relay listens on every interface at port 8787 when pairing is enabled. A browser on the laptop can open `http://127.0.0.1:8787/health` and should show `{"status":"ok","service":"jerry"}`. Assistant routes, including `/api/assistant/keys`, require the `X-Jerry-Pair` header.
+2. Optional: copy `.env.example` to `.env` and fill the two keys. Kokoro speaks without them. Gemini Live and Groq Whisper need the keys. The first Kokoro preview downloads the voice model into the user cache.
+3. The Android app uses that relay for Kokoro and live audio. After the device recognizer hears “Hi Jerry”, the command microphone (PCM16, 16 kHz) streams to the relay. When the phone cannot reach the relay, Jerry says so and uses the Android system voice.
+4. Run setup. Choose **On my own machine**. Name the assistant Jerry. The voice step still asks. It pre-selects a male voice and says he/him. Play the preview. Kokoro's male voices are Jerry, Adam, George, and Lewis. Paid voices stay off. Change it later in Settings. The listening switches start off. Turn on **Listen for the wake phrase** if saying Jerry should answer. Turn on **Start when I sign in** if he should open with Windows. Turn on **Keep listening when the window is closed** if the name should work after you close the window. That leaves a tray icon, opens a small listening window, and answers by voice.
 5. Finish setup and sign in with the same email. Open Studio and paste the Gemini key and the OpenRouter key. They stay on this laptop.
-6. Install `jerry-android-release.apk` on the phone. Allow install from this source if Android asks. It is signed with the debug key. Run the same setup, choose the self-hosted relay, and use the laptop’s address on the home network, for example `http://192.168.1.20:8787`.
+6. Install the unsigned arm64 APK from CI on the phone only as a checksummed fallback. Play internal testing is the install that avoids Play Protect. Run the same setup, choose the self-hosted relay, and use the laptop’s address on the home network, for example `http://192.168.1.20:8787`.
 7. On the phone, turn on **Listen for the wake phrase**, then **Always listening**, only if you want it. It starts off. When it is on, a notification stays up, listening starts again after a restart, and saying Jerry can answer by voice with the screen off or locked where Android allows it. A post, a purchase, a call, or anything else you must confirm still waits until you unlock.
 8. On the laptop, open the account screen and show the pairing QR code. On the phone, scan that code to pair. The phone can then send a command to the laptop.
 
@@ -81,7 +97,7 @@ CI publishes four downloadable artifacts on a green run:
 
 | Artifact | What it is |
 | --- | --- |
-| `jerry-android-release` | Android release APK. It is signed with the debug key until you add your own keystore. No keystore is in this repository. |
+| `jerry-android-release` | Android arm64 APK and Play app bundle. Signed with the upload key when the Actions secrets are set. Without those secrets the CI file is debug-signed; install the Play bundle or the `v0.1.1-test` release instead. The private keystore is not in this repository. |
 | `jerry-windows` | Zip of the Windows release build. Unzip it and run `jerry.exe`. |
 | `jerry-macos` | Zip of the macOS `.app`. |
 | `jerry-relay-image` | `docker save` of `jerry-relay:local`. Load it with `docker load -i jerry-relay.tar` if you do not want to build the image on the laptop. |
@@ -151,7 +167,7 @@ A habit can be offered, for example opening an app around the time you usually d
 
 On the signed-in account screen, tap **Studio**.
 
-OpenAI, Google Gemini, OpenRouter, Anthropic Claude, Moonshot Kimi, an OpenAI-compatible endpoint, Runway, Google Veo, and OpenAI Sora are listed. Every switch starts off. The base URL, model, and API key start empty. A suggested order, once you turn providers on, is Gemini, then OpenRouter, then a paid provider. An empty model uses `gemini-3.8-flash`, `nvidia/nemotron-3-super-120b-a12b:free`, `gpt-4o-mini`, `claude-haiku-4-5`, or `kimi-k3`. On Gemini, **Load models** lists the models that key can call with `generateContent`. On OpenRouter, **Free models only** loads `GET /api/v1/models` and lists ids ending in `:free`. The call uses a Bearer key and sends `HTTP-Referer` and `X-Title` as `JERRY`. A Gemini model that is gone or at high demand, and an OpenRouter model that returns 429, 403, or an empty reply, tries the next name in `config/providers.json` before the next provider. Turn one on only after you type your own key. The key stays on the device. The relay does not store it.
+OpenAI, Google Gemini, OpenRouter, Anthropic Claude, Moonshot Kimi, an OpenAI-compatible endpoint, Runway, Google Veo, and OpenAI Sora are listed. Every switch starts off. The base URL, model, and API key start empty. A suggested order, once you turn providers on, is Gemini, then OpenRouter, then a paid provider. An empty model uses `gemini-3.8-flash`, the first zero-price OpenRouter model, `gpt-4o-mini`, `claude-haiku-4-5`, or `kimi-k3`. On Gemini, **Load models** lists the models that key can call with `generateContent`. On OpenRouter, **Free models only** loads `GET /api/v1/models` and keeps ids with a zero price. The call uses a Bearer key and sends `HTTP-Referer` and `X-Title` as `JERRY`. A Gemini model that is gone or at high demand, and an OpenRouter model that returns 404, 429, 403, or an empty reply, tries the next free model. Turn one on only after you type your own key. The key stays on the device. The relay does not store it.
 
 **Search** looks up a public page and cites it. **Deep research** and **Video** show a cost first. Nothing runs until you confirm. **Draft a letter** uses your voice profile and can be exported as DOCX or PDF. A document or photo edit is saved as a new copy.
 
@@ -194,7 +210,7 @@ On each laptop, open **Files**. Type a folder name and, if you want JERRY to ind
 
 From the phone you can ask the chosen laptop to search those folders, open a file, reveal it, send it (up to 50 MB), copy it to the other laptop, create a folder, move or rename a file, list what is running, report the battery, or return a screenshot. Sending, copying, creating a folder, and moving or renaming wait for confirmation on the laptop.
 
-Gmail and Outlook: in Messages, enter the public client id (the field starts empty) and sign in on the device. After you confirm the exact recipient and text, that device sends through the Gmail API or Microsoft Graph. The token stays in the keystore. If no account is connected, the mail app opens instead. IMAP marked connected on the relay is unchanged and does not call Gmail or Graph.
+Gmail and Outlook: in Messages, enter the public client id (the field starts empty) and sign in on the device. Outlook uses Mail.ReadWrite so Jerry can create a reply draft. It does not request Mail.Send. Gmail uses gmail.readonly plus gmail.compose so a draft can be created. gmail.compose is also able to send; Jerry never calls drafts.send or messages.send. The owner sends the draft. The token stays in the keystore. IMAP marked connected on the relay is unchanged and does not call Gmail or Graph.
 
 ## 12. Pilot
 

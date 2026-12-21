@@ -13,7 +13,11 @@ abstract class SpeechToTextEngine {
 }
 
 class ScriptedSpeech implements SpeechToTextEngine {
-  ScriptedSpeech(this.lines, {this.grant = MicPermission.granted, this.isAvailable = true});
+  ScriptedSpeech(
+    this.lines, {
+    this.grant = MicPermission.granted,
+    this.isAvailable = true,
+  });
 
   final List<String?> lines;
   final MicPermission grant;
@@ -47,18 +51,46 @@ class ScriptedSpeech implements SpeechToTextEngine {
   }
 }
 
-/// What was said after the stored wake phrase, or null when the phrase was not heard.
+/// Always accepted, plus whatever phrase setup stored.
+const jerryWakeAliases = ['hi jerry', 'hey jerry', 'jerry'];
+
+/// What was said after the wake phrase, or null when no wake phrase was heard.
+/// The stored phrase and Hi Jerry, Hey Jerry, and Jerry all count. The longest match wins.
 String? commandAfterPhrase(String heard, String phrase) {
-  final spoken = heard.trim().toLowerCase().replaceAll(RegExp(r'[.!?]+$'), '');
-  final wake = phrase.trim().toLowerCase();
-  if (wake.isEmpty || spoken.isEmpty) {
+  final trimmed = heard.trim();
+  final spoken = trimmed.toLowerCase().replaceAll(RegExp(r'[.!?]+$'), '');
+  if (spoken.isEmpty) {
     return null;
   }
-  if (spoken == wake) {
-    return '';
+  final wakes = <String>[];
+  final stored = phrase.trim().toLowerCase();
+  if (stored.isNotEmpty) {
+    wakes.add(stored);
   }
-  if (spoken.startsWith('$wake ')) {
-    return heard.trim().substring(phrase.trim().length).trim();
+  for (final alias in jerryWakeAliases) {
+    if (!wakes.contains(alias)) {
+      wakes.add(alias);
+    }
+  }
+  if (wakes.isEmpty) {
+    return null;
+  }
+  wakes.sort((a, b) => b.length.compareTo(a.length));
+  final suffix = RegExp(r'[.!?]+$').firstMatch(trimmed)?.group(0)?.length ?? 0;
+  final originalBody = trimmed.substring(0, trimmed.length - suffix);
+  for (final wake in wakes) {
+    if (spoken == wake) {
+      return '';
+    }
+    if (!spoken.startsWith(wake)) {
+      continue;
+    }
+    final rest = spoken.substring(wake.length);
+    if (!RegExp(r'^[.!?,]*($|\s)').hasMatch(rest)) {
+      continue;
+    }
+    final originalRest = originalBody.substring(wake.length);
+    return originalRest.replaceFirst(RegExp(r'^[.!?,]+\s*'), '').trim();
   }
   return null;
 }
@@ -69,7 +101,10 @@ abstract class WakeWordEngine {
 
   String? get phrase;
 
-  Future<void> start({required String phrase, required void Function(String command) onWake});
+  Future<void> start({
+    required String phrase,
+    required void Function(String command) onWake,
+  });
 
   Future<void> stop();
 }
@@ -86,7 +121,10 @@ class ScriptedWakeWord implements WakeWordEngine {
   String? get phrase => _phrase;
 
   @override
-  Future<void> start({required String phrase, required void Function(String command) onWake}) async {
+  Future<void> start({
+    required String phrase,
+    required void Function(String command) onWake,
+  }) async {
     _phrase = phrase;
     _onWake = onWake;
     _listening = phrase.trim().isNotEmpty;
@@ -130,7 +168,10 @@ class OnDeviceWakeWord implements WakeWordEngine {
   bool get _front => isInFront?.call() ?? true;
 
   @override
-  Future<void> start({required String phrase, required void Function(String command) onWake}) async {
+  Future<void> start({
+    required String phrase,
+    required void Function(String command) onWake,
+  }) async {
     await stop();
     if (phrase.trim().isEmpty || !speech.available || !_front) {
       return;
@@ -145,8 +186,14 @@ class OnDeviceWakeWord implements WakeWordEngine {
     await _loop(generation, onWake);
   }
 
-  Future<void> _loop(int generation, void Function(String command) onWake) async {
-    while (_listening && generation == _generation && _front && _phrase != null) {
+  Future<void> _loop(
+    int generation,
+    void Function(String command) onWake,
+  ) async {
+    while (_listening &&
+        generation == _generation &&
+        _front &&
+        _phrase != null) {
       final heard = await speech.listenOnce();
       if (!_listening || generation != _generation || !_front) {
         break;

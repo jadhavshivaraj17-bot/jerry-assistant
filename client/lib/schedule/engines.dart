@@ -201,14 +201,25 @@ class PlatformBackgroundWake implements BackgroundWake {
   @override
   var running = false;
 
+  bool get _testBinding => WidgetsBinding.instance.runtimeType.toString().contains('Test');
+
   @override
   Future<void> start() async {
-    if (!supported) {
+    if (!supported || _testBinding) {
       return;
     }
-    await _channel.invokeMethod<void>('startWakeService');
-    await _channel.invokeMethod<void>('setWakeBoot', {'enabled': true});
-    running = true;
+    try {
+      final allowed = await _channel.invokeMethod<bool>('requestWakePermissions') ?? false;
+      if (!allowed) {
+        running = false;
+        return;
+      }
+      await _channel.invokeMethod<void>('startWakeService');
+      await _channel.invokeMethod<void>('setWakeBoot', {'enabled': true});
+      running = true;
+    } catch (_) {
+      running = false;
+    }
   }
 
   @override
@@ -234,16 +245,74 @@ class WakeNative {
     return !WidgetsBinding.instance.runtimeType.toString().contains('Test');
   }
 
-  static Future<void> publish({required String phrase, required String voiceId, required bool flutterOwnsMic}) async {
+  static Future<void> publish({
+    required String phrase,
+    required String voiceId,
+    required bool flutterOwnsMic,
+    String greeting = '',
+  }) async {
     if (!_onAndroid) {
       return;
     }
     try {
-      await channel.invokeMethod<void>('setWakePhrase', {'phrase': phrase, 'voiceId': voiceId});
+      await channel.invokeMethod<void>('setWakePhrase', {
+        'phrase': phrase,
+        'voiceId': voiceId,
+        'greeting': greeting,
+      });
       await channel.invokeMethod<void>('setFlutterListening', {'enabled': flutterOwnsMic});
     } catch (_) {
       // Tests and desktop builds have no Android channel.
     }
+  }
+
+  static Future<bool> requestPermissions() async {
+    if (!_onAndroid) {
+      return true;
+    }
+    try {
+      return await channel.invokeMethod<bool>('requestWakePermissions') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> consumeWakeLaunch() async {
+    if (!_onAndroid) {
+      return false;
+    }
+    try {
+      return await channel.invokeMethod<bool>('consumeWakeLaunch') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> openExternal(String url) async {
+    if (!_onAndroid || url.isEmpty) {
+      return;
+    }
+    try {
+      await channel.invokeMethod<void>('openExternal', {'url': url});
+    } catch (_) {}
+  }
+
+  static Future<void> composeSms(String number, String body) async {
+    if (!_onAndroid) {
+      return;
+    }
+    try {
+      await channel.invokeMethod<void>('composeSms', {'recipient': number, 'body': body});
+    } catch (_) {}
+  }
+
+  static Future<void> dial(String number) async {
+    if (!_onAndroid) {
+      return;
+    }
+    try {
+      await channel.invokeMethod<void>('dial', {'number': number});
+    } catch (_) {}
   }
 
   static Future<String> takePending() async {

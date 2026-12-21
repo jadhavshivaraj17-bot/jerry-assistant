@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -37,9 +38,17 @@ def main() -> None:
         if not (ROOT / name).is_file():
             fail(f"Missing {name}.")
 
-    for path in ROOT.rglob("*"):
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    ).stdout.split(b"\0")
+    tracked_paths = {item.decode() for item in tracked if item}
+    for rel in sorted(tracked_paths):
+        path = ROOT / rel
         if path.suffix.lower() in {".jks", ".keystore", ".p12", ".pfx"} and "build" not in path.parts:
-            fail(f"A private key was committed: {path.relative_to(ROOT)}")
+            fail(f"A private key was committed: {rel}")
 
     checklist = (ROOT / "docs/RELEASE_SECURITY_CHECKLIST.md").read_text(encoding="utf-8")
     folded = checklist.casefold()

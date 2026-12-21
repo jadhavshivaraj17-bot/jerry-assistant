@@ -3,14 +3,21 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+
+from app.services.pair_guard import pair_matches
 
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.device import router as device_router
 from app.api.files import router as files_router
+from app.api.handoff import router as handoff_router
+from app.api.assistant import router as assistant_router
+from app.api.jobs_api import router as jobs_router
+from app.api.knowledge import router as knowledge_router
+from app.api.meetings import router as meetings_router
 from app.api.household import router as household_router
 from app.api.pilot import router as pilot_router
 from app.api.privacy import router as privacy_router
@@ -71,6 +78,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             rate_limit_per_day=settings.rename_rate_limit_per_day,
             undo_window=timedelta(minutes=settings.undo_window_minutes),
         )
+        try:
+            from app.services.studio import refresh_openrouter_models
+
+            refresh_openrouter_models()
+        except Exception:
+            import logging
+
+            logging.getLogger("jerry.studio").exception("OpenRouter model discovery failed at startup")
         yield
         engine.dispose()
 
@@ -90,9 +105,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status_code=_ERROR_STATUS.get(exc.code, 400),
         )
 
+    @app.middleware("http")
+    async def require_pair_token(request: Request, call_next):
+        if request.url.path.startswith("/api/assistant") and not pair_matches(request.headers.get("x-jerry-pair")):
+            return JSONResponse({"error": "pairing_required"}, status_code=401)
+        return await call_next(request)
+
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok", "service": "jerry"}
+
+    @app.get("/media/{token}")
+    def media(token: str):
+        from fastapi.responses import FileResponse
+
+        from app.services.media_host import take_media
+
+        path = take_media(token)
+        if path is None:
+            return JSONResponse({"error": "expired"}, status_code=404)
+        return FileResponse(path, media_type="video/mp4")
 
     app.include_router(auth_router)
     app.include_router(identity_router)
@@ -110,6 +142,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(memory_router)
     app.include_router(studio_router)
     app.include_router(pilot_router)
+    app.include_router(handoff_router)
+    app.include_router(knowledge_router)
+    app.include_router(meetings_router)
+    app.include_router(assistant_router)
+    app.include_router(jobs_router)
     return app
 
 

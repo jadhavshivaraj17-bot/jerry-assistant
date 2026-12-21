@@ -16,6 +16,7 @@ from app.services.studio import (
     gemini_should_retry,
     image_request,
     model_default,
+    remember_free_models,
     openrouter_attempt_order,
     openrouter_should_retry,
     parse_gemini_model_list,
@@ -146,7 +147,9 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
     assert model_default("openai") == "gpt-4o-mini"
     assert model_default("anthropic") == "claude-haiku-4-5"
     assert model_default("kimi") == "kimi-k3"
-    assert gemini_attempt_order("") == ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"]
+    assert gemini_attempt_order("") == ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-flash-latest"]
+    assert gemini_should_retry(503, "unavailable")
+    assert gemini_should_retry(504, "timeout")
     assert gemini_attempt_order("gemini-2.0-flash")[0] == "gemini-2.0-flash"
     assert gemini_attempt_order("gemini-2.0-flash")[1] == "gemini-3.8-flash"
     assert gemini_should_retry(404, "gemini-2.5-flash is no longer available to new users")
@@ -164,8 +167,10 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
         }
     )
     assert listed == ["gemini-3.8-flash"]
-    assert model_default("openrouter") == "nvidia/nemotron-3-super-120b-a12b:free"
-    assert openrouter_attempt_order("google/gemma-4-31b-it:free")[1] == "nvidia/nemotron-3-super-120b-a12b:free"
+    remember_free_models(["alpha/one:free", "beta/two:free"])
+    assert model_default("openrouter") == "alpha/one:free"
+    assert openrouter_attempt_order("google/gemma-4-31b-it:free")[1] == "alpha/one:free"
+    assert openrouter_should_retry(404, "no such model")
     assert openrouter_should_retry(429, "upstream rate limit")
     assert openrouter_should_retry(403, "agentic harness only")
     assert openrouter_should_retry(200, '{"choices":[{"message":{"content":""}}]}')
@@ -175,6 +180,24 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
         {"data": [{"id": "nvidia/nemotron-3-super-120b-a12b:free"}, {"id": "openai/gpt-4o"}]}
     )
     assert listed_free == ["nvidia/nemotron-3-super-120b-a12b:free"]
+    skipped = parse_openrouter_model_list(
+        {
+            "data": [
+                {"id": "~hidden:free", "architecture": {"modality": "text->text"}, "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "google/lyria-3:free", "architecture": {"modality": "text->audio"}, "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "acme/tools:free", "description": "tool-required agent", "architecture": {"modality": "text->text"}, "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "acme/chat:free", "architecture": {"modality": "text->text", "output_modalities": ["text"]}, "pricing": {"prompt": "0", "completion": "0"}},
+            ]
+        }
+    )
+    assert skipped == ["acme/chat:free"]
+    from app.services.studio import probe_openrouter_models
+
+    probed = probe_openrouter_models(
+        ["acme/tools:free", "acme/chat:free"],
+        lambda name: (400, "tool calling is required") if "tools" in name else (200, '{"choices":[{"message":{"content":"ok"}}]}'),
+    )
+    assert probed == ["acme/chat:free"]
     chosen = choose_provider(
         "chat",
         [
@@ -194,5 +217,6 @@ def test_gemini_defaults_and_retries_before_the_next_provider():
         failed={"gemini"},
     )
     assert nxt["id"] == "openrouter"
-    assert nxt["model"] == "nvidia/nemotron-3-super-120b-a12b:free"
+    assert nxt["model"] == "alpha/one:free"
     assert nxt["base_url"] == "https://openrouter.ai/api/v1"
+    remember_free_models([])

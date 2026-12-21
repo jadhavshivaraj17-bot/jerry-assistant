@@ -170,7 +170,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         ScheduleNotice(
           id: 'morning-briefing',
           title: 'Morning briefing',
-          body: _briefing ?? 'Morning briefing',
+          body: 'Tap to hear the morning brief.',
           dueAt: nextBriefingInstant(time),
         ),
       );

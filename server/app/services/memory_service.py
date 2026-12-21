@@ -51,6 +51,11 @@ _PERSON = re.compile(r"(?i)^([A-Za-z][A-Za-z .'-]{1,40})\s+is my\s+([a-z]{3,20})
 _CONTACT = re.compile(r"(?i)^i prefer to contact\s+([A-Za-z0-9][A-Za-z0-9 .'_@+-]{1,60})\.?$")
 _PLACE = re.compile(r"(?i)^i (?:live|work) (?:in|at)\s+([A-Za-z0-9][^.]{1,80})\.?$")
 _PROJECT = re.compile(r"(?i)^i(?:'m| am) working on\s+([A-Za-z0-9][^.]{1,80})\.?$")
+_WORK = re.compile(r"(?i)^i (?:start|finish) work at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?\.?$")
+_WEEKDAY = re.compile(r"(?i)^on weekdays i ([A-Za-z0-9][^.]{1,120})\.?$")
+_HABIT = re.compile(
+    r"(?i)^i (?:usually )?(drink water|take my medicine|exercise|go to the gym)(?: at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?\.?$"
+)
 _ABOUT = re.compile(r"(?i)what do you know about me|what should i do|anything for me|suggest a routine")
 _ASK = re.compile(r"(?i)what should i do|anything for me|suggest a routine")
 
@@ -160,6 +165,10 @@ class MemoryService:
 
     def learn_text(self, session: Session, *, user_id: str, text: str, channel: str, now: datetime) -> list[dict]:
         if not _trusted_channel(channel):
+            return []
+        from app.services.fraud import financial_refusal
+
+        if financial_refusal(text):
             return []
         profile = self.identity.get_profile(session, user_id=user_id)
         if _learning(profile).get("paused"):
@@ -435,6 +444,16 @@ def _patterns(text: str) -> list[tuple[str, str, float]]:
     project = _PROJECT.match(cleaned)
     if project:
         found.append(("project", f"Working on {project.group(1).strip()}.", 0.75))
+    work = _WORK.match(cleaned)
+    if work:
+        hour = _clock(work.group(1), work.group(3))
+        found.append(("routine", f"Work is around {hour:02d}:00.", 0.8))
+    weekday = _WEEKDAY.match(cleaned)
+    if weekday:
+        found.append(("routine", f"Weekday habit: {weekday.group(1).strip()}.", 0.7))
+    habit = _HABIT.match(cleaned)
+    if habit:
+        found.append(("routine", f"Health habit: {habit.group(1).strip()}.", 0.75))
     return found
 
 

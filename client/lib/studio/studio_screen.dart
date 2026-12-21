@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
+import '../product.dart';
+import '../speech/relay_voice.dart';
 import 'live.dart';
 import 'router.dart';
 import 'vault.dart';
@@ -198,6 +200,7 @@ class _StudioScreenState extends State<StudioScreen> {
       setState(() {
         _openRouterFree = true;
         _openRouterModels = names;
+        rememberOpenRouterModels(names);
         _error = null;
         _status = names.isEmpty ? 'That key has no free models.' : 'Pick a free OpenRouter model.';
       });
@@ -213,8 +216,20 @@ class _StudioScreenState extends State<StudioScreen> {
 
   Future<void> _saveVault() async {
     await widget.vault?.write(ProviderVault(providers: _configured, search: _searchConfigs, videoOrder: _order));
+    final api = widget.api;
+    final base = api is HttpJerryApi ? api.baseUrl : selfHostedRelayUrl;
+    final relay = RelayVoice(baseUrl: base);
+    String gemini = '';
+    String groq = '';
+    String openrouter = '';
+    for (final row in _configured) {
+      if (row.id == 'gemini') gemini = row.apiKey;
+      if (row.id == 'groq') groq = row.apiKey;
+      if (row.id == 'openrouter') openrouter = row.apiKey;
+    }
+    final sent = await relay.pushKeys(gemini: gemini, groq: groq, openrouter: openrouter);
     if (mounted) {
-      setState(() => _status = 'Saved on this device. The relay does not keep the keys.');
+      setState(() => _status = sent ? 'Saved on this device and sent to the relay.' : 'Saved on this device. The relay did not accept the keys.');
     }
   }
 

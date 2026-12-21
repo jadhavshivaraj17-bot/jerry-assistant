@@ -53,21 +53,12 @@ void main() {
       InstalledVoice('Microsoft David'),
     ]);
     expect(picked, 'Microsoft David');
-    expect(geminiTtsVoices.where((voice) => voice.male).map((voice) => voice.id), contains('Charon'));
-    expect(openAiTtsVoices.where((voice) => voice.male).map((voice) => voice.id), contains('onyx'));
-
-    expect(buildTtsRequest(engine: 'gemini', voice: 'Charon', text: 'Hello', apiKey: ''), isNull);
-    final gemini = buildTtsRequest(engine: 'gemini', voice: 'Charon', text: "I'm Jerry.", apiKey: 'gem-key');
-    expect(gemini!.url, contains('gemini-2.5-flash-preview-tts'));
-    expect(gemini.url, isNot(contains('gem-key')));
-    expect(gemini.headers['x-goog-api-key'], 'gem-key');
-    expect(gemini.body.toString(), contains('Charon'));
-
-    final openai = buildTtsRequest(engine: 'openai', voice: 'onyx', text: "I'm Jerry.", apiKey: 'sk-test');
-    expect(openai!.url, 'https://api.openai.com/v1/audio/speech');
-    expect(openai.headers['Authorization'], 'Bearer sk-test');
-    expect(openai.body['voice'], 'onyx');
-    expect(openai.body['model'], openAiTtsModel);
+    expect(localTtsVoices.where((voice) => voice.male).map((voice) => voice.id), contains(kokoroMaleVoice));
+    expect(localTtsVoices.map((voice) => voice.engine), containsAll(['kokoro', 'piper', 'system']));
+    expect(buildTtsRequest(engine: 'gemini', voice: 'Charon', text: "I'm Jerry.", apiKey: 'gem-key'), isNull);
+    expect(buildTtsRequest(engine: 'openai', voice: 'onyx', text: "I'm Jerry.", apiKey: 'sk-test'), isNull);
+    expect(buildTtsRequest(engine: 'elevenlabs', voice: 'adam', text: "I'm Jerry.", apiKey: 'paid'), isNull);
+    expect(cloudPreviewRefusal('elevenlabs'), contains('Paid voices are off'));
 
     final wav = pcm16ToWav([0, 0, 1, 0]);
     expect(String.fromCharCodes(wav.take(4)), 'RIFF');
@@ -93,7 +84,8 @@ void main() {
     await desktop.setLaunchAtLogin(true);
     expect(desktop.launchAtLogin, isTrue);
 
-    expect(planWakeAnswer('', locked: true).speech, 'Yes?');
+    expect(planWakeAnswer('', locked: true).speech, defaultWakeGreeting);
+    expect(planWakeAnswer('', locked: true).listenAgain, isTrue);
     expect(planWakeAnswer('', locked: true).run, isFalse);
     expect(planWakeAnswer('what time is it', locked: true).run, isTrue);
     final blocked = planWakeAnswer('buy milk', locked: true);
@@ -131,15 +123,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('jerry-pronouns')), findsOneWidget);
     expect(find.textContaining('he/him'), findsWidgets);
-    expect(find.byKey(const Key('preview-gemini-Charon')), findsOneWidget);
-    expect(find.byKey(const Key('preview-openai-onyx')), findsOneWidget);
+    expect(find.byKey(const Key('preview-kokoro-am_adam')), findsOneWidget);
+    expect(find.byKey(const Key('preview-piper-en_US-ryan-medium')), findsOneWidget);
+    expect(find.byKey(const Key('preview-gemini-Charon')), findsNothing);
     expect(tester.widget<SwitchListTile>(find.byKey(const Key('setup-wake-toggle'))).value, isFalse);
     expect(tester.widget<SwitchListTile>(find.byKey(const Key('start-at-login'))).value, isFalse);
     expect(tester.widget<SwitchListTile>(find.byKey(const Key('tray-mode'))).value, isFalse);
 
-    await tester.ensureVisible(find.byKey(const Key('preview-gemini-Charon')));
-    await tester.tap(find.byKey(const Key('preview-gemini-Charon')));
+    await tester.ensureVisible(find.byKey(const Key('preview-kokoro-am_adam')));
+    await tester.tap(find.byKey(const Key('preview-kokoro-am_adam')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Add the Gemini key in Studio'), findsOneWidget);
+    expect(find.textContaining('male device voice'), findsOneWidget);
   });
 }

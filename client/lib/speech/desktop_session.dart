@@ -17,6 +17,8 @@ abstract class DesktopSession {
   Future<void> showWindow();
 
   Future<void> hideToBackground();
+
+  Future<void> refreshTray({bool paused = false, bool screenOn = false}) async {}
 }
 
 class ScriptedDesktopSession implements DesktopSession {
@@ -64,5 +66,14 @@ class ScriptedDesktopSession implements DesktopSession {
     if (tray) {
       windowVisible = false;
     }
+  }
+
+  var paused = false;
+  var screenOn = false;
+
+  @override
+  Future<void> refreshTray({bool paused = false, bool screenOn = false}) async {
+    this.paused = paused;
+    this.screenOn = screenOn;
   }
 }

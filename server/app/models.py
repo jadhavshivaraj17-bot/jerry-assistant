@@ -618,3 +618,19 @@ class PilotItem(Base):
     body: Mapped[str] = mapped_column(Text, default="")
     payload: Mapped[Any] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class TaskHandoff(Base):
+    """A task queued for a later external agent. Nothing is purchased or sent here."""
+
+    __tablename__ = "task_handoffs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    kind: Mapped[str] = mapped_column(String(32))
+    utterance: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(32))
+    needs_confirmation: Mapped[bool] = mapped_column(Boolean, default=False)
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    delegated: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime)

@@ -1,4 +1,5 @@
 import '../product.dart';
+import '../studio/router.dart';
 import 'onboarding_copy.dart';
 import 'wake_check.dart';
 
@@ -251,6 +252,42 @@ class DemoOnboarding {
     );
   }
 
+  /// One question after this: sign in. Wake, voice, relay, and the model names are filled in.
+  void personalSetup() {
+    const personality = ['Friendly'];
+    final steps = OnboardingCopy.stepsFor('personal');
+    snapshot = OnboardingSnapshot(
+      step: 'personal',
+      variant: 'personal',
+      prompt: 'Sign in to pair this phone with the relay on your laptop.',
+      reply: 'Hi Jerry is ready after you allow the microphone.',
+      steps: steps,
+      stepIndex: 0,
+      stepCount: OnboardingCopy.stepCount('personal'),
+      proposal: 'Jerry',
+      assistantName: 'Jerry',
+      personality: personality,
+      voiceId: 'male',
+      voiceChosen: true,
+      ttsEngine: 'device',
+      devices: const ['Phone'],
+      permissions: const {
+        'microphone': 'ask',
+        'notifications': 'ask',
+        'files': 'ask',
+        'messages': 'confirm',
+      },
+      wakeStyle: 'hey_name',
+      wakePhrase: 'Hey Jerry',
+      relayMode: 'self_hosted',
+      relayUrl: selfHostedRelayUrl,
+      modelChoice: 'skipped',
+      modelBaseUrl: providerBaseDefaults['gemini'],
+      modelName: modelDefaults['gemini'],
+      modelRoute: 'device',
+    );
+  }
+
   void chooseBriefing({required bool spoken, String? time}) {
     snapshot = snapshot.copy(
       briefingAsked: true,
@@ -268,6 +305,15 @@ class DemoOnboarding {
       relayUrl: hosted ? hostedRelayUrl : selfHostedRelayUrl,
       clearError: true,
     );
+  }
+
+  /// Phone installs need the laptop's LAN address. 127.0.0.1 is only the phone itself.
+  void setSelfHostedUrl(String url) {
+    final trimmed = url.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      return;
+    }
+    snapshot = snapshot.copy(relayMode: 'self_hosted', relayUrl: trimmed, clearError: true);
   }
 
   void back() {
@@ -392,7 +438,7 @@ class DemoOnboarding {
   }
 
   void selectCloudVoice(String engine, String voice) {
-    if (engine != 'gemini' && engine != 'openai') {
+    if (engine != 'kokoro' && engine != 'piper' && engine != 'system') {
       return;
     }
     snapshot = snapshot.copy(ttsEngine: engine, cloudVoice: voice, voiceChosen: true, clearError: true);

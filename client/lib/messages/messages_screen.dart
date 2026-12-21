@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/jerry_api.dart';
+import '../speech/relay_voice.dart';
 import 'engines.dart';
 import 'oauth.dart';
 import 'review.dart';
@@ -17,6 +18,9 @@ class MessagesScreen extends StatefulWidget {
     this.mailHttp,
     this.secrets,
     this.fromAddress,
+    this.relay,
+    this.onPrepare,
+    this.clock,
   });
 
   final JerryApi api;
@@ -28,6 +32,9 @@ class MessagesScreen extends StatefulWidget {
   final MailHttp? mailHttp;
   final MailSecrets? secrets;
   final String? fromAddress;
+  final RelayVoice? relay;
+  final Future<Map<String, dynamic>> Function(List<MailNote> notes, {required bool scheduled})? onPrepare;
+  final DateTime Function()? clock;
 
   @override
   State<MessagesScreen> createState() => _MessagesScreenState();
@@ -47,6 +54,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
   void initState() {
     super.initState();
     _notifications = widget.notifications?.enabled ?? false;
+    if (shouldPrepareDrafts((widget.clock ?? DateTime.now)())) {
+      _prepareDrafts(scheduled: true);
+    }
   }
 
   @override
@@ -105,6 +115,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
         await _sendOnDevice(sent, recipient: recipient, body: body);
         return;
       }
+      if (_kind != 'sms') {
+        setState(() {
+          _status = 'Jerry does not send email to $recipient. The draft stays here.';
+          _draft = sent;
+        });
+        return;
+      }
       if (_kind == 'sms') {
         final dispatch = await widget.sms.send(recipient: recipient, body: body);
         setState(() {
@@ -125,33 +142,104 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Future<void> _sendOnDevice(Map<String, dynamic> sent, {required String recipient, required String body}) async {
+    setState(() {
+      _error = null;
+      _status = 'Jerry does not send email to $recipient. The draft stays here.';
+      _draft = sent;
+    });
+  }
+
+  Future<void> _prepareDrafts({bool scheduled = false}) async {
+    final mailbox = widget.mailbox;
     final http = widget.mailHttp;
     final secrets = widget.secrets;
-    final provider = sent['provider']?.toString() ?? '';
-    final tokens = secrets == null ? null : await secrets.readTokens(provider);
-    if (http == null || tokens == null || provider.isEmpty) {
-      setState(() => _error = 'Sign in to $provider on this device before this can send. Nothing was sent.');
+    if (mailbox == null || http == null || secrets == null) {
+      if (!scheduled && mounted) {
+        setState(() => _status = 'Connect Gmail or Outlook before preparing drafts.');
+      }
       return;
     }
-    try {
-      await sendMailbox(
-        http: http,
-        provider: provider,
-        accessToken: tokens.accessToken,
-        from: widget.fromAddress ?? widget.session.email,
-        to: recipient,
-        subject: sent['subject']?.toString() ?? '',
-        body: body,
+    final outlook = await secrets.readTokens('outlook');
+    final gmail = await secrets.readTokens('gmail');
+    final tokens = outlook ?? gmail;
+    if (tokens == null) {
+      if (!scheduled && mounted) {
+        setState(() => _status = 'Connect Gmail or Outlook before preparing drafts.');
+      }
+      return;
+    }
+    final notes = await mailbox.listRecent();
+    Map<String, dynamic>? plan;
+    if (widget.onPrepare != null) {
+      plan = await widget.onPrepare!(notes, scheduled: scheduled);
+    } else if (widget.relay != null) {
+      plan = await widget.relay!.prepareDrafts(
+        [
+          for (final note in notes)
+            {
+              'id': note.id,
+              'thread_id': note.threadId,
+              'sender': note.sender,
+              'subject': note.subject,
+              'body': note.body,
+              'to': [widget.session.email],
+              'cc': <String>[],
+              'owner': widget.session.email,
+            },
+        ],
+        owner: widget.session.email,
+        provider: tokens == outlook ? 'outlook' : 'gmail',
+        scheduled: scheduled,
       );
-      await widget.api.markDeviceSent(widget.session, sent['id'].toString(), recipient: recipient, body: body);
+    }
+    var count = 0;
+    if (plan != null) {
+      final results = plan['results'];
+      if (results is List && http != null) {
+        for (final item in results) {
+          if (item is! Map || item['action'] != 'draft') {
+            continue;
+          }
+          final id = '${item['id'] ?? ''}';
+          if (id.isEmpty) {
+            continue;
+          }
+          MailNote? note;
+          for (final candidate in notes) {
+            if (candidate.id == id) {
+              note = candidate;
+            }
+          }
+          await prepareMailboxDraft(
+            http: http,
+            provider: note?.provider ?? (tokens == outlook ? 'outlook' : 'gmail'),
+            accessToken: tokens.accessToken,
+            messageId: id,
+            threadId: note?.threadId.isNotEmpty == true ? note!.threadId : id,
+            subject: 'Re: ${note?.safeSubject ?? 'this'}',
+            body: '${item['body'] ?? ''}',
+          );
+          count += 1;
+        }
+      }
+      if (!mounted) {
+        return;
+      }
+      final speech = plan['speech'] ?? 'I prepared $count drafts in your Drafts folder. I will not send them.';
       setState(() {
         _error = null;
-        _status = 'Sent to $recipient from this device.';
-        _draft = {...sent, 'status': 'sent'};
+        _status = '$speech';
       });
-    } catch (_) {
-      setState(() => _error = 'The mail provider did not accept it. Nothing was marked sent.');
+      return;
     }
+    count = await prepareInboxDrafts(http: http, accessToken: tokens.accessToken, notes: notes);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _error = null;
+      _status = 'I prepared $count drafts in your Drafts folder. I will not send them.';
+    });
   }
 
   Future<void> _refresh() async {
@@ -259,6 +347,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 OutlinedButton(key: const Key('mailbox-connect'), onPressed: _connect, child: const Text('Connect mailbox')),
                 const SizedBox(height: 8),
                 OutlinedButton(key: const Key('inbox-refresh'), onPressed: _refresh, child: const Text('Refresh inbox')),
+                const SizedBox(height: 16),
+                Text('Drafts', style: text.titleMedium),
+                const SizedBox(height: 8),
+                Text('Weekday mornings prepare reply drafts in your mailbox. Nothing is sent.', style: text.bodyMedium),
+                const SizedBox(height: 8),
+                FilledButton(key: const Key('prepare-drafts'), onPressed: _prepareDrafts, child: const Text('Prepare drafts')),
                 const SizedBox(height: 12),
                 NotificationAccessSwitch(
                   enabled: _notifications,

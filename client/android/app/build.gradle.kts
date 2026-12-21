@@ -1,12 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val jerryTargetSdk = maxOf(flutter.targetSdkVersion, 35)
+
 android {
     namespace = "app.jerry.jerry"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = maxOf(flutter.compileSdkVersion, jerryTargetSdk)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -16,12 +20,11 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "app.jerry.jerry"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        // Play rejects apps whose target is behind the current requirement. Flutter's
+        // value is the floor; 35 is the minimum this personal build will ship.
+        targetSdk = jerryTargetSdk
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
@@ -29,6 +32,9 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
+
+    val uploadKey = rootProject.file("play/key.properties")
+    val uploadStore = rootProject.file("play/jerry-upload.jks")
 
     signingConfigs {
         create("release") {
@@ -38,6 +44,13 @@ android {
                 storePassword = System.getenv("JERRY_ANDROID_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("JERRY_ANDROID_KEY_ALIAS")
                 keyPassword = System.getenv("JERRY_ANDROID_KEY_PASSWORD")
+            } else if (uploadKey.exists() && uploadStore.exists()) {
+                val props = Properties()
+                uploadKey.inputStream().use { props.load(it) }
+                storeFile = uploadStore
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
             }
         }
     }
@@ -46,12 +59,17 @@ android {
         release {
             val store = System.getenv("JERRY_ANDROID_KEYSTORE")
             val requireRelease = System.getenv("JERRY_REQUIRE_RELEASE_SIGNING") == "1"
-            if (!store.isNullOrBlank()) {
+            val unsignedRelease = System.getenv("JERRY_UNSIGNED_RELEASE") == "1"
+            val bundledUpload = uploadKey.exists() && uploadStore.exists()
+            if (!store.isNullOrBlank() || bundledUpload) {
                 signingConfig = signingConfigs.getByName("release")
             } else if (requireRelease) {
                 throw GradleException("Release signing secrets are missing. See docs/SECURITY.md. Nothing was signed with the debug key.")
+            } else if (unsignedRelease) {
+                // The owner signs this file with the upload key. Do not use the debug key.
+                signingConfig = null
             } else {
-                // Local and CI builds keep the debug keystore until the owner sets the secrets above.
+                // Local builds without the upload key keep the debug keystore.
                 signingConfig = signingConfigs.getByName("debug")
             }
         }

@@ -6,7 +6,7 @@
     "gemini": "gemini-3.8-flash",
     "anthropic": "claude-haiku-4-5",
     "kimi": "kimi-k3",
-    "openrouter": "nvidia/nemotron-3-super-120b-a12b:free"
+    "openrouter": ""
   },
   "chat": {
     "openai": "0.01",

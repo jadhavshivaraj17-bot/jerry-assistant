@@ -48,8 +48,8 @@ class PlatformSpeechToText implements SpeechToTextEngine {
         },
         listenOptions: SpeechListenOptions(
           listenMode: ListenMode.confirmation,
-          partialResults: false,
-          onDevice: true,
+          partialResults: true,
+          onDevice: false,
           listenFor: const Duration(seconds: 8),
           pauseFor: const Duration(seconds: 2),
         ),

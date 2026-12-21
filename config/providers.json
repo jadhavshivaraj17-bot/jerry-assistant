@@ -28,15 +28,10 @@
     "gemini": "gemini-3.8-flash",
     "anthropic": "claude-haiku-4-5",
     "kimi": "kimi-k3",
-    "openrouter": "nvidia/nemotron-3-super-120b-a12b:free"
+    "openrouter": ""
   },
-  "gemini_models": ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"],
-  "openrouter_models": [
-    "nvidia/nemotron-3-super-120b-a12b:free",
-    "google/gemma-4-31b-it:free",
-    "thinkingmachines/inkling:free",
-    "apodex/apodex-1.1-mini:free"
-  ],
+  "gemini_models": ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-flash-latest"],
+  "openrouter_models": [],
   "estimates": {
     "deep_research": {"usd": "0.50", "label": "Deep research"},
     "video": {"usd": "2.00", "label": "Short video"}

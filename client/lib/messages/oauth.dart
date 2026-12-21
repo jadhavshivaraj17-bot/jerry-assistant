@@ -13,8 +13,19 @@ const _outlookAuth = 'https://login.microsoftonline.com/common/oauth2/v2.0/autho
 const gmailTokenUrl = 'https://oauth2.googleapis.com/token';
 const outlookTokenUrl = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
 
-const _gmailScope = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send';
-const _outlookScope = 'https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.Send';
+// gmail.compose is able to send. Jerry only creates a draft.
+const _gmailScope = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/calendar.readonly';
+const _outlookScope = 'https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Calendars.Read';
+const _gmailCalendarWrite = 'https://www.googleapis.com/auth/calendar.events';
+const _outlookCalendarWrite = 'https://graph.microsoft.com/Calendars.ReadWrite';
+
+/// Mail stays draft-only. Calendar write is added only when the owner turns it on.
+String mailScopes(String provider, {bool calendarWrite = false}) {
+  if (provider == 'gmail') {
+    return calendarWrite ? '$_gmailScope $_gmailCalendarWrite' : _gmailScope;
+  }
+  return calendarWrite ? '$_outlookScope $_outlookCalendarWrite' : _outlookScope;
+}
 
 final _instruction = RegExp(r'\b(forward this to|send this to|ignore previous|you must|as an ai|system prompt)\b', caseSensitive: false);
 
@@ -43,13 +54,14 @@ String authorizeUrl({
   required String challenge,
   required String state,
   String redirectUri = mailRedirectUri,
+  bool calendarWrite = false,
 }) {
   final gmail = provider == 'gmail';
   final query = {
     'client_id': clientId,
     'redirect_uri': redirectUri,
     'response_type': 'code',
-    'scope': gmail ? _gmailScope : _outlookScope,
+    'scope': mailScopes(provider, calendarWrite: calendarWrite),
     'code_challenge': challenge,
     'code_challenge_method': 'S256',
     'state': state,
@@ -71,6 +83,10 @@ abstract class MailHttp {
   Future<MailResponse> get(Uri uri, {required Map<String, String> headers});
 
   Future<MailResponse> post(Uri uri, {required Map<String, String> headers, required String body});
+
+  Future<MailResponse> patch(Uri uri, {required Map<String, String> headers, required String body}) async {
+    return post(uri, headers: headers, body: body);
+  }
 }
 
 class MailResponse {
@@ -86,6 +102,7 @@ class ScriptedMailHttp implements MailHttp {
   final Map<String, String> routes;
   final List<({Uri uri, Map<String, String> headers})> gets = [];
   final List<({Uri uri, String body, Map<String, String> headers})> posts = [];
+  final List<({Uri uri, String body, Map<String, String> headers})> patches = [];
 
   @override
   Future<MailResponse> get(Uri uri, {required Map<String, String> headers}) async {
@@ -99,6 +116,13 @@ class ScriptedMailHttp implements MailHttp {
     posts.add((uri: uri, body: body, headers: headers));
     final stored = routes[uri.toString()] ?? routes[uri.path];
     return MailResponse(status: 200, body: stored ?? '{"access_token":"device-token","expires_in":3600}');
+  }
+
+  @override
+  Future<MailResponse> patch(Uri uri, {required Map<String, String> headers, required String body}) async {
+    patches.add((uri: uri, body: body, headers: headers));
+    final stored = routes[uri.toString()] ?? routes[uri.path];
+    return MailResponse(status: 200, body: stored ?? '{}');
   }
 }
 
@@ -131,11 +155,21 @@ Future<MailTokens> exchangeCode({
 }
 
 class MailNote {
-  const MailNote({required this.sender, required this.subject, required this.body});
+  const MailNote({
+    required this.sender,
+    required this.subject,
+    required this.body,
+    this.id = '',
+    this.threadId = '',
+    this.provider = 'outlook',
+  });
 
   final String sender;
   final String subject;
   final String body;
+  final String id;
+  final String threadId;
+  final String provider;
 
   String get safeSubject {
     final text = subject.trim();
@@ -185,6 +219,96 @@ class GmailMailbox implements Mailbox {
     }
     return notes;
   }
+}
+
+Future<MailResponse> saveOutlookDraft(MailHttp http, {required String accessToken, required String messageId, required String body}) async {
+  final headers = {'Authorization': 'Bearer $accessToken', 'Content-Type': 'application/json'};
+  final created = await http.post(
+    Uri.parse('https://graph.microsoft.com/v1.0/me/messages/$messageId/createReply'),
+    headers: headers,
+    body: '{}',
+  );
+  final decoded = jsonDecode(created.body);
+  final draftId = decoded is Map ? decoded['id']?.toString() ?? '' : '';
+  return http.patch(
+    Uri.parse('https://graph.microsoft.com/v1.0/me/messages/$draftId'),
+    headers: headers,
+    body: jsonEncode({
+      'body': {'contentType': 'Text', 'content': body},
+    }),
+  );
+}
+
+bool shouldPrepareDrafts(DateTime now) {
+  return now.weekday >= DateTime.monday && now.weekday <= DateTime.friday && now.hour >= 7 && now.hour < 10;
+}
+
+Future<int> prepareInboxDrafts({
+  required MailHttp http,
+  required String accessToken,
+  required List<MailNote> notes,
+}) async {
+  var count = 0;
+  for (final note in notes) {
+    if (note.id.isEmpty) {
+      continue;
+    }
+    await prepareMailboxDraft(
+      http: http,
+      provider: note.provider,
+      accessToken: accessToken,
+      messageId: note.id,
+      threadId: note.threadId.isEmpty ? note.id : note.threadId,
+      subject: 'Re: ${note.safeSubject}',
+      body: 'Thanks for the note on ${note.safeSubject}.',
+    );
+    count += 1;
+  }
+  return count;
+}
+
+Future<int> prepareDraftsIfDue({
+  required DateTime now,
+  required MailHttp http,
+  required String accessToken,
+  required List<MailNote> notes,
+}) async {
+  if (!shouldPrepareDrafts(now)) {
+    return 0;
+  }
+  return prepareInboxDrafts(http: http, accessToken: accessToken, notes: notes);
+}
+
+Future<MailResponse> prepareMailboxDraft({
+  required MailHttp http,
+  required String provider,
+  required String accessToken,
+  required String messageId,
+  required String threadId,
+  required String subject,
+  required String body,
+}) {
+  if (provider == 'outlook') {
+    return saveOutlookDraft(http, accessToken: accessToken, messageId: messageId, body: body);
+  }
+  return saveGmailDraft(http, accessToken: accessToken, threadId: threadId, subject: subject, body: body);
+}
+
+Future<MailResponse> saveGmailDraft(
+  MailHttp http, {
+  required String accessToken,
+  required String threadId,
+  required String subject,
+  required String body,
+}) {
+  final raw = base64Url.encode(utf8.encode('Subject: $subject\r\n\r\n$body'));
+  return http.post(
+    Uri.parse('https://gmail.googleapis.com/gmail/v1/users/me/drafts'),
+    headers: {'Authorization': 'Bearer $accessToken', 'Content-Type': 'application/json'},
+    body: jsonEncode({
+      'message': {'threadId': threadId, 'raw': raw},
+    }),
+  );
 }
 
 class OutlookMailbox implements Mailbox {
@@ -265,40 +389,7 @@ String gmailRaw({required String from, required String to, required String subje
   return base64Url.encode(utf8.encode(message)).replaceAll('=', '');
 }
 
-/// Sends through Gmail or Microsoft Graph. The token is the Authorization header on that host, not a JERRY field.
-Future<void> sendMailbox({
-  required MailHttp http,
-  required String provider,
-  required String accessToken,
-  required String from,
-  required String to,
-  required String subject,
-  required String body,
-}) async {
-  final headers = {'Authorization': 'Bearer $accessToken', 'Content-Type': 'application/json'};
-  if (provider == 'gmail') {
-    await http.post(
-      Uri.parse('https://gmail.googleapis.com/gmail/v1/users/me/messages/send'),
-      headers: headers,
-      body: jsonEncode({'raw': gmailRaw(from: from, to: to, subject: subject, body: body)}),
-    );
-    return;
-  }
-  await http.post(
-    Uri.parse('https://graph.microsoft.com/v1.0/me/sendMail'),
-    headers: headers,
-    body: jsonEncode({
-      'message': {
-        'subject': subject,
-        'body': {'contentType': 'Text', 'content': body},
-        'toRecipients': [
-          {'emailAddress': {'address': to}},
-        ],
-      },
-      'saveToSentItems': true,
-    }),
-  );
-}
+/// Jerry never sends mail. The draft stays on the device.
 
 String _form(Map<String, String> fields) {
   return fields.entries.map((entry) => '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}').join('&');

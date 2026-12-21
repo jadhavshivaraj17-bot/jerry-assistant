@@ -16,6 +16,7 @@ class _MailClientFormState extends State<MailClientForm> {
   final _gmail = TextEditingController();
   final _outlook = TextEditingController();
   String? _status;
+  var _calendarWrite = false;
 
   @override
   void dispose() {
@@ -37,7 +38,10 @@ class _MailClientFormState extends State<MailClientForm> {
     if (outlook.isNotEmpty) {
       await widget.secrets.writeClientId('outlook', outlook);
     }
-    setState(() => _status = 'Client ids saved on this device. The sign-in token stays in the keystore and is not sent to JERRY.');
+    await widget.secrets.writeClientId('calendar-write', _calendarWrite ? 'on' : 'off');
+    setState(() => _status = _calendarWrite
+        ? 'Client ids saved. The next calendar sign-in can ask for write access. Mail stays draft-only.'
+        : 'Client ids saved on this device. The sign-in token stays in the keystore and is not sent to JERRY.');
   }
 
   @override
@@ -65,6 +69,14 @@ class _MailClientFormState extends State<MailClientForm> {
           decoration: const InputDecoration(labelText: 'Outlook client id', border: OutlineInputBorder()),
         ),
         const SizedBox(height: 8),
+        SwitchListTile(
+          key: const Key('calendar-write-switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Allow calendar changes'),
+          subtitle: const Text('Off until you turn it on. Mail stays draft-only. Invite mail still needs a separate confirmation.'),
+          value: _calendarWrite,
+          onChanged: (value) => setState(() => _calendarWrite = value),
+        ),
         FilledButton(key: const Key('mail-client-save'), onPressed: _save, child: const Text('Save client ids')),
         if (_status != null) ...[const SizedBox(height: 8), Text(_status!, key: const Key('mail-client-status'))],
       ],

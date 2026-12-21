@@ -693,10 +693,33 @@ List<String> parseOpenRouterModels(String body, {bool freeOnly = true}) {
       continue;
     }
     final id = row['id']?.toString() ?? '';
-    if (id.isEmpty) {
+    final description = row['description']?.toString().toLowerCase() ?? '';
+    if (id.isEmpty || id.startsWith('~') || id.toLowerCase().contains('lyria')) {
       continue;
     }
-    if (freeOnly && !id.endsWith(':free')) {
+    if (id.toLowerCase().contains('tool-required') || description.contains('tool-required')) {
+      continue;
+    }
+    final architecture = row['architecture'];
+    if (architecture is Map) {
+      final modality = architecture['modality']?.toString() ?? '';
+      if (modality.isNotEmpty && modality != 'text' && !modality.contains('text->text')) {
+        continue;
+      }
+      final outputs = architecture['output_modalities'];
+      if (outputs is List && outputs.isNotEmpty && !outputs.map((item) => '$item').contains('text')) {
+        continue;
+      }
+    }
+    final pricing = row['pricing'];
+    final prompt = pricing is Map ? num.tryParse('${pricing['prompt']}') : null;
+    final completion = pricing is Map ? num.tryParse('${pricing['completion']}') : null;
+    final pricedFree = prompt == 0 && completion == 0;
+    final pricedPaid = pricing is Map && (prompt != 0 || completion != 0);
+    if (freeOnly && pricedPaid) {
+      continue;
+    }
+    if (freeOnly && !id.endsWith(':free') && !pricedFree) {
       continue;
     }
     names.add(id);

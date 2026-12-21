@@ -371,7 +371,7 @@ class ApiException implements Exception {
 class HttpJerryApi implements JerryApi {
   HttpJerryApi({this.baseUrl = 'http://127.0.0.1:8787', http.Client? client}) : _client = client ?? http.Client();
 
-  final String baseUrl;
+  String baseUrl;
   final http.Client _client;
 
   @override
@@ -766,7 +766,7 @@ class HttpJerryApi implements JerryApi {
     required String recipient,
     required String body,
   }) {
-    return _json('POST', '/v1/messages/drafts/$id/send', token: session.token, body: {
+    return _json('POST', '/v1/messages/drafts/$id/mark-done', token: session.token, body: {
       'confirmed': confirmed,
       'recipient': recipient,
       'body': body,

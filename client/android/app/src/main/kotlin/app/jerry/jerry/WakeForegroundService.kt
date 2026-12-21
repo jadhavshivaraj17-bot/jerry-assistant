@@ -18,6 +18,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import java.util.Calendar
 import java.util.Locale
 
 /** Foreground microphone service. It restarts after reboot only when the owner opted in. */
@@ -44,10 +45,16 @@ class WakeForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         val filter = IntentFilter(WakeBoot.MIC_ACTION)
+        val controlsFilter = IntentFilter().apply {
+            addAction(WakeBoot.ACTION_PAUSE)
+            addAction(WakeBoot.ACTION_STOP)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(micFlag, filter, RECEIVER_NOT_EXPORTED)
+            registerReceiver(controls, controlsFilter, RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(micFlag, filter)
+            registerReceiver(controls, controlsFilter)
         }
         tts = TextToSpeech(applicationContext) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
@@ -66,10 +73,19 @@ class WakeForegroundService : Service() {
             manager.createNotificationChannel(channel)
         }
         val notification = notification()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (_: SecurityException) {
+            stopSelf()
+            return START_NOT_STICKY
         }
         val power = getSystemService(PowerManager::class.java)
         if (wakeLock == null) {
@@ -96,6 +112,10 @@ class WakeForegroundService : Service() {
             unregisterReceiver(micFlag)
         } catch (_: Exception) {
         }
+        try {
+            unregisterReceiver(controls)
+        } catch (_: Exception) {
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -118,17 +138,61 @@ class WakeForegroundService : Service() {
         } else {
             Notification.Builder(this)
         }
+        val paused = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).getBoolean(WakeBoot.PAUSED, false)
+        val pause = PendingIntent.getBroadcast(
+            this,
+            1,
+            Intent(WakeBoot.ACTION_PAUSE).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val stop = PendingIntent.getBroadcast(
+            this,
+            2,
+            Intent(WakeBoot.ACTION_STOP).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         return builder
-            .setContentTitle("JERRY is listening")
-            .setContentText("The wake phrase stays on while this notification is here. Turn it off in the app.")
+            .setContentTitle(if (paused) "Jerry is paused" else "Jerry is active in the background")
+            .setContentText("Say Hi Jerry, Hey Jerry, or Jerry. Pause or stop from this notification.")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(pending)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, if (paused) "Resume" else "Pause", pause).build())
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .build()
     }
 
+    private val controls = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                WakeBoot.ACTION_PAUSE -> togglePause()
+                WakeBoot.ACTION_STOP -> {
+                    getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).edit()
+                        .putBoolean(WakeBoot.ENABLED, false)
+                        .putBoolean(WakeBoot.PAUSED, false)
+                        .apply()
+                    stopSelf()
+                }
+            }
+        }
+    }
+
+    private fun togglePause() {
+        val prefs = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE)
+        val paused = !prefs.getBoolean(WakeBoot.PAUSED, false)
+        prefs.edit().putBoolean(WakeBoot.PAUSED, paused).apply()
+        if (paused) {
+            stopRecognizer()
+        } else if (!WakeBoot.flutterOwnsMic) {
+            startRecognizer()
+        }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIFICATION_ID, notification())
+    }
+
     private fun startRecognizer() {
-        if (listening || WakeBoot.flutterOwnsMic || !SpeechRecognizer.isRecognitionAvailable(this)) {
+        val paused = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).getBoolean(WakeBoot.PAUSED, false)
+        if (paused || listening || WakeBoot.flutterOwnsMic || !SpeechRecognizer.isRecognitionAvailable(this)) {
             return
         }
         val prefs = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE)
@@ -199,7 +263,11 @@ class WakeForegroundService : Service() {
         }
         if (command.isEmpty()) {
             awaitingCommand = true
-            speak("Yes?")
+            MainActivity.markWakeLaunch()
+            val opened = openJerry()
+            if (!opened) {
+                speak(greeting())
+            }
             return
         }
         if (needsUnlock(command)) {
@@ -208,16 +276,25 @@ class WakeForegroundService : Service() {
         }
         if (!MainActivity.deliver(command)) {
             prefs.edit().putString(WakeBoot.PENDING, command).apply()
-            speak("Yes?")
-            val launch = packageManager.getLaunchIntentForPackage(packageName)
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                launch.putExtra(WakeBoot.EXTRA, true)
-                try {
-                    startActivity(launch)
-                } catch (_: Exception) {
-                }
-            }
+            MainActivity.markWakeLaunch()
+            openJerry()
+        }
+    }
+
+    private fun greeting(): String {
+        val stored = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).getString(WakeBoot.GREETING, "") ?: ""
+        return homeGreeting(stored, Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+    }
+
+    private fun openJerry(): Boolean {
+        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        launch.putExtra(WakeBoot.EXTRA, true)
+        return try {
+            startActivity(launch)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -230,8 +307,8 @@ class WakeForegroundService : Service() {
     }
 
     private fun applyMaleVoice() {
-        val voiceId = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).getString(WakeBoot.VOICE, "")
-        if (voiceId != "male") {
+        val voiceId = getSharedPreferences(WakeBoot.PREFS, MODE_PRIVATE).getString(WakeBoot.VOICE, "") ?: ""
+        if (voiceId.isNotEmpty() && voiceId != "male") {
             return
         }
         val male = tts?.voices?.firstOrNull { voice ->
@@ -251,17 +328,53 @@ class WakeForegroundService : Service() {
             "forget", "send", "email", "record", "transfer", "order", "auto",
         )
 
+        const val defaultGreeting = "Hi sir, how are you? What can I do for you?"
+
+        fun homeGreeting(stored: String, hour: Int): String {
+            val line = stored.trim().ifEmpty { defaultGreeting }
+            if (line != defaultGreeting) {
+                return line
+            }
+            val time = when {
+                hour < 12 -> "Good morning."
+                hour < 17 -> "Good afternoon."
+                else -> "Good evening."
+            }
+            return "$time $line"
+        }
+
         fun commandAfter(heard: String, phrase: String): String? {
-            val spoken = heard.trim().lowercase().replace(Regex("[.!?]+$"), "")
-            val wake = phrase.trim().lowercase()
-            if (wake.isEmpty() || spoken.isEmpty()) {
+            val trimmed = heard.trim()
+            val spoken = trimmed.lowercase().replace(Regex("[.!?]+$"), "")
+            if (spoken.isEmpty()) {
                 return null
             }
-            if (spoken == wake) {
-                return ""
+            val wakes = linkedSetOf<String>()
+            val stored = phrase.trim().lowercase()
+            if (stored.isNotEmpty()) {
+                wakes.add(stored)
             }
-            if (spoken.startsWith("$wake ")) {
-                return heard.trim().substring(phrase.trim().length).trim()
+            wakes.add("hi jerry")
+            wakes.add("hey jerry")
+            wakes.add("jerry")
+            val ordered = wakes.sortedByDescending { it.length }
+            val suffix = Regex("[.!?]+$").find(trimmed)?.value?.length ?: 0
+            val originalBody = trimmed.substring(0, trimmed.length - suffix)
+            val boundary = Regex("^[.!?,]*($|\\s)")
+            val leading = Regex("^[.!?,]+\\s*")
+            for (wake in ordered) {
+                if (spoken == wake) {
+                    return ""
+                }
+                if (!spoken.startsWith(wake)) {
+                    continue
+                }
+                val rest = spoken.substring(wake.length)
+                if (!boundary.containsMatchIn(rest)) {
+                    continue
+                }
+                val originalRest = originalBody.substring(wake.length)
+                return leading.replace(originalRest, "").trim()
             }
             return null
         }
@@ -276,8 +389,13 @@ class WakeForegroundService : Service() {
 object WakeBoot {
     const val PREFS = "jerry.wake"
     const val ENABLED = "always_listening"
+    const val START_ON_BOOT = "start_on_boot"
+    const val PAUSED = "paused"
+    const val ACTION_PAUSE = "app.jerry.WAKE_PAUSE"
+    const val ACTION_STOP = "app.jerry.WAKE_STOP"
     const val PHRASE = "phrase"
     const val VOICE = "voice_id"
+    const val GREETING = "greeting"
     const val PENDING = "pending_command"
     const val EXTRA = "jerry_resume_wake"
     const val MIC_ACTION = "app.jerry.WAKE_MIC"
@@ -292,8 +410,8 @@ class WakeBootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) {
             return
         }
-        val enabled = context.getSharedPreferences(WakeBoot.PREFS, Context.MODE_PRIVATE)
-            .getBoolean(WakeBoot.ENABLED, false)
+        val prefs = context.getSharedPreferences(WakeBoot.PREFS, Context.MODE_PRIVATE)
+        val enabled = prefs.getBoolean(WakeBoot.ENABLED, false) || prefs.getBoolean(WakeBoot.START_ON_BOOT, false)
         if (!enabled) {
             return
         }

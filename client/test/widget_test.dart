@@ -6,13 +6,38 @@ import 'package:jerry/onboarding/controller.dart';
 import 'package:jerry/onboarding/onboarding_copy.dart';
 import 'package:jerry/onboarding/wake_check.dart';
 import 'package:jerry/product.dart';
+import 'package:jerry/session/account_home.dart';
 import 'package:jerry/session/device_llm.dart';
 import 'package:jerry/session/token_store.dart';
+import 'package:jerry/speech/speech_engine.dart';
 import 'package:jerry/speech/speech_preview.dart';
 import 'package:jerry/speech/voice_match.dart';
 import 'package:jerry/text/bidi.dart';
 
+Future<void> openAdvanced(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('setup-advanced')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('setup-advanced')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openAccountSettings(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('open-settings')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+  final list = find.byKey(const Key('account-home-list'));
+  for (var step = 0; step < 24 && finder.evaluate().isEmpty; step++) {
+    await tester.drag(list, const Offset(0, -350));
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+}
+
 Future<void> chooseOwnMachine(WidgetTester tester) async {
+  await openAdvanced(tester);
   await tester.ensureVisible(find.text('On my own machine'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('On my own machine'));
@@ -62,12 +87,18 @@ void main() {
     expect(setup.snapshot.step, 'ai_name_proposal');
   });
 
-  testWidgets('welcome says the assistant name is not preset', (tester) async {
+  testWidgets('personal setup is one screen', (tester) async {
     await tester.pumpWidget(const JerryApp());
 
     expect(find.text('JERRY'), findsOneWidget);
-    expect(find.textContaining('not preset'), findsOneWidget);
+    expect(find.textContaining('Step '), findsNothing);
+    expect(find.textContaining('not preset'), findsNothing);
+    expect(find.byKey(const Key('personal-setup')), findsOneWidget);
     expect(find.textContaining("I'm Jerry"), findsNothing);
+    expect(find.byKey(const Key('personal-sign-in')), findsOneWidget);
+    expect(find.byKey(const Key('personal-relay-url')), findsOneWidget);
+    expect(find.text('Set up step by step'), findsNothing);
+    await openAdvanced(tester);
     expect(find.text('Set up step by step'), findsOneWidget);
     expect(find.text('Shorter setup'), findsOneWidget);
     expect(find.text('Quick setup'), findsOneWidget);
@@ -100,7 +131,9 @@ void main() {
     expect(setup.snapshot.relayMode, 'hosted');
   });
 
-  testWidgets('Nova it is, then Alex, on the setup screens', (tester) async {
+  testWidgets('Nova it is, then Alex, on the setup screens', (
+    tester,
+  ) async {
     await tester.pumpWidget(const JerryApp());
     await chooseOwnMachine(tester);
     await tester.ensureVisible(find.text('Set up step by step'));
@@ -114,13 +147,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('How about Nova?'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('assistant-utterance')), 'Nova it is.');
+    await tester.enterText(
+      find.byKey(const Key('assistant-utterance')),
+      'Nova it is.',
+    );
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
 
     expect(find.text('Nova it is.'), findsOneWidget);
     expect(find.text('What would you like me to call you?'), findsWidgets);
-    await tester.enterText(find.byKey(const Key('user-name-field')), 'Alex');
+    await tester.enterText(
+      find.byKey(const Key('user-name-field')),
+      'Alex',
+    );
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
 
@@ -131,13 +170,16 @@ void main() {
     expect(find.textContaining("I'm Jerry"), findsNothing);
   });
 
-  test('a person name can be 60 characters, including a blocked assistant name', () {
-    expect(OnboardingCopy.normalizePerson('Siri'), 'Siri');
-    expect(OnboardingCopy.normalizePerson('A' * 60), 'A' * 60);
-    expect(OnboardingCopy.normalizePerson('A' * 61), isNull);
-    expect(OnboardingCopy.normalizeAssistant('A' * 21), isNull);
-    expect(OnboardingCopy.isBlocked('Siri'), isTrue);
-  });
+  test(
+    'a person name can be 60 characters, including a blocked assistant name',
+    () {
+      expect(OnboardingCopy.normalizePerson('Siri'), 'Siri');
+      expect(OnboardingCopy.normalizePerson('A' * 60), 'A' * 60);
+      expect(OnboardingCopy.normalizePerson('A' * 61), isNull);
+      expect(OnboardingCopy.normalizeAssistant('A' * 21), isNull);
+      expect(OnboardingCopy.isBlocked('Siri'), isTrue);
+    },
+  );
 
   test('wake checks warn on short names and block other assistants', () {
     final hey = WakeCheck.assess('Hey Nova');
@@ -224,7 +266,14 @@ void main() {
     expect(find.text('Buddy'), findsWidgets);
     expect(find.text('Looks right'), findsOneWidget);
     expect(find.textContaining("I'm Jerry"), findsNothing);
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Looks right')).onPressed, isNull);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Looks right'),
+          )
+          .onPressed,
+      isNull,
+    );
 
     await tester.ensureVisible(find.byKey(const Key('model-skip')));
     await tester.pumpAndSettle();
@@ -268,10 +317,16 @@ void main() {
   test('voice labels use an installed voice or the device default', () {
     expect(matchInstalledVoice('warm', const []), isNull);
     expect(
-      matchInstalledVoice('warm', const [InstalledVoice('Daniel'), InstalledVoice('Samantha')]),
+      matchInstalledVoice('warm', const [
+        InstalledVoice('Daniel'),
+        InstalledVoice('Samantha'),
+      ]),
       'Daniel',
     );
-    expect(matchInstalledVoice('default', const [InstalledVoice('Microsoft Aria')]), 'Microsoft Aria');
+    expect(
+      matchInstalledVoice('default', const [InstalledVoice('Microsoft Aria')]),
+      'Microsoft Aria',
+    );
   });
 
   test('the phone signs a command the same way the service does', () {
@@ -286,10 +341,15 @@ void main() {
       'issued_at': '2026-10-05T08:00:00',
       'utterance': 'Find budget.pdf on my laptop.',
     });
-    expect(signature, '07905e0881b89ef52980f519d60c394c5edf6722bf4c2a7a100c6a6df079dd19');
+    expect(
+      signature,
+      '07905e0881b89ef52980f519d60c394c5edf6722bf4c2a7a100c6a6df079dd19',
+    );
   });
 
-  testWidgets('sign in shows a pairing code and a laptop result', (tester) async {
+  testWidgets('sign in shows a pairing code and a laptop result', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -301,11 +361,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('account-email')), 'alex@example.com');
-    await tester.enterText(find.byKey(const Key('account-password')), 'correct-horse');
+    await tester.enterText(
+      find.byKey(const Key('account-email')),
+      'alex@example.com',
+    );
+    await tester.enterText(
+      find.byKey(const Key('account-password')),
+      'correct-horse',
+    );
     await tester.tap(find.text('Create account'));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('home-orb')), findsOneWidget);
+    expect(find.text('Signed in'), findsNothing);
+    await openAccountSettings(tester);
     expect(find.textContaining('JRY-1234-ABCD'), findsOneWidget);
     await tester.ensureVisible(find.text('Add a device'));
     await tester.pumpAndSettle();
@@ -321,44 +390,57 @@ void main() {
     expect(find.text('Found budget.pdf on the laptop.'), findsOneWidget);
   });
 
-  testWidgets('the device token is restored from the keystore and cleared on sign out', (tester) async {
-    tester.view.physicalSize = const Size(800, 4200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final store = MemoryTokenStore();
-    await store.write(
-      const AccountSession(
-        token: 'stored-token',
-        userId: 'user-1',
-        email: 'alex@example.com',
-        deviceId: 'phone-1',
-        assistantId: 'JRY-1234-ABCD',
-        role: 'phone',
-        platform: 'android',
-        deviceName: 'Phone',
-      ),
-    );
-    await tester.pumpWidget(JerryApp(api: MemoryJerryApi(), tokenStore: store));
-    await tester.pumpAndSettle();
-    expect(find.text('Signed in'), findsOneWidget);
-    expect(find.text('alex@example.com'), findsOneWidget);
+  testWidgets(
+    'the device token is restored from the keystore and cleared on sign out',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 4200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = MemoryTokenStore();
+      await store.write(
+        const AccountSession(
+          token: 'stored-token',
+          userId: 'user-1',
+          email: 'alex@example.com',
+          deviceId: 'phone-1',
+          assistantId: 'JRY-1234-ABCD',
+          role: 'phone',
+          platform: 'android',
+          deviceName: 'Phone',
+        ),
+      );
+      await tester.pumpWidget(
+        JerryApp(api: MemoryJerryApi(), tokenStore: store),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home-greeting')), findsOneWidget);
+      expect(find.textContaining('Hi sir, how are you?'), findsOneWidget);
+      expect(find.text('Say "Hi Jerry" or tap'), findsOneWidget);
+      expect(find.text('Travel'), findsOneWidget);
+      expect(find.text('Signed in'), findsNothing);
+      await openAccountSettings(tester);
+      expect(find.text('Signed in'), findsOneWidget);
+      expect(find.text('alex@example.com'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(const Key('household-name')));
-    await tester.enterText(find.byKey(const Key('household-name')), 'Morgan');
-    await tester.ensureVisible(find.text('Create household'));
-    await tester.tap(find.text('Create household'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Morgan is ready'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('household-name')));
+      await tester.enterText(find.byKey(const Key('household-name')), 'Morgan');
+      await tester.ensureVisible(find.text('Create household'));
+      await tester.tap(find.text('Create household'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Morgan is ready'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Sign out'));
-    await tester.tap(find.text('Sign out'));
-    await tester.pumpAndSettle();
-    expect(find.text('Sign in'), findsOneWidget);
-    expect(await store.read(), isNull);
-  });
+      await tester.ensureVisible(find.text('Sign out'));
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(await store.read(), isNull);
+    },
+  );
 
-  testWidgets('the voice step speaks a preview and accepts a pronunciation', (tester) async {
+  testWidgets('the voice step speaks a preview and accepts a pronunciation', (
+    tester,
+  ) async {
     final speech = MemorySpeech();
     await tester.pumpWidget(JerryApp(speech: speech));
     await chooseOwnMachine(tester);
@@ -370,10 +452,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('assistant-utterance')), 'Nova it is.');
+    await tester.enterText(
+      find.byKey(const Key('assistant-utterance')),
+      'Nova it is.',
+    );
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('user-name-field')), 'Alex');
+    await tester.enterText(
+      find.byKey(const Key('user-name-field')),
+      'Alex',
+    );
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
 
@@ -383,7 +471,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(speech.lines, hasLength(1));
-    expect(speech.lines.single.text, "Hi Alex. I'm Nova. What should we take care of?");
+    expect(
+      speech.lines.single.text,
+      "Hi Alex. I'm Nova. What should we take care of?",
+    );
     expect(speech.lines.single.speed, 1.0);
     expect(find.byKey(const Key('spoken-line')), findsOneWidget);
 
@@ -403,7 +494,10 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const Key('pronunciation-field')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('pronunciation-field')), 'Noor');
+    await tester.enterText(
+      find.byKey(const Key('pronunciation-field')),
+      'Noor',
+    );
     await tester.ensureVisible(find.text('Use this pronunciation'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use this pronunciation'));
@@ -423,26 +517,33 @@ void main() {
     expect(isolateName('Nova'), '\u2066Nova\u2069');
   });
 
-  testWidgets('an arabic assistant name does not reverse the english sentence', (tester) async {
-    const snapshot = OnboardingSnapshot(
-      step: 'summary',
-      variant: 'full',
-      prompt: '',
-      steps: [],
-      stepIndex: 8,
-      stepCount: 9,
-      assistantName: 'مريم',
-      userName: 'Alex',
-    );
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: HomePage(setup: snapshot))));
-    final name = tester.widget<Text>(find.byKey(const Key('assistant-name')));
-    expect(name.data, 'مريم');
-    expect(name.textDirection, TextDirection.rtl);
-    final line = tester.widget<Text>(find.byKey(const Key('home-name-line')));
-    final sentence = line.textSpan!.toPlainText();
-    expect(sentence, startsWith('One account'));
-    expect(sentence, contains('\u2067مريم\u2069'));
-  });
+  testWidgets(
+    'an arabic assistant name does not reverse the english sentence',
+    (tester) async {
+      const snapshot = OnboardingSnapshot(
+        step: 'summary',
+        variant: 'full',
+        prompt: '',
+        steps: [],
+        stepIndex: 8,
+        stepCount: 9,
+        assistantName: 'مريم',
+        userName: 'Alex',
+      );
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: HomePage(setup: snapshot)),
+        ),
+      );
+      final name = tester.widget<Text>(find.byKey(const Key('assistant-name')));
+      expect(name.data, 'مريم');
+      expect(name.textDirection, TextDirection.rtl);
+      final line = tester.widget<Text>(find.byKey(const Key('home-name-line')));
+      final sentence = line.textSpan!.toPlainText();
+      expect(sentence, startsWith('One account'));
+      expect(sentence, contains('\u2067مريم\u2069'));
+    },
+  );
 
   testWidgets('large text still shows the relay choice', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
@@ -453,6 +554,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const JerryApp());
     await tester.pumpAndSettle();
+    await openAdvanced(tester);
     expect(find.text('JERRY cloud'), findsOneWidget);
     await tester.ensureVisible(find.text('On my own machine'));
     await tester.pumpAndSettle();
@@ -474,53 +576,73 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('account-email')), 'owner@example.com');
-    await tester.enterText(find.byKey(const Key('account-password')), 'correct-horse');
+    await tester.enterText(
+      find.byKey(const Key('account-email')),
+      'owner@example.com',
+    );
+    await tester.enterText(
+      find.byKey(const Key('account-password')),
+      'correct-horse',
+    );
     await tester.tap(find.text('Create account'));
     await tester.pumpAndSettle();
+    await openAccountSettings(tester);
 
-    await tester.ensureVisible(find.text('Reset personality'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Reset personality'));
+    await scrollTo(tester, find.byKey(const Key('reset-personality')));
+    await tester.tap(find.byKey(const Key('reset-personality')));
     await tester.pumpAndSettle();
     expect(find.text('Type RESET to confirm.'), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('privacy-confirmation')), 'RESET');
-    await tester.ensureVisible(find.text('Reset personality'));
-    await tester.tap(find.text('Reset personality'));
+    await tester.enterText(
+      find.byKey(const Key('privacy-confirmation')),
+      'RESET',
+    );
+    await scrollTo(tester, find.byKey(const Key('reset-personality')));
+    await tester.tap(find.byKey(const Key('reset-personality')));
     await tester.pumpAndSettle();
-    expect(find.text('Personality reset. Memories are unchanged.'), findsOneWidget);
+    expect(
+      find.text('Personality reset. Memories are unchanged.'),
+      findsOneWidget,
+    );
     expect(api.personalityReset, isTrue);
 
-    await tester.ensureVisible(find.text('Reset everything'));
-    await tester.tap(find.text('Reset everything'));
+    await scrollTo(tester, find.byKey(const Key('reset-everything')));
+    await tester.tap(find.byKey(const Key('reset-everything')));
     await tester.pumpAndSettle();
-    expect(find.text('The assistant was reset. The assistant id is unchanged.'), findsOneWidget);
+    expect(
+      find.text('The assistant was reset. The assistant id is unchanged.'),
+      findsOneWidget,
+    );
     expect(api.everythingReset, isTrue);
 
-    await tester.ensureVisible(find.byKey(const Key('parent-pin')));
+    await scrollTo(tester, find.byKey(const Key('parent-pin')));
     await tester.enterText(find.byKey(const Key('parent-pin')), '2468');
-    await tester.ensureVisible(find.text('Set parent PIN'));
+    await scrollTo(tester, find.text('Set parent PIN'));
     await tester.tap(find.text('Set parent PIN'));
     await tester.pumpAndSettle();
     expect(api.parentPin, '2468');
     expect(find.text('Parent PIN saved.'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Export'));
-    await tester.tap(find.text('Export'));
+    await scrollTo(tester, find.byKey(const Key('export-account')));
+    await tester.tap(find.byKey(const Key('export-account')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Keep the morning note') , findsNothing);
+    expect(find.textContaining('Keep the morning note'), findsNothing);
     expect(find.textContaining('Exported owner@example.com'), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('privacy-confirmation')), 'DELETE');
-    await tester.ensureVisible(find.text('Delete account'));
-    await tester.tap(find.text('Delete account'));
+    await tester.enterText(
+      find.byKey(const Key('privacy-confirmation')),
+      'DELETE',
+    );
+    await scrollTo(tester, find.byKey(const Key('delete-account')));
+    await tester.tap(find.byKey(const Key('delete-account')));
     await tester.pumpAndSettle();
     expect(api.erased, isTrue);
     expect(find.text('Sign in'), findsOneWidget);
   });
 
-  testWidgets('setup asks for a model and chat works without one', (tester) async {
+  testWidgets('setup asks for a model and chat works without one', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 3600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -528,7 +650,9 @@ void main() {
     final store = MemoryModelStore();
     final api = MemoryJerryApi();
     final llm = ScriptedDeviceLlm([const LlmTurn(content: "Hello. I'm Nova.")]);
-    await tester.pumpWidget(JerryApp(api: api, modelStore: store, deviceLlm: llm));
+    await tester.pumpWidget(
+      JerryApp(api: api, modelStore: store, deviceLlm: llm),
+    );
     await tester.pumpAndSettle();
     await chooseOwnMachine(tester);
     await tester.ensureVisible(find.text('Quick setup'));
@@ -545,14 +669,26 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('model-add')));
     await tester.tap(find.byKey(const Key('model-add')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('model-base-url')), 'https://models.example/v1');
-    await tester.enterText(find.byKey(const Key('model-name')), 'example-model');
-    await tester.enterText(find.byKey(const Key('model-api-key')), 'sk-test-secret');
+    await tester.enterText(
+      find.byKey(const Key('model-base-url')),
+      'https://models.example/v1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('model-name')),
+      'example-model',
+    );
+    await tester.enterText(
+      find.byKey(const Key('model-api-key')),
+      'sk-test-secret',
+    );
     await tester.ensureVisible(find.text('Save model'));
     await tester.tap(find.text('Save model'));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: find.byKey(const Key('summary-card')), matching: find.textContaining('sk-test-secret')),
+      find.descendant(
+        of: find.byKey(const Key('summary-card')),
+        matching: find.textContaining('sk-test-secret'),
+      ),
       findsNothing,
     );
     expect(find.textContaining('example-model'), findsWidgets);
@@ -575,10 +711,17 @@ void main() {
     await tester.ensureVisible(find.text('Add a device'));
     await tester.tap(find.text('Add a device'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('account-email')), 'owner@example.com');
-    await tester.enterText(find.byKey(const Key('account-password')), 'correct-horse');
+    await tester.enterText(
+      find.byKey(const Key('account-email')),
+      'owner@example.com',
+    );
+    await tester.enterText(
+      find.byKey(const Key('account-password')),
+      'correct-horse',
+    );
     await tester.tap(find.text('Create account'));
     await tester.pumpAndSettle();
+    await openAccountSettings(tester);
     await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('chat-field')), 'Hello');
@@ -587,5 +730,41 @@ void main() {
     expect(find.textContaining("I'm Nova"), findsOneWidget);
     expect(api.relayBodies, isEmpty);
     expect(llm.calls.single['api_key'], 'sk-test-secret');
+  });
+
+  testWidgets('tapping the orb shows the spoken reply on the home screen', (
+    tester,
+  ) async {
+    final speech = MemorySpeech();
+    final heard = ScriptedSpeech(['what is my bank balance']);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountHome(
+          api: MemoryJerryApi(),
+          session: const AccountSession(
+            token: 'token',
+            userId: 'user',
+            email: 'demo@example.com',
+            assistantId: 'JRY-1234-ABCD',
+          ),
+          onSignedOut: () {},
+          speech: speech,
+          speechToText: heard,
+          voiceId: 'male',
+          wakeEnabled: true,
+          wakePhrase: 'Hey Jerry',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Signed in'), findsNothing);
+    expect(find.text('Music'), findsOneWidget);
+    expect(find.text('YouTube'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-orb')));
+    await tester.pumpAndSettle();
+    expect(speech.lines.first.text, contains('Hi sir, how are you?'));
+    expect(speech.label, 'male');
+    expect(find.textContaining("I don't access banking"), findsOneWidget);
+    expect(find.text('Listening'), findsNothing);
   });
 }

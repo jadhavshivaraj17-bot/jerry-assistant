@@ -41,11 +41,38 @@ class WakePlan {
   final bool listenAgain;
 }
 
-/// Bare wake name: speak and listen. A normal request runs and is spoken.
+const defaultWakeGreeting = 'Hi sir, how are you? What can I do for you?';
+
+/// On-screen greeting. The default line picks up the time of day. A custom line is kept as written.
+String homeGreeting(DateTime now, {String greeting = defaultWakeGreeting}) {
+  if (greeting != defaultWakeGreeting) {
+    return greeting;
+  }
+  final time = now.hour < 12
+      ? 'Good morning.'
+      : now.hour < 17
+      ? 'Good afternoon.'
+      : 'Good evening.';
+  return '$time $greeting';
+}
+
+const missingAiKeySpeech =
+    'No AI key is configured. Open Settings, then Studio, and add a Gemini key. OpenRouter free models are the fallback.';
+
+/// Bare wake name: speak the greeting and listen. A normal request runs and is spoken.
 /// A sensitive request on a locked phone is spoken as a refusal and is not run.
-WakePlan planWakeAnswer(String command, {required bool locked}) {
+WakePlan planWakeAnswer(
+  String command, {
+  required bool locked,
+  String greeting = defaultWakeGreeting,
+}) {
   if (command.trim().isEmpty) {
-    return const WakePlan(speech: 'Yes?', run: false, needsUnlock: false, listenAgain: true);
+    return WakePlan(
+      speech: greeting,
+      run: false,
+      needsUnlock: false,
+      listenAgain: true,
+    );
   }
   if (locked && commandNeedsUnlock(command)) {
     return const WakePlan(
@@ -55,7 +82,12 @@ WakePlan planWakeAnswer(String command, {required bool locked}) {
       listenAgain: false,
     );
   }
-  return WakePlan(speech: '', run: true, needsUnlock: false, listenAgain: false);
+  return WakePlan(
+    speech: '',
+    run: true,
+    needsUnlock: false,
+    listenAgain: false,
+  );
 }
 
 abstract class DeviceLock {

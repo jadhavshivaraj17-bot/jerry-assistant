@@ -6,6 +6,9 @@ import 'package:timezone/timezone.dart' as tz;
 import 'engines.dart';
 
 /// Schedules a system notification. Tests use [ScriptedNotifier] instead.
+/// Set by the app so a tapped morning-brief notification can speak.
+void Function()? onMorningBrief;
+
 class PlatformLocalNotifier implements LocalNotifier {
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   var _ready = false;
@@ -27,7 +30,19 @@ class PlatformLocalNotifier implements LocalNotifier {
         guid: 'c9c3a6a2-7e1d-4c3a-9b2e-6f0a1d2e3b4c',
       ),
     );
-    await _plugin.initialize(settings: settings);
+    await _plugin.initialize(
+      settings: settings,
+      onDidReceiveNotificationResponse: (response) {
+        final payload = response.payload ?? '';
+        if (payload == 'morning-brief') {
+          onMorningBrief?.call();
+        }
+      },
+    );
+    final launch = await _plugin.getNotificationAppLaunchDetails();
+    if (launch?.didNotificationLaunchApp == true && launch?.notificationResponse?.payload == 'morning-brief') {
+      onMorningBrief?.call();
+    }
     _ready = true;
   }
 
@@ -50,7 +65,10 @@ class PlatformLocalNotifier implements LocalNotifier {
           macOS: DarwinNotificationDetails(),
           linux: LinuxNotificationDetails(),
         ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        payload: notice.id == 'morning-briefing' ? 'morning-brief' : notice.id,
+        androidScheduleMode: notice.id == 'morning-briefing'
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexactAllowWhileIdle,
       );
     } catch (_) {
       // The account still has the reminder when this device cannot notify.

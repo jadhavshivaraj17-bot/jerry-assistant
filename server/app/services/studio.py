@@ -9,6 +9,8 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
+import os
 import re
 import struct
 import uuid
@@ -137,12 +139,84 @@ def choose_video_plugin(configured: list[dict], failed: set[str] | None = None, 
 
 
 def model_default(provider_id: str) -> str:
+    if provider_id == "openrouter":
+        live = openrouter_models()
+        if live:
+            return live[0]
     defaults = load_json("config/providers.json").get("model_defaults") or {}
     return str(defaults.get(provider_id) or "")
 
 
+_free_cache: dict = {"models": []}
+
+
+def remember_free_models(names: list[str]) -> list[str]:
+    cleaned = []
+    for name in names:
+        text = str(name or "").strip()
+        if text and text not in cleaned:
+            cleaned.append(text)
+    _free_cache["models"] = cleaned
+    return cleaned
+
+
+def fetch_free_models(payload: dict) -> list[str]:
+    return remember_free_models(parse_openrouter_model_list(payload))
+
+
+def refresh_openrouter_models(opener=None) -> list[str]:
+    """Load the live free text models. A network failure leaves the cache as it is."""
+
+    import json
+    import urllib.request
+
+    fetch = opener or urllib.request.urlopen
+    request = urllib.request.Request(
+        "https://openrouter.ai/api/v1/models",
+        headers={"User-Agent": "Jerry/0.1", "Accept": "application/json"},
+    )
+    with fetch(request, timeout=8) as response:
+        payload = json.loads(response.read().decode())
+    found = fetch_free_models(payload)
+    key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    if not key or not found:
+        return found
+    import urllib.error
+    import urllib.request
+
+    def probe(name: str):
+        body = json.dumps({"model": name, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1}).encode()
+        request = urllib.request.Request(
+            "https://openrouter.ai/api/v1/chat/completions",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+                "User-Agent": "Jerry/0.1",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, response.read().decode()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode()
+
+    kept = probe_openrouter_models(found[:8], probe)
+    remember_free_models(kept)
+    return kept
+
+
 def openrouter_models() -> list[str]:
-    return [str(name) for name in load_json("config/providers.json").get("openrouter_models") or []]
+    cached = list(_free_cache.get("models") or [])
+    if cached:
+        return cached
+    found = []
+    for name in load_json("config/providers.json").get("openrouter_models") or []:
+        text = str(name).strip()
+        if text:
+            found.append(text)
+    return found
 
 
 def openrouter_content_empty(body: str) -> bool:
@@ -170,8 +244,30 @@ def openrouter_content_empty(body: str) -> bool:
     return False
 
 
+def openrouter_tool_only(status: int, body: str) -> bool:
+    return status == 400 and "tool" in (body or "").lower()
+
+
+def probe_openrouter_models(models: list[str], probe) -> list[str]:
+    """Drop a model when a chat probe returns HTTP 400 because it requires tools."""
+
+    kept = []
+    for name in models:
+        try:
+            status, body = probe(name)
+        except Exception:
+            kept.append(name)
+            continue
+        if openrouter_tool_only(int(status), str(body)):
+            continue
+        kept.append(name)
+    return kept
+
+
 def openrouter_should_retry(status: int, body: str) -> bool:
-    if status in {429, 403}:
+    if openrouter_tool_only(status, body):
+        return True
+    if status in {404, 429, 403}:
         return True
     if 200 <= status < 300 and openrouter_content_empty(body):
         return True
@@ -195,12 +291,35 @@ def parse_openrouter_model_list(payload: dict, *, free_only: bool = True) -> lis
     found = []
     for row in payload.get("data") or []:
         name = str(row.get("id") or "")
-        if not name:
+        description = str(row.get("description") or "")
+        if not name or name.startswith("~") or "lyria" in name.lower():
             continue
-        if free_only and not name.endswith(":free"):
+        if "tool-required" in name.lower() or "tool-required" in description.lower():
+            continue
+        architecture = row.get("architecture") or {}
+        modality = str(architecture.get("modality") or "")
+        if modality and "text->text" not in modality and modality != "text":
+            continue
+        outputs = architecture.get("output_modalities") or []
+        if outputs and "text" not in [str(item) for item in outputs]:
+            continue
+        pricing = row.get("pricing") or {}
+        prompt = _price(pricing.get("prompt"))
+        completion = _price(pricing.get("completion"))
+        priced_free = pricing != {} and prompt == 0 and completion == 0
+        if free_only and not (name.endswith(":free") or priced_free):
+            continue
+        if free_only and pricing != {} and (prompt != 0 or completion != 0):
             continue
         found.append(name)
     return found
+
+
+def _price(value) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return -1.0
 
 
 def gemini_models() -> list[str]:
@@ -211,7 +330,7 @@ def gemini_should_retry(status: int, body: str) -> bool:
     text = (body or "").lower()
     if status == 404 and "no longer available" in text:
         return True
-    if status == 503 and "high demand" in text:
+    if status in {408, 503, 504} or "timeout" in text or "timed out" in text:
         return True
     return False
 
