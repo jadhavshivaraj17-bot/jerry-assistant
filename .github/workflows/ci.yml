@@ -284,7 +284,14 @@ jobs:
             Invoke-WebRequest -UseBasicParsing -Uri "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip" -OutFile $pyZip
             Expand-Archive $pyZip "$release\python"
             $pth = Get-ChildItem "$release\python\python*._pth" | Select-Object -First 1
-            (Get-Content $pth.FullName) -replace '#import site', 'import site' | Set-Content $pth.FullName
+            # Embeddable Python ignores PYTHONPATH. The _pth file is the only module path.
+            @(
+              "$($pth.BaseName).zip"
+              "."
+              "..\server"
+              "Lib\site-packages"
+              "import site"
+            ) | Set-Content -Path $pth.FullName -Encoding ascii
             Invoke-WebRequest -UseBasicParsing -Uri "https://bootstrap.pypa.io/get-pip.py" -OutFile "$release\python\get-pip.py"
             & "$release\python\python.exe" "$release\python\get-pip.py"
             & "$release\python\python.exe" -m pip install --no-warn-script-location fastapi "uvicorn>=0.32" sqlalchemy alembic pydantic pydantic-settings "websockets>=13" numpy soundfile kokoro-onnx faster-whisper pyaudiowpatch openpyxl python-docx python-pptx pypdf matplotlib pandas rapidfuzz markitdown
@@ -311,6 +318,38 @@ jobs:
             }
             Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath jerry-windows.zip
             python "$env:GITHUB_WORKSPACE\scripts\split_windows_zip.py" jerry-windows.zip
+          }
+      - name: Packaged relay answers health
+        shell: pwsh
+        run: |
+          $zip = "jerry-windows.zip"
+          if (-not (Test-Path $zip)) { throw "Windows zip was not built" }
+          $dest = Join-Path $env:RUNNER_TEMP "jerry-packaged"
+          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+          Expand-Archive $zip $dest
+          $pthFile = Get-ChildItem "$dest\python\python*._pth" | Select-Object -First 1
+          $pth = Get-Content $pthFile.FullName
+          if ($pth -notcontains "..\server" -or $pth -notcontains "Lib\site-packages" -or $pth -notcontains "import site") {
+            throw "embedded python pth is missing the relay path: $($pth -join ' | ')"
+          }
+          & "$dest\start-relay.ps1" -Background
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            try {
+              $reply = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8787/health" -TimeoutSec 5
+              if ($reply.Content -match '"status"\s*:\s*"ok"') { $ok = $true; break }
+            } catch {}
+            Start-Sleep -Seconds 3
+          }
+          if (Test-Path "$dest\relay.pid") {
+            Stop-Process -Id (Get-Content "$dest\relay.pid") -Force -ErrorAction SilentlyContinue
+          }
+          Get-NetTCPConnection -LocalPort 8787 -ErrorAction SilentlyContinue | ForEach-Object {
+            Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue
+          }
+          if (-not $ok) {
+            if (Test-Path "$dest\relay.log") { Get-Content "$dest\relay.log" -Tail 80 }
+            throw "packaged relay did not answer /health"
           }
       - uses: actions/upload-artifact@v4
         if: always()

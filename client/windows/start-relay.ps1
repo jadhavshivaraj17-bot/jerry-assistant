@@ -1,5 +1,5 @@
 # Starts the local relay next to jerry.exe. Keys come from a .env file in this folder, never from the app package.
-param([switch]$NonInteractive)
+param([switch]$NonInteractive, [switch]$Background)
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $envFile = Join-Path $root ".env"
@@ -32,20 +32,50 @@ if ((Test-Path $consent) -and $bind -eq "0.0.0.0") {
     New-NetFirewallRule -DisplayName "Jerry relay" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8787 -Profile Private | Out-Null
   }
 }
+
+# The embeddable Python build ignores PYTHONPATH. Its python*._pth file is the module path.
+function Repair-EmbeddedPth($pythonDir) {
+  $pth = Get-ChildItem (Join-Path $pythonDir "python*._pth") -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $pth) {
+    return
+  }
+  $zipName = "$($pth.BaseName).zip"
+  @(
+    $zipName
+    "."
+    "..\server"
+    "Lib\site-packages"
+    "import site"
+  ) | Set-Content -Path $pth.FullName -Encoding ascii
+}
+
+$pythonDir = Join-Path $root "python"
+Repair-EmbeddedPth $pythonDir
+
 $pidFile = Join-Path $root "relay.pid"
+$errLog = Join-Path $root "relay.log"
+$outLog = Join-Path $root "relay.stdout.log"
 function Start-Child($file, $argList, $work) {
-  $child = Start-Process -FilePath $file -ArgumentList $argList -WorkingDirectory $work -PassThru -WindowStyle Hidden
+  try {
+    $child = Start-Process -FilePath $file -ArgumentList $argList -WorkingDirectory $work -PassThru -WindowStyle Hidden -RedirectStandardError $errLog -RedirectStandardOutput $outLog
+  } catch {
+    "---- $(Get-Date -Format o) failed to start ${file}: $($_.Exception.Message)" | Set-Content -Path $errLog -Encoding utf8
+    exit 1
+  }
   Set-Content -Path $pidFile -Value $child.Id
+  if ($Background) {
+    exit 0
+  }
   Wait-Process -Id $child.Id
   exit $child.ExitCode
 }
-$uvicorn = @("-m", "uvicorn", "app.main:app", "--host", $bind, "--port", "8787")
+$server = Join-Path $root "server"
+$uvicorn = @("-m", "uvicorn", "app.main:app", "--app-dir", $server, "--host", $bind, "--port", "8787")
 $bundled = Join-Path $root "relay.exe"
 if (Test-Path $bundled) {
   Start-Child $bundled @() $root
 }
-$embedded = Join-Path $root "python\python.exe"
-$server = Join-Path $root "server"
+$embedded = Join-Path $pythonDir "python.exe"
 if ((Test-Path $embedded) -and (Test-Path $server)) {
   $env:PYTHONPATH = $server
   Start-Child $embedded $uvicorn $root
@@ -53,4 +83,4 @@ if ((Test-Path $embedded) -and (Test-Path $server)) {
 if (Test-Path $server) {
   $env:PYTHONPATH = $server
 }
-Start-Child "python" $uvicorn $(if (Test-Path $server) { $root } else { $root })
+Start-Child "python" $uvicorn $root
